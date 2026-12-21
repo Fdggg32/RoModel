@@ -2,7 +2,6 @@
 
 **RoModel** (`com.logosforgestudios.romodel`) is a landscape-first Android 3D modeling, rigging, lighting, and Google Filament PBR studio built with Material You (Material 3) Jetpack Compose. Powered by a native C++17 NDK mesh engine, it brings real-time physically based rendering, skeletal animation, and multi-format export directly to Android devices.
 
-- **Repository:** [https://github.com/GoyDevv/RoModel](https://github.com/GoyDevv/RoModel)
 - **Package:** `com.logosforgestudios.romodel`
 - **Orientation:** Landscape (`sensorLandscape`)
 
