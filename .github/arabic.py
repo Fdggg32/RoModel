@@ -676,7 +676,7 @@ T = dict(line.split("=", 1) for line in T.split("\n"))
 
 STRING = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
 # Internal ids and object names stay in English (scripts may use them)
-SKIP = re.compile(r'(AddableObjectSpec\(|addPrimitive\(|onAddChild\(|axis =|createMeshNode\(scene,|generateUniqueName\(scene,|baseName =|\bname =)\s*$')
+SKIP = re.compile(r'(AddableObjectSpec\(|addPrimitive\(|onAddChild\(|axis =|createMeshNode\(scene,|generateUniqueName\(scene,|baseName =|\bname =|\bid =|createDialogTemplate =|tagName ==)\s*$')
 root = "app/src/main/java/com/logosforgestudios/romodel/"
 files = ["ui/studio/StudioScreen.kt", "ui/studio/Dialogs.kt", "ui/studio/TimelinePanel.kt",
          "ui/studio/InspectorPanels.kt", "ui/studio/StudioViewModel.kt", "ui/hub/ProjectHubScreen.kt",
