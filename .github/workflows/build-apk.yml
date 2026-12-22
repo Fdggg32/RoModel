@@ -12,6 +12,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Bigger 3D view
+        run: |
+          python3 - <<'PY'
+          base = "app/src/main/java/com/logosforgestudios/romodel/ui/studio/"
+          def edit(name, old, new):
+              text = open(base + name).read()
+              assert text.count(old) == 1, "not found: " + old
+              open(base + name, "w").write(text.replace(old, new))
+          s = "StudioScreen.kt"
+          edit(s, "var showHierarchy by remember { mutableStateOf(true) }",
+                  "var showHierarchy by remember { mutableStateOf(false) }")
+          edit(s, "onToggleHierarchy = { showHierarchy = !showHierarchy },",
+                  "onToggleHierarchy = { if (!showHierarchy && state.inspectorExpanded) viewModel.toggleInspector(); showHierarchy = !showHierarchy },")
+          edit(s, "onToggleInspector = { viewModel.toggleInspector() },",
+                  "onToggleInspector = { if (!state.inspectorExpanded) showHierarchy = false; viewModel.toggleInspector() },")
+          edit(s, ".width(220.dp)", ".width(180.dp)")
+          edit(s, ".width(280.dp)", ".width(250.dp)")
+          edit("StudioViewModel.kt", "val inspectorExpanded: Boolean = true,",
+                                     "val inspectorExpanded: Boolean = false,")
+          PY
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
