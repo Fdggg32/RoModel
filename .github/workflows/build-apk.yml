@@ -12,6 +12,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - run: python3 .github/arabic.py
+
       - name: Bigger 3D view
         run: |
           python3 - <<'PY'
