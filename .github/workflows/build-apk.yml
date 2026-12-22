@@ -56,6 +56,26 @@ jobs:
           }
           KTS
 
+      - name: Filament 1.80.0 and faster release build
+        run: |
+          grep -q 'filamentVersion = "1.69.5"' app/build.gradle.kts
+          sed -i 's/filamentVersion = "1.69.5"/filamentVersion = "1.80.0"/' app/build.gradle.kts
+          cat >> app/build.gradle.kts <<'KTS'
+
+          android {
+              buildTypes {
+                  getByName("release") {
+                      isMinifyEnabled = false
+                      isShrinkResources = false
+                      signingConfig = signingConfigs.getByName("debug")
+                  }
+              }
+              lint {
+                  checkReleaseBuilds = false
+              }
+          }
+          KTS
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -71,10 +91,10 @@ jobs:
             "platforms;android-35" "build-tools;35.0.0" \
             "ndk;26.3.11579264" "cmake;3.22.1"
 
-      - name: Build debug APK
-        run: gradle assembleDebug --no-daemon
+      - name: Build release APK
+        run: gradle assembleRelease --no-daemon
 
       - uses: actions/upload-artifact@v4
         with:
           name: RoModel-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/release/*.apk
