@@ -56,11 +56,33 @@ jobs:
           }
           KTS
 
-      - name: Filament 1.80.0 and faster release build
+      - name: Filament 1.80.0 and new build tools
         run: |
-          grep -q 'filamentVersion = "1.69.5"' app/build.gradle.kts
-          sed -i 's/filamentVersion = "1.69.5"/filamentVersion = "1.80.0"/' app/build.gradle.kts
-          cat >> app/build.gradle.kts <<'KTS'
+          python3 - <<'PY'
+          def edit(path, old, new, count=1):
+              text = open(path).read()
+              assert text.count(old) == count, "not found: " + old
+              open(path, "w").write(text.replace(old, new))
+
+          root = "build.gradle.kts"
+          edit(root, 'version "8.7.3"', 'version "9.4.1"')
+          edit(root, 'version "2.0.21"', 'version "2.4.0"', 2)
+
+          # AGP 9: keep the Kotlin plugin and the DSL this project already uses
+          with open("gradle.properties", "a") as f:
+              f.write("\nandroid.builtInKotlin=false\nandroid.newDsl=false\n")
+
+          app = "app/build.gradle.kts"
+          edit(app, 'filamentVersion = "1.69.5"', 'filamentVersion = "1.80.0"')
+          edit(app, "compileSdk = 35", "compileSdk = 37")
+          edit(app, '    kotlinOptions {\n        jvmTarget = "17"\n    }\n', "")
+          with open(app, "a") as f:
+              f.write("""
+          kotlin {
+              compilerOptions {
+                  jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+              }
+          }
 
           android {
               buildTypes {
@@ -74,25 +96,40 @@ jobs:
                   checkReleaseBuilds = false
               }
           }
-          KTS
+          """)
+
+          # APIs that changed in Filament 1.80.0
+          host = "app/src/main/java/com/logosforgestudios/romodel/engine/render/FilamentViewportHost.kt"
+          edit(host, "ToneMapper.PBRNeutralToneMapper()", "ToneMapper.PBRNeutral()")
+          edit(host, "ToneMapper.GT7ToneMapper()", "ToneMapper.GT7()")
+          edit(host, "filamentScene.removeEntity(entity)", "filamentScene.remove(entity)", 2)
+          edit(host, "tex.setImage(engine, 0, pbd, faceOffsets)",
+                     "tex.setImage(engine, 0, 0, 0, 0, CUBEMAP_SIZE, CUBEMAP_SIZE, 6, pbd)")
+          PY
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
 
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 8.11.1
+          gradle-version: 9.6.0
 
       - name: Install Android packages
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-            "platforms;android-35" "build-tools;35.0.0" \
+            "platforms;android-37.0" "build-tools;36.0.0" \
             "ndk;26.3.11579264" "cmake;3.22.1"
 
       - name: Build release APK
-        run: gradle assembleRelease --no-daemon
+        run: |
+          set -o pipefail
+          if ! gradle assembleRelease --no-daemon 2>&1 | tee build.log; then
+            { grep -E '^e: ' build.log; grep -A6 'What went wrong' build.log; } | head -9 |
+              while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
