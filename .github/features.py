@@ -283,4 +283,456 @@ new_export = """    fun exportScene(format: String) {
 with open(root + VM, "w", encoding="utf-8") as f:
     f.write(text[:start] + new_export + text[end:])
 
+
+# ---------------------------------------------------------------------------
+# 7) RBXMX export keeps ball / cylinder / wedge shapes (and import reads them)
+# ---------------------------------------------------------------------------
+EX = "engine/io/ModelExchange.kt"
+
+edit(EX, "    fun exportRbxmx(scene: StudioScene, outFile: File): File {",
+'''    private fun detectRobloxShape(mesh: MeshData): String {
+        val box = mesh.computeAABB()
+        val c = box.center
+        val hx = (box.size.x * 0.5f).coerceAtLeast(1e-4f)
+        val hy = (box.size.y * 0.5f).coerceAtLeast(1e-4f)
+        val hz = (box.size.z * 0.5f).coerceAtLeast(1e-4f)
+        val v = mesh.vertices
+        val points = Array(mesh.vertexCount) { i ->
+            floatArrayOf((v[i * 3] - c.x) / hx, (v[i * 3 + 1] - c.y) / hy, (v[i * 3 + 2] - c.z) / hz)
+        }
+        val unique = points.map { p ->
+            Triple((p[0] * 100f).roundToInt(), (p[1] * 100f).roundToInt(), (p[2] * 100f).roundToInt())
+        }.toSet()
+
+        if (unique.size == 6) {
+            val wedge = setOf(
+                Triple(-100, -100, 100), Triple(100, -100, 100), Triple(-100, -100, -100),
+                Triple(100, -100, -100), Triple(-100, 100, -100), Triple(100, 100, -100)
+            )
+            if (unique == wedge) return "wedge"
+        }
+        if (unique.size == 5) {
+            val corner = setOf(
+                Triple(-100, -100, -100), Triple(100, -100, -100), Triple(100, -100, 100),
+                Triple(-100, -100, 100), Triple(100, 100, -100)
+            )
+            if (unique == corner) return "corner"
+        }
+        if (unique.size < 20) return "block"
+
+        val onSphere = points.all { p -> abs(sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]) - 1f) < 0.03f }
+        if (onSphere) {
+            val idx = mesh.indices
+            val round = (0 until mesh.triangleCount).all { t ->
+                val a = points[idx[t * 3]]
+                val b = points[idx[t * 3 + 1]]
+                val d = points[idx[t * 3 + 2]]
+                val x = (a[0] + b[0] + d[0]) / 3f
+                val y = (a[1] + b[1] + d[1]) / 3f
+                val z = (a[2] + b[2] + d[2]) / 3f
+                sqrt(x * x + y * y + z * z) > 0.88f
+            }
+            if (round) return "ball"
+        }
+
+        var top = 0
+        var bottom = 0
+        for (p in points) {
+            if (abs(abs(p[1]) - 1f) > 0.02f) return "block"
+            val r = sqrt(p[0] * p[0] + p[2] * p[2])
+            if (abs(r - 1f) < 0.03f) {
+                if (p[1] > 0f) top++ else bottom++
+            } else if (r > 0.03f) {
+                return "block"
+            }
+        }
+        return if (top >= 12 && bottom >= 12) "cylinder" else "block"
+    }
+
+    fun exportRbxmx(scene: StudioScene, outFile: File): File {''')
+
+edit(EX, '''                    sb.append("    <Item class=\\"Part\\" referent=\\"").append(nextRef()).append("\\">\\n")
+                    sb.append("      <Properties>\\n")
+                    sb.append("        <string name=\\"Name\\">").append(xmlEscape(node.name)).append("</string>\\n")''',
+'''                    val shape = detectRobloxShape(mesh)
+                    val round = max(sizeX, max(sizeY, sizeZ)) - min(sizeX, min(sizeY, sizeZ)) <= 0.02f * max(sizeX, max(sizeY, sizeZ))
+                    var outX = sizeX
+                    var outY = sizeY
+                    var outRot = rotOnly
+                    if (shape == "cylinder") {
+                        // Roblox cylinders lie along X, ours stand along Y
+                        outX = sizeY
+                        outY = sizeX
+                        outRot = floatArrayOf(
+                            rotOnly[1], -rotOnly[0], rotOnly[2],
+                            rotOnly[4], -rotOnly[3], rotOnly[5],
+                            rotOnly[7], -rotOnly[6], rotOnly[8]
+                        )
+                    } else if (shape == "wedge") {
+                        // Roblox wedges slope toward -Z, ours toward +Z
+                        outRot = floatArrayOf(
+                            -rotOnly[0], rotOnly[1], -rotOnly[2],
+                            -rotOnly[3], rotOnly[4], -rotOnly[5],
+                            -rotOnly[6], rotOnly[7], -rotOnly[8]
+                        )
+                    }
+                    val itemClass = when (shape) {
+                        "wedge" -> "WedgePart"
+                        "corner" -> "CornerWedgePart"
+                        else -> "Part"
+                    }
+
+                    sb.append("    <Item class=\\"").append(itemClass).append("\\" referent=\\"").append(nextRef()).append("\\">\\n")
+                    sb.append("      <Properties>\\n")
+                    if (shape == "cylinder") sb.append("        <token name=\\"shape\\">2</token>\\n")
+                    if (shape == "ball" && round) sb.append("        <token name=\\"shape\\">0</token>\\n")
+                    sb.append("        <string name=\\"Name\\">").append(xmlEscape(node.name)).append("</string>\\n")''')
+
+edit(EX, '''                    sb.append("          <X>").append(fmt(sizeX)).append("</X>\\n")
+                    sb.append("          <Y>").append(fmt(sizeY)).append("</Y>\\n")
+                    sb.append("          <Z>").append(fmt(sizeZ)).append("</Z>\\n")
+                    sb.append("        </Vector3>\\n")
+                    appendRbxCFrame(sb, "        ", "CFrame", worldCenter, rotOnly)
+                    sb.append("      </Properties>\\n")
+                    sb.append("    </Item>\\n")''',
+'''                    sb.append("          <X>").append(fmt(outX)).append("</X>\\n")
+                    sb.append("          <Y>").append(fmt(outY)).append("</Y>\\n")
+                    sb.append("          <Z>").append(fmt(sizeZ)).append("</Z>\\n")
+                    sb.append("        </Vector3>\\n")
+                    appendRbxCFrame(sb, "        ", "CFrame", worldCenter, outRot)
+                    sb.append("      </Properties>\\n")
+                    if (shape == "ball" && !round) {
+                        // A stretched ball needs a sphere mesh, Roblox balls stay round
+                        sb.append("      <Item class=\\"SpecialMesh\\" referent=\\"").append(nextRef()).append("\\">\\n")
+                        sb.append("        <Properties>\\n")
+                        sb.append("          <token name=\\"MeshType\\">3</token>\\n")
+                        sb.append("        </Properties>\\n")
+                        sb.append("      </Item>\\n")
+                    }
+                    sb.append("    </Item>\\n")''')
+
+edit(VM, '''            if (item.getAttribute("class") != "Part") continue''',
+'''            val itemClass = item.getAttribute("class")
+            if (itemClass != "Part" && itemClass != "WedgePart" && itemClass != "CornerWedgePart") continue''')
+
+edit(VM, '''            val pitch = kotlin.math.atan2(readNumber(cf, "R21", 0f), readNumber(cf, "R22", 1f))
+            val yaw = kotlin.math.asin((-readNumber(cf, "R20", 0f)).coerceIn(-1f, 1f))
+            val roll = kotlin.math.atan2(readNumber(cf, "R10", 0f), readNumber(cf, "R00", 1f))''',
+'''            val sphereMesh = childElements(item).any { child ->
+                child.getAttribute("class") == "SpecialMesh" &&
+                    child.getElementsByTagName("token").let { tokens ->
+                        tokens.length > 0 && tokens.item(0).textContent.trim() == "3"
+                    }
+            }
+            val shapeToken = byName["shape"]?.textContent?.trim()
+            val shape = when {
+                itemClass == "WedgePart" -> "wedge"
+                itemClass == "CornerWedgePart" -> "corner"
+                shapeToken == "2" -> "cylinder"
+                shapeToken == "0" || sphereMesh -> "ball"
+                else -> "block"
+            }
+            val sx = readNumber(size, "X", 1f)
+            val sy = readNumber(size, "Y", 1f)
+            val sz = readNumber(size, "Z", 1f)
+            val r = floatArrayOf(
+                readNumber(cf, "R00", 1f), readNumber(cf, "R01", 0f), readNumber(cf, "R02", 0f),
+                readNumber(cf, "R10", 0f), readNumber(cf, "R11", 1f), readNumber(cf, "R12", 0f),
+                readNumber(cf, "R20", 0f), readNumber(cf, "R21", 0f), readNumber(cf, "R22", 1f)
+            )
+            if (shape == "cylinder") {
+                for (row in 0..2) {
+                    val first = r[row * 3]
+                    r[row * 3] = -r[row * 3 + 1]
+                    r[row * 3 + 1] = first
+                }
+            } else if (shape == "wedge") {
+                for (row in 0..2) {
+                    r[row * 3] = -r[row * 3]
+                    r[row * 3 + 2] = -r[row * 3 + 2]
+                }
+            }
+            val pitch = kotlin.math.atan2(r[7], r[8])
+            val yaw = kotlin.math.asin((-r[6]).coerceIn(-1f, 1f))
+            val roll = kotlin.math.atan2(r[3], r[0])''')
+
+edit(VM, '''                    mesh = PrimitiveGenerator.createBox(
+                        readNumber(size, "X", 1f),
+                        readNumber(size, "Y", 1f),
+                        readNumber(size, "Z", 1f)
+                    ),''',
+'''                    mesh = when (shape) {
+                        "ball" -> PrimitiveGenerator.createUVSphere()
+                        "cylinder" -> PrimitiveGenerator.createCylinder()
+                        "wedge" -> PrimitiveGenerator.createWedge(sx, sy, sz)
+                        "corner" -> PrimitiveGenerator.createCornerWedge(sx, sy, sz)
+                        else -> PrimitiveGenerator.createBox(sx, sy, sz)
+                    },''')
+
+edit(VM, '''                        rotationDeg = Vec3(pitch * toDeg, yaw * toDeg, roll * toDeg)
+                    )''',
+'''                        rotationDeg = Vec3(pitch * toDeg, yaw * toDeg, roll * toDeg),
+                        scale = when (shape) {
+                            "ball" -> Vec3(sx, sy, sz)
+                            "cylinder" -> Vec3(sy, sx, sz)
+                            else -> Vec3.ONE
+                        }
+                    )''')
+
+# ---------------------------------------------------------------------------
+# 8) Select several objects: move / rotate / scale / duplicate / delete
+# ---------------------------------------------------------------------------
+edit(VM, "    val selectedNodeId: String? = null,\n",
+     "    val selectedNodeId: String? = null,\n    val multiSelect: Boolean = false,\n    val extraSelectedIds: Set<String> = emptySet(),\n")
+edit(VM, "selectedNodeId = firstSelectable,",
+     "selectedNodeId = firstSelectable,\n                    extraSelectedIds = emptySet(),")
+edit(VM, "selectedNodeId = if (updateSelection) newSelectedId else state.selectedNodeId,",
+     "selectedNodeId = if (updateSelection) newSelectedId else state.selectedNodeId,\n                extraSelectedIds = if (updateSelection) emptySet() else state.extraSelectedIds,")
+
+edit(VM, '''            state.copy(selectedNodeId = validId, postProcessSelected = false)''',
+'''            val primary = state.selectedNodeId
+            val extras = state.extraSelectedIds
+            when {
+                !state.multiSelect || validId == null -> state.copy(
+                    selectedNodeId = validId, extraSelectedIds = emptySet(), postProcessSelected = false
+                )
+                validId == primary -> state.copy(
+                    selectedNodeId = extras.lastOrNull(),
+                    extraSelectedIds = extras - setOfNotNull(extras.lastOrNull()),
+                    postProcessSelected = false
+                )
+                validId in extras -> state.copy(extraSelectedIds = extras - validId, postProcessSelected = false)
+                else -> state.copy(
+                    selectedNodeId = validId,
+                    extraSelectedIds = extras + setOfNotNull(primary),
+                    postProcessSelected = false
+                )
+            }''')
+
+edit(VM, "    fun selectPostProcess() {",
+'''    fun toggleMultiSelect() {
+        _uiState.update { state ->
+            val on = !state.multiSelect
+            state.copy(
+                multiSelect = on,
+                extraSelectedIds = if (on) state.extraSelectedIds else emptySet(),
+                statusMessage = if (on) "تحديد متعدد: اضغط على المجسمات" else "تم إيقاف التحديد المتعدد"
+            )
+        }
+    }
+
+    /** Every selected node, without the ones already inside another selected node. */
+    private fun selectedTargets(state: StudioUiState): List<SceneNode> {
+        val ids = LinkedHashSet<String>()
+        state.selectedNodeId?.let { ids.add(it) }
+        ids.addAll(state.extraSelectedIds)
+        return ids.mapNotNull { state.scene.findNode(it) }.filter { node ->
+            var parent = node.parentId
+            var steps = 0
+            while (parent != null && parent !in ids && steps < 64) {
+                parent = state.scene.findNode(parent)?.parentId
+                steps++
+            }
+            parent == null || parent !in ids
+        }
+    }
+
+    private fun deleteMany(targets: List<SceneNode>) {
+        val state = _uiState.value
+        val idsToRemove = targets.filter { !it.locked }
+            .flatMap { collectSubtreeIds(state.scene, it.id) }.toSet()
+        if (idsToRemove.isEmpty()) return
+        mutateScene(
+            undoLabel = "حذف المحدد",
+            newSelectedId = null,
+            updateSelection = true,
+            status = "تم الحذف: ${idsToRemove.size}"
+        ) { scene ->
+            scene.copy(
+                nodes = scene.nodes.filterNot { it.id in idsToRemove },
+                clips = scene.clips.map { clip ->
+                    clip.copy(tracks = clip.tracks.filterNot { it.nodeId in idsToRemove })
+                }
+            )
+        }
+    }
+
+    private fun duplicateMany(targets: List<SceneNode>) {
+        val state = _uiState.value
+        var scene = state.scene
+        val newRoots = ArrayList<String>()
+        for (root in targets) {
+            val ids = collectSubtreeIds(state.scene, root.id)
+            val originals = state.scene.nodes.filter { it.id in ids }
+            val remap = originals.associate { it.id to UUID.randomUUID().toString() }
+            val copies = originals.map { original ->
+                val copy = original.deepCopy(newId = remap.getValue(original.id))
+                if (original.id == root.id) {
+                    copy.copy(
+                        name = generateUniqueName(scene, "${original.name}_Copy"),
+                        parentId = original.parentId,
+                        transform = copy.transform.copy(
+                            position = copy.transform.position + Vec3(0.5f, 0f, 0.5f)
+                        )
+                    )
+                } else {
+                    copy.copy(parentId = original.parentId?.let { remap[it] ?: it })
+                }
+            }
+            scene = scene.copy(nodes = scene.nodes + copies)
+            newRoots.add(remap.getValue(root.id))
+        }
+        if (newRoots.isEmpty()) return
+        val result = scene
+        mutateScene(undoLabel = "نسخ المحدد", status = "تم النسخ: ${newRoots.size}") { result }
+        _uiState.update {
+            it.copy(selectedNodeId = newRoots.first(), extraSelectedIds = newRoots.drop(1).toSet())
+        }
+    }
+
+    fun selectPostProcess() {''')
+
+edit(VM, '''    fun deleteSelected() {
+''', '''    fun deleteSelected() {
+        if (_uiState.value.extraSelectedIds.isNotEmpty()) {
+            deleteMany(selectedTargets(_uiState.value))
+            return
+        }
+''')
+edit(VM, '''    fun duplicateSelected() {
+''', '''    fun duplicateSelected() {
+        if (_uiState.value.extraSelectedIds.isNotEmpty()) {
+            duplicateMany(selectedTargets(_uiState.value))
+            return
+        }
+''')
+
+# Gizmo drag applies to every selected object
+with open(root + VM, encoding="utf-8") as f:
+    text = f.read()
+start = text.index("        val current = target.transform\n        val nextTransform = when (state.gizmoTool) {")
+end = text.index("    fun commitGizmoDrag()", start)
+block = text[start:end]
+calc = block[:block.index("        mutateScene(undoLabel")]
+calc = calc.replace("        val current = target.transform\n        val nextTransform = when (state.gizmoTool) {",
+                    "        fun moved(current: Transform): Transform = when (state.gizmoTool) {")
+calc = calc.rstrip() + "\n\n"
+apply_all = """        val ids = selectedTargets(state).filter { !it.locked }.map { it.id }.toSet()
+        mutateScene(undoLabel = if (shouldPushUndo) "${state.gizmoTool.name} ${target.name}" else null) { scene ->
+            val updatedNodes = scene.nodes.map { node ->
+                if (node.id in ids) node.copy(transform = moved(node.transform)) else node
+            }
+            var updatedScene = scene.copy(nodes = updatedNodes)
+            if (state.autoKey) {
+                for (id in ids) updatedScene = recordAutoKeyframe(updatedScene, id, state.currentFrame)
+            }
+            updatedScene
+        }
+    }
+
+"""
+with open(root + VM, "w", encoding="utf-8") as f:
+    f.write(text[:start] + calc + apply_all + text[end:])
+
+# Button in the bottom bar
+edit(SCREEN, '''                            ObjectQuickActionBar(
+                                hasSelection = state.selectedNodeId != null,''',
+'''                            ObjectQuickActionBar(
+                                multiSelect = state.multiSelect,
+                                onToggleMulti = { viewModel.toggleMultiSelect() },
+                                hasSelection = state.selectedNodeId != null,''')
+edit(SCREEN, '''private fun ObjectQuickActionBar(
+    hasSelection: Boolean,''', '''private fun ObjectQuickActionBar(
+    multiSelect: Boolean,
+    onToggleMulti: () -> Unit,
+    hasSelection: Boolean,''')
+edit(SCREEN, '''                label = "Duplicate Selected",
+                enabled = hasSelection,
+                containerOverride = Color.Transparent,
+                tintOverride = MaterialTheme.colorScheme.onSurface,
+                iconSizeDp = 17,
+                onClick = onDuplicate,
+                onShowTooltip = onShowTooltip
+            )
+''', '''                label = "Duplicate Selected",
+                enabled = hasSelection,
+                containerOverride = Color.Transparent,
+                tintOverride = MaterialTheme.colorScheme.onSurface,
+                iconSizeDp = 17,
+                onClick = onDuplicate,
+                onShowTooltip = onShowTooltip
+            )
+            StudioTooltipIconButton(
+                icon = Icons.Rounded.LibraryAddCheck,
+                label = "تحديد متعدد",
+                active = multiSelect,
+                iconSizeDp = 18,
+                onClick = onToggleMulti,
+                onShowTooltip = onShowTooltip
+            )
+''')
+edit("ui/studio/InspectorPanels.kt",
+     "val isSelected = node.id == state.selectedNodeId && !state.postProcessSelected",
+     "val isSelected = (node.id == state.selectedNodeId || node.id in state.extraSelectedIds) && !state.postProcessSelected")
+
+# Outline every selected object in the 3D view
+VV = "engine/render/ViewportView.kt"
+FH = "engine/render/FilamentViewportHost.kt"
+edit(SCREEN, "                        selectedNodeId = state.selectedNodeId,\n                        shadingMode",
+     "                        selectedNodeId = state.selectedNodeId,\n                        extraSelectedIds = state.extraSelectedIds,\n                        shadingMode")
+edit(VV, "    onSculptStrokeEnd: () -> Unit = {}\n) {",
+     "    onSculptStrokeEnd: () -> Unit = {},\n    extraSelectedIds: Set<String> = emptySet()\n) {")
+edit(VV, "            selectedNodeId = selectedNodeId,\n            shadingMode = shadingMode,",
+     "            selectedNodeId = selectedNodeId,\n            extraSelectedIds = extraSelectedIds,\n            shadingMode = shadingMode,")
+edit(FH, "    onFilamentUnavailable: () -> Unit,\n    modifier: Modifier = Modifier\n) {",
+     "    onFilamentUnavailable: () -> Unit,\n    modifier: Modifier = Modifier,\n    extraSelectedIds: Set<String> = emptySet()\n) {")
+edit(FH, "    val currentSelectedOutlineCache by rememberUpdatedState(selectedOutlineCache)\n",
+'''    val currentSelectedOutlineCache by rememberUpdatedState(selectedOutlineCache)
+    val currentExtraSelectedIds by rememberUpdatedState(extraSelectedIds)
+    val extraMeshes = extraSelectedIds.mapNotNull { scene.findNode(it)?.mesh }
+    val extraOutlineCaches = remember(extraMeshes) { extraMeshes.map { buildSelectedOutlineCache(it) } }
+    val currentExtraOutlineCaches by rememberUpdatedState(extraOutlineCaches)
+''')
+edit(FH, "            // 3. 3D Light Icons for all visible light nodes",
+'''            for (extraId in currentExtraSelectedIds) {
+                val extra = currentScene.findNode(extraId) ?: continue
+                if (!extra.visible || extraId == selId) continue
+                drawSelectedOutlineOverlay(
+                    scene = currentScene,
+                    node = extra,
+                    outlineCache = currentExtraOutlineCaches.firstOrNull { it.mesh === extra.mesh },
+                    vp = vp,
+                    eye = eye,
+                    width = w,
+                    height = h,
+                    outlineColor = Color(currentSettings.outlineColorHex),
+                    strokeWidth = (2.4f * currentSettings.outlineThickness).coerceIn(1.2f, 6.0f)
+                )
+            }
+
+            // 3. 3D Light Icons for all visible light nodes''')
+
+# ---------------------------------------------------------------------------
+# 9) The reset-camera button now cycles: front, side, top, default
+# ---------------------------------------------------------------------------
+edit(SCREEN, "onResetCamera = { renderer.camera.reset() },",
+'''onResetCamera = {
+                            viewIndex = (viewIndex + 1) % 4
+                            val viewName = when (viewIndex) {
+                                1 -> { renderer.camera.setPresetView(0f, 0f); "أمام" }
+                                2 -> { renderer.camera.setPresetView(90f, 0f); "جنب" }
+                                3 -> { renderer.camera.setPresetView(0f, 88f); "فوق" }
+                                else -> { renderer.camera.reset(); "الافتراضي" }
+                            }
+                            viewModel.showTooltip("المنظر: " + viewName)
+                        },''')
+edit(SCREEN, '''                icon = Icons.Rounded.RestartAlt,
+                contentDescription = "Reset Camera",''', '''                icon = Icons.Rounded.ViewInAr,
+                contentDescription = "تبديل المنظر",''')
+edit(SCREEN, "    val importLauncher = rememberLauncherForActivityResult(",
+     "    var viewIndex by remember { mutableIntStateOf(0) }\n\n    val importLauncher = rememberLauncherForActivityResult(")
+add_imports(SCREEN, "androidx.compose.runtime.mutableIntStateOf",
+            "androidx.compose.material.icons.rounded.LibraryAddCheck",
+            "androidx.compose.material.icons.rounded.ViewInAr")
+
 print("features added")
