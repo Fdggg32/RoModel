@@ -757,7 +757,7 @@ edit("engine/render/FilamentViewportHost.kt",
 
 
 # ---------------------------------------------------------------------------
-# 12) Editor layout: labelled tool bar on top, panel rail on the right
+# 12) rustudio look: floating panels over a full screen 3D view
 # ---------------------------------------------------------------------------
 def replace_between(name, start_mark, end_mark, new):
     with open(root + name, encoding="utf-8") as f:
@@ -769,175 +769,585 @@ def replace_between(name, start_mark, end_mark, new):
     with open(root + name, "w", encoding="utf-8") as f:
         f.write(text[:a] + new + text[b:])
 
-replace_between(SCREEN,
-    "            // Compact Material You Top Studio Bar\n",
-    "            // Main 3-Pane Workspace",
-'''            // Labelled tool bar
-            EditorTopBar(
-                projectName = state.scene.metadata.name,
-                state = state,
-                onBack = onBackToHub,
-                onUndo = { viewModel.undo() },
-                onRedo = { viewModel.redo() },
-                onTool = { viewModel.setGizmoTool(it) },
-                onMulti = { viewModel.toggleMultiSelect() },
-                onSnap = { onSettingsChanged(settings.copy(snapToGrid = !state.snapToGrid)) },
-                onFocus = onFrameCamera,
-                onView = {
-                    viewIndex = (viewIndex + 1) % 4
-                    val viewName = when (viewIndex) {
-                        1 -> { renderer.camera.setPresetView(0f, 0f); "أمام" }
-                        2 -> { renderer.camera.setPresetView(90f, 0f); "جنب" }
-                        3 -> { renderer.camera.setPresetView(0f, 88f); "فوق" }
-                        else -> { renderer.camera.reset(); "الافتراضي" }
-                    }
-                    viewModel.showTooltip("المنظر: " + viewName)
-                },
-                onGrid = { viewModel.toggleGrid() },
-                onShading = {
-                    val index = SHADING_PILLS.indexOfFirst { it.mode == state.shadingMode }
-                    val next = SHADING_PILLS[(index + 1) % SHADING_PILLS.size]
-                    viewModel.setShadingMode(next.mode)
-                    viewModel.showTooltip(next.label)
-                },
-                onDuplicate = { viewModel.duplicateSelected() },
-                onDelete = { viewModel.deleteSelected() },
-                onAdd = { showAddDialog = true }
-            )
+def write(name, content):
+    with open(root + name, "w", encoding="utf-8") as f:
+        f.write(content)
 
-''')
+write("ui/studio/RuChrome.kt", """package com.logosforgestudios.romodel.ui.studio
 
-replace_between(SCREEN,
-    "                    // Left-Edge Vertical Floating Tool Strip",
-    "                    // Bottom-Center Floating Quick-Action Bar",
-'''                    // Panels and file actions
-                    EditorSideRail(
-                        showHierarchy = showHierarchy,
-                        showInspector = state.inspectorExpanded && !state.postProcessSelected,
-                        showPostFx = state.inspectorExpanded && state.activeTab == InspectorTab.POST_FX,
-                        showTimeline = state.timelineExpanded,
-                        onToggleHierarchy = { showHierarchy = !showHierarchy },
-                        onToggleInspector = { viewModel.toggleInspector() },
-                        onPostFx = { showHierarchy = false; viewModel.selectPostProcess() },
-                        onTimeline = { viewModel.toggleTimeline() },
-                        onImport = { importLauncher.launch(arrayOf("*/*")) },
-                        onExport = { showExportDialog = true },
-                        onSave = { viewModel.saveProject() },
-                        onSettings = onOpenSettings,
-                        modifier = Modifier
-                            .align(AbsoluteAlignment.CenterRight)
-                            .padding(top = 8.dp, bottom = if (state.timelineExpanded) 156.dp else 8.dp)
-                            .padding(horizontal = 6.dp)
-                    )
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.logosforgestudios.romodel.engine.math.Vec3
+import com.logosforgestudios.romodel.engine.render.OrbitCamera
+import kotlinx.coroutines.delay
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
 
-''')
+internal object Ru {
+    val blue = Color(0xFF335FFF)
+    val panel = Color(0xF22A2F36)
+    val text = Color(0xFFF2F3F5)
+    val dim = Color(0x59F2F3F5)
+    val line = Color(0x33FFFFFF)
+}
 
-replace_between(SCREEN,
-    "                        } else {\n                            ObjectQuickActionBar(",
-    "                    // Bottom Sliding Timeline Drawer",
-'''                        }
-                    }
-
-''')
-
-edit(SCREEN, '''                    // Top-Left Floating Mode Pill & Stats Chip
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.TopStart)''', '''                    // Top-Left Floating Mode Pill & Stats Chip
-                    Row(
-                        modifier = Modifier
-                            .align(AbsoluteAlignment.TopLeft)''')
-
-with open(root + SCREEN, "a", encoding="utf-8") as f:
-    f.write('''
 @Composable
-private fun EditorItem(
+internal fun RuLtr(content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr, content = content)
+}
+
+@Composable
+internal fun RuPanel(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Surface(modifier = modifier, shape = RoundedCornerShape(14.dp), color = Ru.panel, contentColor = Ru.text) {
+        content()
+    }
+}
+
+@Composable
+internal fun RuItem(
     icon: ImageVector,
     label: String,
     onClick: () -> Unit,
     active: Boolean = false,
     enabled: Boolean = true
 ) {
-    val content = when {
-        !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.32f)
-        active -> MaterialTheme.colorScheme.onPrimary
-        else -> MaterialTheme.colorScheme.onSurface
-    }
+    val tint = if (enabled) Ru.text else Ru.dim
     Column(
         modifier = Modifier
-            .width(52.dp)
+            .width(48.dp)
+            .height(44.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(if (active) MaterialTheme.colorScheme.primary else Color.Transparent)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .background(if (active) Ru.blue else Color.Transparent)
+            .clickable(enabled = enabled, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
-        Icon(imageVector = icon, contentDescription = label, tint = content, modifier = Modifier.size(20.dp))
-        Text(text = label, color = content, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(imageVector = icon, contentDescription = label, tint = tint, modifier = Modifier.size(20.dp))
+        Text(text = label, color = tint, fontSize = 9.sp, lineHeight = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable
-private fun EditorTopBar(
-    projectName: String,
-    state: StudioUiState,
-    onBack: () -> Unit,
-    onUndo: () -> Unit,
-    onRedo: () -> Unit,
-    onTool: (GizmoTool) -> Unit,
-    onMulti: () -> Unit,
-    onSnap: () -> Unit,
-    onFocus: () -> Unit,
-    onView: () -> Unit,
-    onGrid: () -> Unit,
-    onShading: () -> Unit,
-    onDuplicate: () -> Unit,
-    onDelete: () -> Unit,
-    onAdd: () -> Unit
-) {
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            tonalElevation = 2.dp,
-            modifier = Modifier.fillMaxWidth().height(54.dp)
+internal fun RuDivider() {
+    Box(Modifier.padding(horizontal = 3.dp).width(1.dp).height(28.dp).background(Ru.line))
+}
+
+@Composable
+internal fun RuRow(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    RuPanel(modifier) {
+        Row(
+            modifier = Modifier.padding(3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) { content() }
+    }
+}
+
+@Composable
+internal fun RuScrollRow(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    RuPanel(modifier) {
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()).padding(3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) { content() }
+    }
+}
+
+@Composable
+internal fun RuRail(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    RuPanel(modifier) {
+        Column(
+            modifier = Modifier.verticalScroll(rememberScrollState()).padding(3.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(1.dp)
+        ) { content() }
+    }
+}
+
+@Composable
+internal fun RuPlayPill(isPlaying: Boolean, fps: Int, showFps: Boolean, onPlay: () -> Unit, modifier: Modifier = Modifier) {
+    RuRow(modifier) {
+        Row(
+            modifier = Modifier
+                .height(36.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(Ru.blue)
+                .clickable(onClick = onPlay)
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                EditorItem(Icons.AutoMirrored.Rounded.ArrowBack, projectName, onBack)
-                EditorItem(Icons.AutoMirrored.Rounded.Undo, "تراجع", onUndo, enabled = state.canUndo)
-                EditorItem(Icons.AutoMirrored.Rounded.Redo, "إعادة", onRedo, enabled = state.canRedo)
-                VerticalDivider(modifier = Modifier.height(30.dp))
-                Row(
-                    modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    val tool = state.gizmoTool
-                    val hasSelection = state.selectedNodeId != null
-                    EditorItem(Icons.Rounded.NearMe, "تحديد", { onTool(GizmoTool.SELECT) }, active = tool == GizmoTool.SELECT)
-                    EditorItem(Icons.Rounded.OpenWith, "تحريك", { onTool(GizmoTool.MOVE) }, active = tool == GizmoTool.MOVE)
-                    EditorItem(Icons.Rounded.OpenInFull, "تحجيم", { onTool(GizmoTool.SCALE) }, active = tool == GizmoTool.SCALE)
-                    EditorItem(Icons.Rounded.RotateRight, "تدوير", { onTool(GizmoTool.ROTATE) }, active = tool == GizmoTool.ROTATE)
-                    VerticalDivider(modifier = Modifier.height(30.dp))
-                    EditorItem(Icons.Rounded.LibraryAddCheck, "متعدد", onMulti, active = state.multiSelect)
-                    EditorItem(Icons.Rounded.Straighten, "محاذاة", onSnap, active = state.snapToGrid)
-                    EditorItem(Icons.Rounded.CenterFocusStrong, "تركيز", onFocus)
-                    EditorItem(Icons.Rounded.ViewInAr, "منظر", onView)
-                    EditorItem(if (state.showGrid) Icons.Rounded.GridOn else Icons.Rounded.GridOff, "شبكة", onGrid, active = state.showGrid)
-                    EditorItem(Icons.Rounded.Contrast, "تظليل", onShading)
-                    VerticalDivider(modifier = Modifier.height(30.dp))
-                    EditorItem(Icons.Rounded.ContentCopy, "نسخ", onDuplicate, enabled = hasSelection)
-                    EditorItem(Icons.Rounded.Delete, "حذف", onDelete, enabled = hasSelection)
-                }
-                EditorItem(Icons.Rounded.Add, "إضافة", onAdd, active = true)
+            Icon(
+                imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(text = if (isPlaying) "إيقاف" else "تشغيل", color = Color.White, fontSize = 13.sp)
+        }
+        if (showFps) {
+            Text(
+                text = fps.toString() + " fps",
+                color = Ru.text.copy(alpha = 0.6f),
+                fontSize = 12.sp,
+                modifier = Modifier.padding(horizontal = 10.dp)
+            )
+        }
+    }
+}
+
+private class CubeFace(val name: String, val normal: Vec3, val corners: List<Vec3>)
+
+private val CUBE_FACES = listOf(
+    CubeFace("فوق", Vec3(0f, 1f, 0f), listOf(Vec3(-1f, 1f, -1f), Vec3(1f, 1f, -1f), Vec3(1f, 1f, 1f), Vec3(-1f, 1f, 1f))),
+    CubeFace("تحت", Vec3(0f, -1f, 0f), listOf(Vec3(-1f, -1f, -1f), Vec3(1f, -1f, -1f), Vec3(1f, -1f, 1f), Vec3(-1f, -1f, 1f))),
+    CubeFace("أمام", Vec3(0f, 0f, 1f), listOf(Vec3(-1f, -1f, 1f), Vec3(1f, -1f, 1f), Vec3(1f, 1f, 1f), Vec3(-1f, 1f, 1f))),
+    CubeFace("خلف", Vec3(0f, 0f, -1f), listOf(Vec3(-1f, -1f, -1f), Vec3(1f, -1f, -1f), Vec3(1f, 1f, -1f), Vec3(-1f, 1f, -1f))),
+    CubeFace("يمين", Vec3(1f, 0f, 0f), listOf(Vec3(1f, -1f, -1f), Vec3(1f, -1f, 1f), Vec3(1f, 1f, 1f), Vec3(1f, 1f, -1f))),
+    CubeFace("يسار", Vec3(-1f, 0f, 0f), listOf(Vec3(-1f, -1f, -1f), Vec3(-1f, -1f, 1f), Vec3(-1f, 1f, 1f), Vec3(-1f, 1f, -1f)))
+)
+
+/** Small cube that shows where the camera looks from. Tap it to jump between views. */
+@Composable
+internal fun RuViewCube(camera: OrbitCamera, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    var yaw by remember { mutableStateOf(camera.yawDeg) }
+    var pitch by remember { mutableStateOf(camera.pitchDeg) }
+    LaunchedEffect(camera) {
+        while (true) {
+            yaw = camera.yawDeg
+            pitch = camera.pitchDeg
+            delay(50L)
+        }
+    }
+    val tap by rememberUpdatedState(onClick)
+    val labelPaint = remember {
+        android.graphics.Paint().apply {
+            color = android.graphics.Color.rgb(40, 44, 52)
+            textAlign = android.graphics.Paint.Align.CENTER
+            isAntiAlias = true
+        }
+    }
+    Canvas(modifier = modifier.size(68.dp).pointerInput(Unit) { detectTapGestures(onTap = { tap() }) }) {
+        val y = yaw * 0.017453292f
+        val p = pitch * 0.017453292f
+        val eye = Vec3(cos(p) * sin(y), sin(p), cos(p) * cos(y))
+        val right = Vec3(cos(y), 0f, -sin(y))
+        val up = Vec3(-sin(p) * sin(y), cos(p), -sin(p) * cos(y))
+        val half = size.minDimension * 0.27f
+        val mid = Offset(size.width / 2f, size.height / 2f)
+        fun dot(a: Vec3, b: Vec3) = a.x * b.x + a.y * b.y + a.z * b.z
+        fun project(v: Vec3) = Offset(mid.x + dot(v, right) * half, mid.y - dot(v, up) * half)
+
+        for (face in CUBE_FACES) {
+            val facing = dot(face.normal, eye)
+            if (facing <= 0.02f) continue
+            val points = face.corners.map { project(it) }
+            val path = Path()
+            path.moveTo(points[0].x, points[0].y)
+            for (i in 1 until points.size) path.lineTo(points[i].x, points[i].y)
+            path.close()
+            val shade = 0.70f + 0.25f * facing
+            drawPath(path, Color(shade, shade, shade, 0.93f), style = Fill)
+            drawPath(path, Color(0x66333A44), style = Stroke(width = 1.dp.toPx()))
+            if (facing > 0.45f) {
+                val c = project(face.normal)
+                labelPaint.textSize = 10.sp.toPx()
+                drawIntoCanvas { it.nativeCanvas.drawText(face.name, c.x, c.y + labelPaint.textSize * 0.35f, labelPaint) }
             }
         }
     }
 }
 
+/** Joystick that flies the camera over the map. */
+@Composable
+internal fun RuJoystick(camera: OrbitCamera, modifier: Modifier = Modifier) {
+    var knob by remember { mutableStateOf(Offset.Zero) }
+    LaunchedEffect(camera) {
+        while (true) {
+            val k = knob
+            if (k != Offset.Zero) {
+                val y = camera.yawDeg * 0.017453292f
+                val speed = camera.distance.coerceIn(4f, 40f) * 0.018f
+                val forward = Vec3(-sin(y), 0f, -cos(y))
+                val right = Vec3(cos(y), 0f, -sin(y))
+                camera.target = camera.target + forward * (-k.y * speed) + right * (k.x * speed)
+            }
+            delay(16L)
+        }
+    }
+    Canvas(
+        modifier = modifier.size(104.dp).pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                val radius = size.width / 2f
+                val center = Offset(radius, radius)
+                fun update(position: Offset) {
+                    var v = (position - center) / (radius * 0.65f)
+                    val length = sqrt(v.x * v.x + v.y * v.y)
+                    if (length > 1f) v = v / length
+                    knob = v
+                }
+                update(down.position)
+                down.consume()
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!change.pressed) break
+                    update(change.position)
+                    change.consume()
+                }
+                knob = Offset.Zero
+            }
+        }
+    ) {
+        val radius = size.minDimension / 2f
+        drawCircle(Color(0x8C2A2F36), radius)
+        drawCircle(Color(0x40FFFFFF), radius - 2.dp.toPx(), style = Stroke(width = 2.dp.toPx()))
+        drawCircle(
+            Color(0xD9C9CCD2),
+            radius * 0.4f,
+            center = Offset(radius, radius) + knob * (radius * 0.55f)
+        )
+    }
+}
+
+/** Up and down buttons next to the joystick mode. */
+@Composable
+internal fun RuUpDown(camera: OrbitCamera, modifier: Modifier = Modifier) {
+    var direction by remember { mutableStateOf(0f) }
+    LaunchedEffect(camera) {
+        while (true) {
+            if (direction != 0f) {
+                val speed = camera.distance.coerceIn(4f, 40f) * 0.012f
+                camera.target = camera.target + Vec3(0f, direction * speed, 0f)
+            }
+            delay(16L)
+        }
+    }
+    RuPanel(modifier) {
+        Column {
+            for ((icon, value) in listOf(Icons.Rounded.KeyboardArrowUp to 1f, Icons.Rounded.KeyboardArrowDown to -1f)) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .pointerInput(value) {
+                            detectTapGestures(onPress = {
+                                direction = value
+                                tryAwaitRelease()
+                                direction = 0f
+                            })
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(imageVector = icon, contentDescription = null, tint = Ru.text, modifier = Modifier.size(28.dp))
+                }
+            }
+        }
+    }
+}
+""")
+
+replace_between(SCREEN,
+    "    Surface(\n        modifier = Modifier.fillMaxSize(),\n        color = MaterialTheme.colorScheme.background\n    ) {\n",
+    "    if (showAddDialog) {",
+'''    var flyMode by remember { mutableStateOf(true) }
+    var menuOpen by remember { mutableStateOf(false) }
+
+    val cycleView: () -> Unit = {
+        viewIndex = (viewIndex + 1) % 4
+        val viewName = when (viewIndex) {
+            1 -> { renderer.camera.setPresetView(0f, 0f); "أمام" }
+            2 -> { renderer.camera.setPresetView(90f, 0f); "جنب" }
+            3 -> { renderer.camera.setPresetView(0f, 88f); "فوق" }
+            else -> { renderer.camera.reset(); "الافتراضي" }
+        }
+        viewModel.showTooltip("المنظر: " + viewName)
+    }
+    val panelOpen = showHierarchy || state.inspectorExpanded
+    val bottomSpace = if (state.timelineExpanded) 160.dp else 12.dp
+    val openTab: (InspectorTab) -> Unit = {
+        showHierarchy = false
+        viewModel.setInspectorTab(it)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clipToBounds()
+            .background(Color.Black)
+    ) {
+        ViewportView(
+            scene = state.scene,
+            selectedNodeId = state.selectedNodeId,
+            extraSelectedIds = state.extraSelectedIds,
+            shadingMode = state.shadingMode,
+            interactionMode = state.interactionMode,
+            gizmoTool = state.gizmoTool,
+            showGrid = state.showGrid,
+            renderer = renderer,
+            settings = settings,
+            modifier = Modifier.fillMaxSize(),
+            onFpsUpdate = { viewModel.setRenderFps(it) },
+            onSelectNode = { viewModel.selectNode(it) },
+            onGizmoDrag = { axis, delta, _ -> viewModel.applyGizmoDelta(axis, delta) },
+            onGizmoDragEnd = { viewModel.commitGizmoDrag() },
+            onSculptStroke = { _, worldHitPos -> viewModel.applySculptAt(worldHitPos) },
+            onSculptStrokeEnd = { viewModel.commitSculptStroke() }
+        )
+
+        // Top bar: menu, tools and add, as three floating panels
+        RuLtr {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                RuRow {
+                    Box {
+                        RuItem(Icons.Rounded.Menu, "القائمة", { menuOpen = true })
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(text = { Text("المشاريع") }, onClick = { menuOpen = false; onBackToHub() })
+                            DropdownMenuItem(text = { Text("حفظ") }, onClick = { menuOpen = false; viewModel.saveProject() })
+                            DropdownMenuItem(text = { Text("استيراد") }, onClick = { menuOpen = false; importLauncher.launch(arrayOf("*/*")) })
+                            DropdownMenuItem(text = { Text("تصدير") }, onClick = { menuOpen = false; showExportDialog = true })
+                            DropdownMenuItem(text = { Text("الإعدادات") }, onClick = { menuOpen = false; onOpenSettings() })
+                        }
+                    }
+                    RuItem(Icons.AutoMirrored.Rounded.Undo, "تراجع", { viewModel.undo() }, enabled = state.canUndo)
+                    RuItem(Icons.AutoMirrored.Rounded.Redo, "إعادة", { viewModel.redo() }, enabled = state.canRedo)
+                }
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    RuScrollRow {
+                        val tool = state.gizmoTool
+                        val selected = state.selectedNodeId != null
+                        RuItem(Icons.Rounded.NearMe, "تحديد", { viewModel.setGizmoTool(GizmoTool.SELECT) }, active = tool == GizmoTool.SELECT)
+                        RuItem(Icons.Rounded.OpenWith, "تحريك", { viewModel.setGizmoTool(GizmoTool.MOVE) }, active = tool == GizmoTool.MOVE)
+                        RuItem(Icons.Rounded.OpenInFull, "تحجيم", { viewModel.setGizmoTool(GizmoTool.SCALE) }, active = tool == GizmoTool.SCALE)
+                        RuItem(Icons.Rounded.RotateRight, "تدوير", { viewModel.setGizmoTool(GizmoTool.ROTATE) }, active = tool == GizmoTool.ROTATE)
+                        RuDivider()
+                        RuItem(Icons.Rounded.LibraryAddCheck, "متعدد", { viewModel.toggleMultiSelect() }, active = state.multiSelect)
+                        RuItem(Icons.Rounded.Straighten, "محاذاة", { onSettingsChanged(settings.copy(snapToGrid = !state.snapToGrid)) }, active = state.snapToGrid)
+                        RuItem(Icons.Rounded.CenterFocusStrong, "تركيز", onFrameCamera)
+                        RuItem(Icons.Rounded.SportsEsports, "طيران", { flyMode = !flyMode }, active = flyMode)
+                        RuDivider()
+                        RuItem(Icons.Rounded.Palette, "المادة", { openTab(InspectorTab.MATERIAL) }, enabled = selected)
+                        RuItem(Icons.Rounded.ContentCopy, "نسخ", { viewModel.duplicateSelected() }, enabled = selected)
+                        RuItem(Icons.Rounded.Delete, "حذف", { viewModel.deleteSelected() }, enabled = selected)
+                        RuItem(if (state.showGrid) Icons.Rounded.GridOn else Icons.Rounded.GridOff, "الأرضية", { viewModel.toggleGrid() }, active = state.showGrid)
+                        RuItem(Icons.Rounded.Contrast, "تظليل", {
+                            val index = SHADING_PILLS.indexOfFirst { it.mode == state.shadingMode }
+                            val next = SHADING_PILLS[(index + 1) % SHADING_PILLS.size]
+                            viewModel.setShadingMode(next.mode)
+                            viewModel.showTooltip(next.label)
+                        })
+                    }
+                }
+                RuRow {
+                    RuItem(Icons.Rounded.Add, "إضافة", { showAddDialog = true })
+                    RuItem(Icons.Rounded.Save, "حفظ", { viewModel.saveProject() })
+                }
+            }
+        }
+
+        // Mode selector, under the menu
+        Box(
+            modifier = Modifier
+                .align(AbsoluteAlignment.TopLeft)
+                .padding(top = 64.dp, start = 6.dp, end = 6.dp)
+        ) {
+            ModeSelectorPill(
+                mode = state.interactionMode,
+                onSelectMode = { viewModel.setInteractionMode(it) }
+            )
+        }
+
+        if (!panelOpen) {
+            RuLtr {
+                RuPlayPill(
+                    isPlaying = state.isPlaying,
+                    fps = state.renderFps,
+                    showFps = settings.showStatsOverlay,
+                    onPlay = { viewModel.togglePlay() },
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 64.dp)
+                )
+            }
+            RuViewCube(
+                camera = renderer.camera,
+                onClick = cycleView,
+                modifier = Modifier.align(AbsoluteAlignment.TopRight).absolutePadding(top = 62.dp, right = 66.dp)
+            )
+        }
+
+        androidx.compose.animation.AnimatedVisibility(
+            visible = !state.statusMessage.isNullOrBlank(),
+            enter = fadeIn(tween(160)) + slideInVertically { -it },
+            exit = fadeOut(tween(180)) + slideOutVertically { -it },
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 112.dp)
+        ) {
+            StatusToastPill(message = state.statusMessage.orEmpty())
+        }
+
+        if (flyMode && !state.timelineExpanded && state.interactionMode == InteractionMode.OBJECT) {
+            RuJoystick(
+                camera = renderer.camera,
+                modifier = Modifier.align(AbsoluteAlignment.BottomLeft).absolutePadding(left = 40.dp, bottom = 22.dp)
+            )
+            if (!panelOpen) {
+                RuUpDown(
+                    camera = renderer.camera,
+                    modifier = Modifier.align(AbsoluteAlignment.BottomRight).absolutePadding(right = 70.dp, bottom = 22.dp)
+                )
+            }
+        }
+
+        // Edit and sculpt tools
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = bottomSpace, start = 12.dp, end = 12.dp)
+        ) {
+            if (isEditMode) {
+                EditModeActionBar(
+                    interactionMode = state.interactionMode,
+                    onSelectSubMode = { viewModel.setInteractionMode(it) },
+                    onMeshOp = { op -> viewModel.runMeshOp(op) },
+                    onShowTooltip = { viewModel.showTooltip(it) }
+                )
+            } else if (state.interactionMode == InteractionMode.SCULPT) {
+                SculptQuickActionBar(
+                    invert = state.sculptInvert,
+                    symmetryX = state.sculptSymmetryX,
+                    onSubdivide = { viewModel.subdivideSelectedForSculpt() },
+                    onToggleInvert = { viewModel.setSculptInvert(!state.sculptInvert) },
+                    onToggleSymmetryX = { viewModel.setSculptSymmetry(x = !state.sculptSymmetryX) },
+                    onUndo = { viewModel.undo() },
+                    onShowTooltip = { viewModel.showTooltip(it) }
+                )
+            }
+        }
+
+        androidx.compose.animation.AnimatedVisibility(
+            visible = state.timelineExpanded,
+            enter = slideInVertically(initialOffsetY = { it }) + fadeIn(tween(150)),
+            exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(tween(140)),
+            modifier = Modifier
+                .align(AbsoluteAlignment.BottomLeft)
+                .absolutePadding(left = 6.dp, right = 66.dp, bottom = 6.dp)
+                .fillMaxWidth()
+                .height(152.dp)
+        ) {
+            RuPanel(modifier = Modifier.fillMaxSize()) {
+                TimelinePanel(state = state, viewModel = viewModel, modifier = Modifier.fillMaxSize())
+            }
+        }
+
+        // Explorer and properties float next to the side rail
+        Row(
+            modifier = Modifier
+                .align(AbsoluteAlignment.CenterRight)
+                .absolutePadding(top = 62.dp, bottom = 6.dp, right = 66.dp)
+        ) {
+            AnimatedVisibility(
+                visible = showHierarchy,
+                enter = fadeIn(tween(150)),
+                exit = fadeOut(tween(140))
+            ) {
+                RuPanel(modifier = Modifier.width(220.dp).fillMaxHeight()) {
+                    HierarchyExplorerPanel(state = state, viewModel = viewModel, modifier = Modifier.fillMaxSize())
+                }
+            }
+            AnimatedVisibility(
+                visible = state.inspectorExpanded,
+                enter = fadeIn(tween(150)),
+                exit = fadeOut(tween(140))
+            ) {
+                RuPanel(modifier = Modifier.width(280.dp).fillMaxHeight()) {
+                    InspectorPanel(state = state, viewModel = viewModel, modifier = Modifier.fillMaxSize())
+                }
+            }
+        }
+
+        // Side rail
+        EditorSideRail(
+            showHierarchy = showHierarchy,
+            showInspector = state.inspectorExpanded && !state.postProcessSelected,
+            showPostFx = state.inspectorExpanded && state.activeTab == InspectorTab.POST_FX,
+            showTimeline = state.timelineExpanded,
+            onToggleHierarchy = { showHierarchy = !showHierarchy },
+            onToggleInspector = { viewModel.toggleInspector() },
+            onPostFx = { showHierarchy = false; viewModel.selectPostProcess() },
+            onTimeline = { viewModel.toggleTimeline() },
+            onImport = { importLauncher.launch(arrayOf("*/*")) },
+            onExport = { showExportDialog = true },
+            onSettings = onOpenSettings,
+            modifier = Modifier
+                .align(AbsoluteAlignment.CenterRight)
+                .absolutePadding(top = 62.dp, bottom = 6.dp, right = 6.dp)
+        )
+    }
+
+''')
+
+with open(root + SCREEN, "a", encoding="utf-8") as f:
+    f.write("""
 @Composable
 private fun EditorSideRail(
     showHierarchy: Boolean,
@@ -950,45 +1360,369 @@ private fun EditorSideRail(
     onTimeline: () -> Unit,
     onImport: () -> Unit,
     onExport: () -> Unit,
-    onSave: () -> Unit,
     onSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f)
-    ) {
-        Column(
-            modifier = Modifier.verticalScroll(rememberScrollState()).padding(3.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            EditorItem(Icons.Rounded.AccountTree, "العناصر", onToggleHierarchy, active = showHierarchy)
-            EditorItem(Icons.Rounded.Tune, "الخصائص", onToggleInspector, active = showInspector)
-            EditorItem(Icons.Rounded.AutoAwesome, "المؤثرات", onPostFx, active = showPostFx)
-            EditorItem(Icons.Rounded.Timeline, "التحريك", onTimeline, active = showTimeline)
-            EditorItem(Icons.Rounded.FileUpload, "استيراد", onImport)
-            EditorItem(Icons.Rounded.FileDownload, "تصدير", onExport)
-            EditorItem(Icons.Rounded.Save, "حفظ", onSave)
-            EditorItem(Icons.Rounded.Settings, "الإعدادات", onSettings)
-        }
+    RuRail(modifier) {
+        RuItem(Icons.Rounded.AccountTree, "العناصر", onToggleHierarchy, active = showHierarchy)
+        RuItem(Icons.Rounded.Tune, "الخصائص", onToggleInspector, active = showInspector)
+        RuItem(Icons.Rounded.AutoAwesome, "المؤثرات", onPostFx, active = showPostFx)
+        RuItem(Icons.Rounded.Timeline, "التحريك", onTimeline, active = showTimeline)
+        RuItem(Icons.Rounded.FileUpload, "استيراد", onImport)
+        RuItem(Icons.Rounded.FileDownload, "تصدير", onExport)
+        RuItem(Icons.Rounded.Settings, "الإعدادات", onSettings)
     }
 }
-''')
+""")
 
 add_imports(SCREEN,
-    "androidx.compose.foundation.clickable",
-    "androidx.compose.foundation.verticalScroll",
-    "androidx.compose.runtime.CompositionLocalProvider",
+    "androidx.compose.foundation.layout.absolutePadding",
     "androidx.compose.ui.AbsoluteAlignment",
-    "androidx.compose.ui.platform.LocalLayoutDirection",
-    "androidx.compose.ui.unit.LayoutDirection",
-    "androidx.compose.ui.unit.sp",
+    "androidx.compose.material.icons.rounded.Menu",
+    "androidx.compose.material.icons.rounded.SportsEsports",
+    "androidx.compose.material.icons.rounded.Palette",
     "androidx.compose.material.icons.rounded.NearMe",
     "androidx.compose.material.icons.rounded.OpenWith",
     "androidx.compose.material.icons.rounded.OpenInFull",
     "androidx.compose.material.icons.rounded.RotateRight",
     "androidx.compose.material.icons.rounded.Straighten")
+
+# ---------------------------------------------------------------------------
+# 13) Home screen like rustudio: top bar, side menu, grid of places
+# ---------------------------------------------------------------------------
+HUB = "ui/hub/ProjectHubScreen.kt"
+
+replace_between(HUB, "    Scaffold(\n", "    createDialogTemplate?.let",
+'''    var showTemplates by remember { mutableStateOf(false) }
+
+    Scaffold(
+        containerColor = Color(0xFF1A1B20),
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+    ) { innerPadding ->
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF212327))
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "RoModel",
+                        color = Color.White,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.width(184.dp)
+                    )
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("ابحث عن مشروع...", fontSize = 13.sp) },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).height(56.dp)
+                    )
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(Icons.Rounded.Settings, contentDescription = "الإعدادات", tint = Color.White)
+                    }
+                }
+                HorizontalDivider(color = Color(0xFF34363D))
+
+                Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                    Column(
+                        modifier = Modifier
+                            .width(208.dp)
+                            .fillMaxHeight()
+                            .background(Color(0xFF212327))
+                            .verticalScroll(rememberScrollState())
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Button(
+                            onClick = { createDialogTemplate = "Blank" },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF335FFF), contentColor = Color.White),
+                            modifier = Modifier.fillMaxWidth().height(44.dp)
+                        ) {
+                            Text("+  مشروع جديد")
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        RuNavItem("الأخيرة", Icons.Rounded.Schedule, !showTemplates && activeFilter == HubFilter.RECENT) {
+                            showTemplates = false
+                            activeFilter = HubFilter.RECENT
+                        }
+                        RuNavItem("كل المشاريع", Icons.Rounded.FolderOpen, !showTemplates && activeFilter == HubFilter.ALL) {
+                            showTemplates = false
+                            activeFilter = HubFilter.ALL
+                        }
+                        RuNavItem("القوالب", Icons.Rounded.GridView, showTemplates) { showTemplates = true }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        HorizontalDivider(color = Color(0xFF34363D))
+                        RuNavItem(
+                            if (settings.unitSystem == UnitSystem.METERS) "الوحدة: أمتار" else "الوحدة: Studs",
+                            Icons.Rounded.Straighten,
+                            false
+                        ) {
+                            val nextUnit = if (settings.unitSystem == UnitSystem.METERS) UnitSystem.STUDS else UnitSystem.METERS
+                            onSettingsChanged(settings.copy(unitSystem = nextUnit))
+                        }
+                    }
+
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 220.dp),
+                        modifier = Modifier.weight(1f).fillMaxHeight().padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(top = 14.dp, bottom = 20.dp)
+                    ) {
+                        item(key = "title", span = { GridItemSpan(maxLineSpan) }) {
+                            val title = if (showTemplates) "القوالب" else if (activeFilter == HubFilter.RECENT) "المشاريع الأخيرة" else "كل المشاريع"
+                            val count = if (showTemplates) HUB_TEMPLATES.size else filteredProjects.size
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    text = count.toString(),
+                                    color = Color(0xFFB9BBC2),
+                                    fontSize = 12.sp,
+                                    modifier = Modifier
+                                        .background(Color(0xFF2B2D33), RoundedCornerShape(20.dp))
+                                        .padding(horizontal = 10.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                        if (showTemplates) {
+                            item(key = "templates", span = { GridItemSpan(maxLineSpan) }) {
+                                TemplateCarousel(
+                                    templates = HUB_TEMPLATES,
+                                    onTemplateClick = { spec -> createDialogTemplate = spec.id }
+                                )
+                            }
+                        } else if (filteredProjects.isEmpty()) {
+                            item(key = "hub_empty_state", span = { GridItemSpan(maxLineSpan) }) {
+                                HubEmptyState(
+                                    hasAnyProjects = projects.isNotEmpty(),
+                                    searchQuery = searchQuery,
+                                    onClearSearch = {
+                                        searchQuery = ""
+                                        activeFilter = HubFilter.ALL
+                                    },
+                                    onCreateProject = { createDialogTemplate = "Blank" },
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp)
+                                )
+                            }
+                        } else {
+                            items(items = filteredProjects, key = { it.id }) { project ->
+                                ProjectCard(
+                                    project = project,
+                                    modifier = Modifier,
+                                    onOpen = { onOpenProject(project.id) },
+                                    onDuplicate = {
+                                        scope.launch {
+                                            val duplicatedName = withContext(Dispatchers.IO) {
+                                                val source = ProjectStorage.loadProject(context, project.id)
+                                                    ?: return@withContext null
+                                                val now = System.currentTimeMillis()
+                                                val copyName = "${source.metadata.name} Copy"
+                                                val duplicated = source.deepCopy().copy(
+                                                    metadata = source.metadata.copy(
+                                                        id = UUID.randomUUID().toString(),
+                                                        name = copyName,
+                                                        createdAtEpochMs = now,
+                                                        modifiedAtEpochMs = now
+                                                    )
+                                                )
+                                                ProjectStorage.saveProject(context, duplicated)
+                                                copyName
+                                            }
+                                            if (duplicatedName != null) {
+                                                refreshTrigger++
+                                                snackbarHostState.showSnackbar("تم النسخ باسم \"$duplicatedName\"")
+                                            }
+                                        }
+                                    },
+                                    onDelete = { pendingDeleteProject = project }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+''')
+
+with open(root + HUB, "a", encoding="utf-8") as f:
+    f.write("""
+@Composable
+private fun RuNavItem(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(if (selected) Color(0xFF232F55) else Color.Transparent, RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(icon, contentDescription = null, tint = if (selected) Color(0xFF335FFF) else Color(0xFFB9BBC2), modifier = Modifier.size(19.dp))
+        Text(label, color = Color.White, fontSize = 13.sp, maxLines = 1)
+    }
+}
+""")
+
+add_imports(HUB,
+    "androidx.compose.foundation.background",
+    "androidx.compose.foundation.clickable",
+    "androidx.compose.foundation.rememberScrollState",
+    "androidx.compose.foundation.verticalScroll",
+    "androidx.compose.foundation.shape.RoundedCornerShape",
+    "androidx.compose.material3.Button",
+    "androidx.compose.material3.ButtonDefaults",
+    "androidx.compose.material3.HorizontalDivider",
+    "androidx.compose.material3.IconButton",
+    "androidx.compose.material3.OutlinedTextField",
+    "androidx.compose.material.icons.rounded.Search",
+    "androidx.compose.material.icons.rounded.Settings",
+    "androidx.compose.material.icons.rounded.Schedule",
+    "androidx.compose.material.icons.rounded.FolderOpen",
+    "androidx.compose.material.icons.rounded.GridView",
+    "androidx.compose.material.icons.rounded.Straighten",
+    "androidx.compose.runtime.CompositionLocalProvider",
+    "androidx.compose.ui.graphics.Color",
+    "androidx.compose.ui.platform.LocalLayoutDirection",
+    "androidx.compose.ui.unit.LayoutDirection",
+    "androidx.compose.ui.unit.sp")
+
+# ---------------------------------------------------------------------------
+# 14) rustudio colors, blue sky, checkered baseplate, no dark edges
+# ---------------------------------------------------------------------------
+THEME = "ui/theme/Theme.kt"
+with open(root + THEME, encoding="utf-8") as f:
+    text = f.read()
+a = text.index("        ThemePreset.DYNAMIC_MATERIAL_YOU -> {")
+b = text.index("        ThemePreset.STUDIO_DARK ->", a)
+text = text[:a] + "        ThemePreset.DYNAMIC_MATERIAL_YOU -> RuStudioColorScheme\n" + text[b:]
+text = text.replace("val RoModelTypography: Typography", """private val RuStudioColorScheme: ColorScheme = StudioDarkColorScheme.copy(
+    primary = Color(0xFF335FFF),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFF335FFF),
+    onPrimaryContainer = Color.White,
+    secondary = Color(0xFF8FA6FF),
+    onSecondary = Color(0xFF101A45),
+    secondaryContainer = Color(0xFF232F55),
+    onSecondaryContainer = Color(0xFFDDE3FF),
+    tertiary = Color(0xFF8FA6FF),
+    onTertiary = Color(0xFF101A45),
+    tertiaryContainer = Color(0xFF232F55),
+    onTertiaryContainer = Color(0xFFDDE3FF),
+    surfaceTint = Color(0xFF335FFF),
+    background = Color(0xFF1A1B20),
+    surface = Color(0xFF1A1B20),
+    surfaceVariant = Color(0xFF2B2D33),
+    onSurfaceVariant = Color(0xFFB9BBC2),
+    outline = Color(0xFF4A4D55),
+    outlineVariant = Color(0xFF34363D),
+    surfaceContainerLowest = Color(0xFF141519),
+    surfaceContainerLow = Color(0xFF212327),
+    surfaceContainer = Color(0xFF26292F),
+    surfaceContainerHigh = Color(0xFF2A2F36),
+    surfaceContainerHighest = Color(0xFF32373F)
+)
+
+val RoModelTypography: Typography""", 1)
+with open(root + THEME, "w", encoding="utf-8") as f:
+    f.write(text)
+
+# Dark edges (vignette) are off unless the user turns them on
+edit("engine/scene/SceneModel.kt", "val vignetteEnabled: Boolean = true,", "val vignetteEnabled: Boolean = false,")
+
+# Daylight sky for the normal environment, the studio cube map still lights the objects
+edit(FH, """            val newSkybox = Skybox.Builder()
+                .environment(cubemap)
+""", """            val skyCubemap = if (effectivePreset == EnvironmentPreset.STUDIO_NEUTRAL) {
+                daySkyCubemap ?: buildDaySkyTexture(engine).also { daySkyCubemap = it }
+            } else {
+                cubemap
+            }
+            val newSkybox = Skybox.Builder()
+                .environment(skyCubemap)
+""")
+edit(FH, "    private var currentSkybox: Skybox? = null\n",
+     "    private var currentSkybox: Skybox? = null\n    private var daySkyCubemap: Texture? = null\n")
+edit(FH, "            currentSkybox?.let { engine.destroySkybox(it) }\n",
+     "            currentSkybox?.let { engine.destroySkybox(it) }\n            daySkyCubemap?.let { engine.destroyTexture(it) }\n            daySkyCubemap = null\n")
+edit(FH, "    private fun cubemapDirection(face: Int", """    private fun buildDaySkyTexture(engine: Engine): Texture {
+        val size = 128
+        val tex = Texture.Builder()
+            .width(size)
+            .height(size)
+            .levels(1)
+            .sampler(Texture.Sampler.SAMPLER_CUBEMAP)
+            .format(Texture.InternalFormat.RGBA8)
+            .usage(Texture.Usage.SAMPLEABLE or Texture.Usage.UPLOADABLE)
+            .build(engine)
+        val buf = ByteBuffer.allocateDirect(size * size * 4 * 6)
+        val zenith = floatArrayOf(0.45f, 0.72f, 0.87f)
+        val horizon = floatArrayOf(0.84f, 0.89f, 0.90f)
+        val haze = floatArrayOf(0.55f, 0.60f, 0.68f)
+        for (face in 0 until 6) {
+            for (py in 0 until size) {
+                val v = 2.0f * ((py + 0.5f) / size) - 1.0f
+                for (px in 0 until size) {
+                    val u = 2.0f * ((px + 0.5f) / size) - 1.0f
+                    val (dx, dy, dz) = cubemapDirection(face, u, v)
+                    val ny = dy / sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(1e-5f)
+                    val from = horizon
+                    val to = if (ny >= 0f) zenith else haze
+                    val t = if (ny >= 0f) (ny * 2.2f).coerceAtMost(1f) else (-ny * 9f).coerceAtMost(1f)
+                    for (c in 0..2) {
+                        val value = from[c] + (to[c] - from[c]) * t
+                        buf.put((value * 255f).toInt().coerceIn(0, 255).toByte())
+                    }
+                    buf.put(255.toByte())
+                }
+            }
+        }
+        buf.flip()
+        val pbd = Texture.PixelBufferDescriptor(buf, Texture.Format.RGBA, Texture.Type.UBYTE)
+        tex.setImage(engine, 0, 0, 0, 0, size, size, 6, pbd)
+        return tex
+    }
+
+    private fun cubemapDirection(face: Int""")
+
+# Checkered baseplate under the grid lines
+edit(EX, """        val primitives = JSONArray()
+        for (batch in listOf(minor, major, xAxis, zAxis)) {""", """        // Baseplate: 2 x 2 checker tiles, then a plain ring out to the horizon
+        val tileA = GridBatch("__ROMODEL_BASE_A__", 0.150f, 0.180f, 0.250f)
+        val tileB = GridBatch("__ROMODEL_BASE_B__", 0.185f, 0.218f, 0.295f)
+        val far = GridBatch("__ROMODEL_BASE_FAR__", 0.168f, 0.199f, 0.272f)
+        val baseY = -0.012f
+        val reach = 48
+        for (ix in -reach until reach step 2) {
+            for (iz in -reach until reach step 2) {
+                val tile = if (Math.floorMod(ix / 2 + iz / 2, 2) == 0) tileA else tileB
+                tile.addQuadStrip(ix.toFloat(), ix + 2f, iz.toFloat(), iz + 2f, baseY)
+            }
+        }
+        val inner = reach.toFloat()
+        val outer = 300f
+        far.addQuadStrip(-outer, outer, -outer, -inner, baseY)
+        far.addQuadStrip(-outer, outer, inner, outer, baseY)
+        far.addQuadStrip(-outer, -inner, -inner, inner, baseY)
+        far.addQuadStrip(inner, outer, -inner, inner, baseY)
+
+        val primitives = JSONArray()
+        for (batch in listOf(tileA, tileB, far, minor, major, xAxis, zAxis)) {""")
+# Softer grid lines on the baseplate
+edit(EX, 'GridBatch("__ROMODEL_GRID_MINOR__", 0.24f, 0.27f, 0.33f)', 'GridBatch("__ROMODEL_GRID_MINOR__", 0.22f, 0.26f, 0.35f)')
+edit(EX, 'GridBatch("__ROMODEL_GRID_MAJOR__", 0.38f, 0.43f, 0.51f)', 'GridBatch("__ROMODEL_GRID_MAJOR__", 0.28f, 0.33f, 0.43f)')
 
 print("features added")
