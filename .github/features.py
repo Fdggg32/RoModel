@@ -755,4 +755,240 @@ edit("engine/render/FilamentViewportHost.kt",
      ".usage(Texture.Usage.SAMPLEABLE or Texture.Usage.GEN_MIPMAPPABLE)",
      ".usage(Texture.Usage.SAMPLEABLE or Texture.Usage.UPLOADABLE or Texture.Usage.GEN_MIPMAPPABLE)")
 
+
+# ---------------------------------------------------------------------------
+# 12) Editor layout: labelled tool bar on top, panel rail on the right
+# ---------------------------------------------------------------------------
+def replace_between(name, start_mark, end_mark, new):
+    with open(root + name, encoding="utf-8") as f:
+        text = f.read()
+    assert text.count(start_mark) == 1, name + ": not found: " + start_mark
+    assert text.count(end_mark) == 1, name + ": not found: " + end_mark
+    a = text.index(start_mark)
+    b = text.index(end_mark)
+    with open(root + name, "w", encoding="utf-8") as f:
+        f.write(text[:a] + new + text[b:])
+
+replace_between(SCREEN,
+    "            // Compact Material You Top Studio Bar\n",
+    "            // Main 3-Pane Workspace",
+'''            // Labelled tool bar
+            EditorTopBar(
+                projectName = state.scene.metadata.name,
+                state = state,
+                onBack = onBackToHub,
+                onUndo = { viewModel.undo() },
+                onRedo = { viewModel.redo() },
+                onTool = { viewModel.setGizmoTool(it) },
+                onMulti = { viewModel.toggleMultiSelect() },
+                onSnap = { onSettingsChanged(settings.copy(snapToGrid = !state.snapToGrid)) },
+                onFocus = onFrameCamera,
+                onView = {
+                    viewIndex = (viewIndex + 1) % 4
+                    val viewName = when (viewIndex) {
+                        1 -> { renderer.camera.setPresetView(0f, 0f); "أمام" }
+                        2 -> { renderer.camera.setPresetView(90f, 0f); "جنب" }
+                        3 -> { renderer.camera.setPresetView(0f, 88f); "فوق" }
+                        else -> { renderer.camera.reset(); "الافتراضي" }
+                    }
+                    viewModel.showTooltip("المنظر: " + viewName)
+                },
+                onGrid = { viewModel.toggleGrid() },
+                onShading = {
+                    val index = SHADING_PILLS.indexOfFirst { it.mode == state.shadingMode }
+                    val next = SHADING_PILLS[(index + 1) % SHADING_PILLS.size]
+                    viewModel.setShadingMode(next.mode)
+                    viewModel.showTooltip(next.label)
+                },
+                onDuplicate = { viewModel.duplicateSelected() },
+                onDelete = { viewModel.deleteSelected() },
+                onAdd = { showAddDialog = true }
+            )
+
+''')
+
+replace_between(SCREEN,
+    "                    // Left-Edge Vertical Floating Tool Strip",
+    "                    // Bottom-Center Floating Quick-Action Bar",
+'''                    // Panels and file actions
+                    EditorSideRail(
+                        showHierarchy = showHierarchy,
+                        showInspector = state.inspectorExpanded && !state.postProcessSelected,
+                        showPostFx = state.inspectorExpanded && state.activeTab == InspectorTab.POST_FX,
+                        showTimeline = state.timelineExpanded,
+                        onToggleHierarchy = { showHierarchy = !showHierarchy },
+                        onToggleInspector = { viewModel.toggleInspector() },
+                        onPostFx = { showHierarchy = false; viewModel.selectPostProcess() },
+                        onTimeline = { viewModel.toggleTimeline() },
+                        onImport = { importLauncher.launch(arrayOf("*/*")) },
+                        onExport = { showExportDialog = true },
+                        onSave = { viewModel.saveProject() },
+                        onSettings = onOpenSettings,
+                        modifier = Modifier
+                            .align(AbsoluteAlignment.CenterRight)
+                            .padding(top = 8.dp, bottom = if (state.timelineExpanded) 156.dp else 8.dp)
+                            .padding(horizontal = 6.dp)
+                    )
+
+''')
+
+replace_between(SCREEN,
+    "                        } else {\n                            ObjectQuickActionBar(",
+    "                    // Bottom Sliding Timeline Drawer",
+'''                        }
+                    }
+
+''')
+
+edit(SCREEN, '''                    // Top-Left Floating Mode Pill & Stats Chip
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)''', '''                    // Top-Left Floating Mode Pill & Stats Chip
+                    Row(
+                        modifier = Modifier
+                            .align(AbsoluteAlignment.TopLeft)''')
+
+with open(root + SCREEN, "a", encoding="utf-8") as f:
+    f.write('''
+@Composable
+private fun EditorItem(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    active: Boolean = false,
+    enabled: Boolean = true
+) {
+    val content = when {
+        !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.32f)
+        active -> MaterialTheme.colorScheme.onPrimary
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    Column(
+        modifier = Modifier
+            .width(52.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (active) MaterialTheme.colorScheme.primary else Color.Transparent)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(imageVector = icon, contentDescription = label, tint = content, modifier = Modifier.size(20.dp))
+        Text(text = label, color = content, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun EditorTopBar(
+    projectName: String,
+    state: StudioUiState,
+    onBack: () -> Unit,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
+    onTool: (GizmoTool) -> Unit,
+    onMulti: () -> Unit,
+    onSnap: () -> Unit,
+    onFocus: () -> Unit,
+    onView: () -> Unit,
+    onGrid: () -> Unit,
+    onShading: () -> Unit,
+    onDuplicate: () -> Unit,
+    onDelete: () -> Unit,
+    onAdd: () -> Unit
+) {
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            tonalElevation = 2.dp,
+            modifier = Modifier.fillMaxWidth().height(54.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                EditorItem(Icons.AutoMirrored.Rounded.ArrowBack, projectName, onBack)
+                EditorItem(Icons.AutoMirrored.Rounded.Undo, "تراجع", onUndo, enabled = state.canUndo)
+                EditorItem(Icons.AutoMirrored.Rounded.Redo, "إعادة", onRedo, enabled = state.canRedo)
+                VerticalDivider(modifier = Modifier.height(30.dp))
+                Row(
+                    modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    val tool = state.gizmoTool
+                    val hasSelection = state.selectedNodeId != null
+                    EditorItem(Icons.Rounded.NearMe, "تحديد", { onTool(GizmoTool.SELECT) }, active = tool == GizmoTool.SELECT)
+                    EditorItem(Icons.Rounded.OpenWith, "تحريك", { onTool(GizmoTool.MOVE) }, active = tool == GizmoTool.MOVE)
+                    EditorItem(Icons.Rounded.OpenInFull, "تحجيم", { onTool(GizmoTool.SCALE) }, active = tool == GizmoTool.SCALE)
+                    EditorItem(Icons.Rounded.RotateRight, "تدوير", { onTool(GizmoTool.ROTATE) }, active = tool == GizmoTool.ROTATE)
+                    VerticalDivider(modifier = Modifier.height(30.dp))
+                    EditorItem(Icons.Rounded.LibraryAddCheck, "متعدد", onMulti, active = state.multiSelect)
+                    EditorItem(Icons.Rounded.Straighten, "محاذاة", onSnap, active = state.snapToGrid)
+                    EditorItem(Icons.Rounded.CenterFocusStrong, "تركيز", onFocus)
+                    EditorItem(Icons.Rounded.ViewInAr, "منظر", onView)
+                    EditorItem(if (state.showGrid) Icons.Rounded.GridOn else Icons.Rounded.GridOff, "شبكة", onGrid, active = state.showGrid)
+                    EditorItem(Icons.Rounded.Contrast, "تظليل", onShading)
+                    VerticalDivider(modifier = Modifier.height(30.dp))
+                    EditorItem(Icons.Rounded.ContentCopy, "نسخ", onDuplicate, enabled = hasSelection)
+                    EditorItem(Icons.Rounded.Delete, "حذف", onDelete, enabled = hasSelection)
+                }
+                EditorItem(Icons.Rounded.Add, "إضافة", onAdd, active = true)
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditorSideRail(
+    showHierarchy: Boolean,
+    showInspector: Boolean,
+    showPostFx: Boolean,
+    showTimeline: Boolean,
+    onToggleHierarchy: () -> Unit,
+    onToggleInspector: () -> Unit,
+    onPostFx: () -> Unit,
+    onTimeline: () -> Unit,
+    onImport: () -> Unit,
+    onExport: () -> Unit,
+    onSave: () -> Unit,
+    onSettings: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f)
+    ) {
+        Column(
+            modifier = Modifier.verticalScroll(rememberScrollState()).padding(3.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            EditorItem(Icons.Rounded.AccountTree, "العناصر", onToggleHierarchy, active = showHierarchy)
+            EditorItem(Icons.Rounded.Tune, "الخصائص", onToggleInspector, active = showInspector)
+            EditorItem(Icons.Rounded.AutoAwesome, "المؤثرات", onPostFx, active = showPostFx)
+            EditorItem(Icons.Rounded.Timeline, "التحريك", onTimeline, active = showTimeline)
+            EditorItem(Icons.Rounded.FileUpload, "استيراد", onImport)
+            EditorItem(Icons.Rounded.FileDownload, "تصدير", onExport)
+            EditorItem(Icons.Rounded.Save, "حفظ", onSave)
+            EditorItem(Icons.Rounded.Settings, "الإعدادات", onSettings)
+        }
+    }
+}
+''')
+
+add_imports(SCREEN,
+    "androidx.compose.foundation.clickable",
+    "androidx.compose.foundation.verticalScroll",
+    "androidx.compose.runtime.CompositionLocalProvider",
+    "androidx.compose.ui.AbsoluteAlignment",
+    "androidx.compose.ui.platform.LocalLayoutDirection",
+    "androidx.compose.ui.unit.LayoutDirection",
+    "androidx.compose.ui.unit.sp",
+    "androidx.compose.material.icons.rounded.NearMe",
+    "androidx.compose.material.icons.rounded.OpenWith",
+    "androidx.compose.material.icons.rounded.OpenInFull",
+    "androidx.compose.material.icons.rounded.RotateRight",
+    "androidx.compose.material.icons.rounded.Straighten")
+
 print("features added")
