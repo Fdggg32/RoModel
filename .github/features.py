@@ -735,4 +735,16 @@ add_imports(SCREEN, "androidx.compose.runtime.mutableIntStateOf",
             "androidx.compose.material.icons.rounded.LibraryAddCheck",
             "androidx.compose.material.icons.rounded.ViewInAr")
 
+
+# ---------------------------------------------------------------------------
+# 10) Clear the 3D view every frame, so old lines do not stay on screen
+# ---------------------------------------------------------------------------
+edit("engine/render/FilamentViewportHost.kt", "            view.camera = filamentCamera\n",
+'''            view.camera = filamentCamera
+            filamentRenderer.clearOptions = filamentRenderer.clearOptions.apply {
+                clear = true
+                setClearColor(0.0, 0.0, 0.0, 1.0)
+            }
+''')
+
 print("features added")
