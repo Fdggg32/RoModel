@@ -747,4 +747,12 @@ edit("engine/render/FilamentViewportHost.kt", "            view.camera = filamen
             }
 ''')
 
+
+# ---------------------------------------------------------------------------
+# 11) The sky texture must be uploadable, otherwise sky and sky light are missing
+# ---------------------------------------------------------------------------
+edit("engine/render/FilamentViewportHost.kt",
+     ".usage(Texture.Usage.SAMPLEABLE or Texture.Usage.GEN_MIPMAPPABLE)",
+     ".usage(Texture.Usage.SAMPLEABLE or Texture.Usage.UPLOADABLE or Texture.Usage.GEN_MIPMAPPABLE)")
+
 print("features added")
