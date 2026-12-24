@@ -2516,4 +2516,554 @@ edit(MANIFEST, "    </application>\n",
     </application>
 ''')
 
+# 18. Animation: make keyframes actually save and play, and a Clip-Editor style timeline
+ENGINE = "engine/anim/AnimationEngine.kt"
+
+edit(ENGINE, "if (clip.loop && clip.durationSec > 1e-5f) {",
+     "if (clip.loop && clip.durationSec > 1e-5f && timeSec > clip.durationSec + 1e-4f) {")
+
+# The original app threw away every keyframe and every evaluated pose
+edit(VM, "            AnimationEngine.insertKeyframe(activeClip, targetNode, frameInt, EasingType.EASE_IN_OUT)\n            ensured\n",
+     "            val updated = AnimationEngine.insertKeyframe(activeClip, targetNode, frameInt, EasingType.EASE_IN_OUT)\n            ensured.copy(clips = ensured.clips.map { if (it.id == updated.id) updated else it })\n")
+edit(VM, "            AnimationEngine.deleteKeyframe(activeClip, selectedId, frameInt)\n            scene\n",
+     "            val updated = AnimationEngine.deleteKeyframe(activeClip, selectedId, frameInt)\n            scene.copy(clips = scene.clips.map { if (it.id == updated.id) updated else it })\n")
+replace_between(VM, "    private fun recordAutoKeyframe(", "    private fun ensureActiveClip(",
+'''    private fun recordAutoKeyframe(scene: StudioScene, nodeId: String, frame: Float): StudioScene {
+        val ensured = ensureActiveClip(scene)
+        val clip = getActiveClip(ensured) ?: return ensured
+        val node = ensured.findNode(nodeId) ?: return ensured
+        val updated = AnimationEngine.insertKeyframe(
+            clip = clip,
+            node = node,
+            frame = frame.roundToInt().coerceAtLeast(0),
+            easing = EasingType.EASE_IN_OUT
+        )
+        return ensured.copy(clips = ensured.clips.map { if (it.id == updated.id) updated else it })
+    }
+
+''')
+replace_between(VM, "        if (clip != null) {\n            AnimationEngine.applyClipAtFrame(state.scene, clip, clamped)", "    fun togglePlayback()",
+'''        _uiState.update { current ->
+            val active = getActiveClip(current.scene)
+            current.copy(
+                scene = if (active != null) AnimationEngine.applyClipAtFrame(current.scene, active, clamped) else current.scene,
+                currentFrame = clamped,
+                sceneVersion = current.sceneVersion + 1
+            )
+        }
+    }
+
+''')
+edit(VM, "                        if (clip != null) {\n                            AnimationEngine.applyClipAtFrame(state.scene, clip, nextFrame)\n                        }\n",
+     "                        setFrame(nextFrame)\n")
+replace_between(VM, "                if (clip != null) {\n                    AnimationEngine.applyClipAtFrame(state.scene, clip, nextFrame)\n", "    private fun stopPlayback()",
+'''                _uiState.update { current ->
+                    val active = getActiveClip(current.scene)
+                    current.copy(
+                        scene = if (active != null) AnimationEngine.applyClipAtFrame(current.scene, active, nextFrame) else current.scene,
+                        currentFrame = nextFrame,
+                        sceneVersion = current.sceneVersion + 1
+                    )
+                }
+            }
+        }
+    }
+
+''')
+
+edit(VM, "    fun setFps(fps: Int) = setClipFps(fps)\n", '''    fun setFps(fps: Int) = setClipFps(fps)
+
+    private var keyClipboard: List<Pair<String, Keyframe>> = emptyList()
+
+    private fun editClip(label: String, change: (AnimationClip) -> AnimationClip) {
+        mutateScene(undoLabel = label, status = label) { scene ->
+            val ensured = ensureActiveClip(scene)
+            val clip = getActiveClip(ensured) ?: return@mutateScene ensured
+            val updated = change(clip)
+            ensured.copy(clips = ensured.clips.map { if (it.id == updated.id) updated else it })
+        }
+        setFrame(_uiState.value.currentFrame)
+    }
+
+    private fun isAtFrame(key: Keyframe, clip: AnimationClip): Boolean =
+        (key.timeSec * clip.fps.coerceAtLeast(1)).roundToInt() == _uiState.value.currentFrame.roundToInt()
+
+    fun toggleClipLoop() = editClip("تغيير التكرار") { it.copy(loop = !it.loop) }
+
+    fun setClipDuration(seconds: Float) = editClip("تغيير المدة") { clip ->
+        val duration = seconds.coerceIn(0.1f, 120f)
+        clip.copy(
+            durationSec = duration,
+            tracks = clip.tracks.mapNotNull { track ->
+                val kept = track.keyframes.filter { it.timeSec <= duration + 1e-4f }
+                if (kept.isEmpty()) null else track.copy(keyframes = kept)
+            }
+        )
+    }
+
+    fun scaleClipTime(factor: Float) = editClip("تغيير السرعة") { clip ->
+        clip.copy(
+            durationSec = (clip.durationSec * factor).coerceIn(0.1f, 120f),
+            tracks = clip.tracks.map { track ->
+                track.copy(keyframes = track.keyframes.map { it.copy(timeSec = it.timeSec * factor) })
+            }
+        )
+    }
+
+    fun reverseClip() = editClip("عكس الحركة") { clip ->
+        clip.copy(tracks = clip.tracks.map { track ->
+            val keys = track.keyframes.sortedBy { it.timeSec }
+            val reversed = keys.asReversed().mapIndexed { index, key ->
+                val source = keys.getOrNull(keys.size - 2 - index)?.easing ?: key.easing
+                val easing = when (source) {
+                    EasingType.EASE_IN -> EasingType.EASE_OUT
+                    EasingType.EASE_OUT -> EasingType.EASE_IN
+                    else -> source
+                }
+                key.copy(timeSec = (clip.durationSec - key.timeSec).coerceAtLeast(0f), easing = easing)
+            }
+            track.copy(keyframes = reversed)
+        })
+    }
+
+    fun clearNodeKeys() {
+        val id = _uiState.value.selectedNodeId ?: return setStatus("حدد مجسمًا أولًا")
+        editClip("حذف كل مفاتيح المجسم") { clip -> clip.copy(tracks = clip.tracks.filterNot { it.nodeId == id }) }
+    }
+
+    fun setKeyEasing(easing: EasingType) {
+        val id = _uiState.value.selectedNodeId
+        editClip("تغيير نوع الحركة") { clip ->
+            clip.copy(tracks = clip.tracks.map { track ->
+                if (id != null && track.nodeId != id) track
+                else track.copy(keyframes = track.keyframes.map { if (isAtFrame(it, clip)) it.copy(easing = easing) else it })
+            })
+        }
+    }
+
+    fun copyKeyframe() {
+        val state = _uiState.value
+        val clip = getActiveClip(state.scene) ?: return
+        val copied = clip.tracks.filter { it.nodeId == state.selectedNodeId }.flatMap { track ->
+            track.keyframes.filter { isAtFrame(it, clip) }.map { track.property to it }
+        }
+        if (copied.isEmpty()) return setStatus("لا يوجد مفتاح هنا لنسخه")
+        keyClipboard = copied
+        setStatus("تم نسخ المفتاح")
+    }
+
+    fun pasteKeyframe() {
+        val id = _uiState.value.selectedNodeId ?: return setStatus("حدد مجسمًا أولًا")
+        if (keyClipboard.isEmpty()) return setStatus("انسخ مفتاحًا أولًا")
+        editClip("لصق مفتاح") { clip ->
+            val time = _uiState.value.currentFrame.roundToInt().toFloat() / clip.fps.coerceAtLeast(1)
+            val tracks = clip.tracks.toMutableList()
+            for ((property, key) in keyClipboard) {
+                val pasted = key.copy(timeSec = time)
+                val index = tracks.indexOfFirst { it.nodeId == id && it.property == property }
+                if (index < 0) {
+                    tracks.add(AnimationTrack(nodeId = id, property = property, keyframes = listOf(pasted)))
+                } else {
+                    val keys = tracks[index].keyframes.filterNot { isAtFrame(it, clip) } + pasted
+                    tracks[index] = tracks[index].copy(keyframes = keys.sortedBy { it.timeSec })
+                }
+            }
+            clip.copy(tracks = tracks)
+        }
+    }
+''')
+add_imports(VM,
+    "com.logosforgestudios.romodel.engine.scene.Keyframe",
+    "com.logosforgestudios.romodel.engine.scene.AnimationTrack")
+
+write("ui/studio/RuTimeline.kt", """package com.logosforgestudios.romodel.ui.studio
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FastRewind
+import androidx.compose.material.icons.rounded.FiberManualRecord
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.VerticalSplit
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.logosforgestudios.romodel.engine.scene.EasingType
+import kotlin.math.roundToInt
+
+private val EASINGS = listOf(
+    EasingType.LINEAR to "خطي",
+    EasingType.EASE_IN_OUT to "ناعم",
+    EasingType.EASE_IN to "تسارع",
+    EasingType.EASE_OUT to "تباطؤ",
+    EasingType.STEP to "ثابت"
+)
+
+@Composable
+private fun TlButton(icon: ImageVector, label: String, onClick: () -> Unit, active: Boolean = false, color: Color = Ru.text) {
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (active) Ru.blue else Color.Transparent)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(imageVector = icon, contentDescription = label, tint = color, modifier = Modifier.size(19.dp))
+    }
+}
+
+@Composable
+private fun TlChip(label: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .height(28.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(Ru.line.copy(alpha = 0.12f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = Ru.text, fontSize = 11.sp, maxLines = 1)
+    }
+}
+
+@Composable
+internal fun RuTimeline(
+    state: StudioUiState,
+    viewModel: StudioViewModel,
+    mode: Int,
+    onMode: (Int) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val clip = state.scene.clips.firstOrNull { it.id == state.scene.activeClipId } ?: state.scene.clips.firstOrNull()
+    val fps = (clip?.fps ?: state.fps).coerceIn(1, 120)
+    val total = ((clip?.durationSec ?: 4f) * fps).roundToInt().coerceAtLeast(1)
+    val frame = state.currentFrame.roundToInt().coerceIn(0, total)
+    val tracks = clip?.tracks.orEmpty()
+    val keyFrames = tracks.flatMap { t -> t.keyframes.map { (it.timeSec * fps).roundToInt() } }.distinct().sorted()
+    val rows: List<Pair<String?, String>> = listOf<Pair<String?, String>>(null to "الملخص") +
+        state.scene.nodes
+            .filter { node -> node.id == state.selectedNodeId || tracks.any { it.nodeId == node.id } }
+            .map { it.id to it.name }
+
+    var toolsOpen by remember { mutableStateOf(false) }
+    var easingOpen by remember { mutableStateOf(false) }
+    var durationText by remember { mutableStateOf<String?>(null) }
+
+    RuLtr {
+        RuPanel(modifier) {
+            Column(modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 2.dp)) {
+                Row(modifier = Modifier.fillMaxWidth().height(34.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("محرر التحريك", color = Ru.text, fontSize = 12.sp, modifier = Modifier.padding(start = 6.dp))
+                    Spacer(modifier = Modifier.weight(1f))
+                    TlButton(Icons.Rounded.FiberManualRecord, "تسجيل تلقائي", { viewModel.toggleAutoKey() }, active = state.autoKey, color = Color(0xFFFF6B6B))
+                    TlButton(Icons.Rounded.VerticalSplit, "تقسيم", { onMode(if (mode == 1) 0 else 1) }, active = mode == 1)
+                    TlButton(if (mode == 2) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen, "ملء الشاشة", { onMode(if (mode == 2) 0 else 2) }, active = mode == 2)
+                    TlButton(Icons.Rounded.Close, "إغلاق", onClose)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    TlButton(Icons.Rounded.SkipPrevious, "للبداية", { viewModel.setFrame(0f) })
+                    TlButton(Icons.Rounded.FastRewind, "المفتاح السابق", { viewModel.setFrame((keyFrames.lastOrNull { it < frame } ?: 0).toFloat()) })
+                    TlButton(if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "تشغيل", { viewModel.togglePlay() }, active = state.isPlaying)
+                    TlButton(Icons.Rounded.FastForward, "المفتاح التالي", { viewModel.setFrame((keyFrames.firstOrNull { it > frame } ?: total).toFloat()) })
+                    TlButton(Icons.Rounded.SkipNext, "للنهاية", { viewModel.setFrame(total.toFloat()) })
+                    TlButton(Icons.Rounded.Repeat, "تكرار", { viewModel.toggleClipLoop() }, active = clip?.loop != false)
+                    TlChip(frame.toString() + " / " + total, { durationText = total.toString() })
+                    TlChip(fps.toString() + " fps", { viewModel.setClipFps(if (fps == 24) 30 else if (fps == 30) 60 else 24) })
+                    Box {
+                        TlChip("نوع الحركة ▾", { easingOpen = true })
+                        DropdownMenu(expanded = easingOpen, onDismissRequest = { easingOpen = false }) {
+                            for ((easing, label) in EASINGS) {
+                                DropdownMenuItem(text = { Text(label) }, onClick = {
+                                    easingOpen = false
+                                    viewModel.setKeyEasing(easing)
+                                })
+                            }
+                        }
+                    }
+                    Box {
+                        TlChip("أدوات ▾", { toolsOpen = true })
+                        DropdownMenu(expanded = toolsOpen, onDismissRequest = { toolsOpen = false }) {
+                            val tools: List<Pair<String, () -> Unit>> = listOf(
+                                "أسرع مرتين" to { viewModel.scaleClipTime(0.5f) },
+                                "أبطأ مرتين" to { viewModel.scaleClipTime(2f) },
+                                "عكس الحركة" to { viewModel.reverseClip() },
+                                "حذف كل مفاتيح المجسم" to { viewModel.clearNodeKeys() }
+                            )
+                            for ((label, action) in tools) {
+                                DropdownMenuItem(text = { Text(label) }, onClick = {
+                                    toolsOpen = false
+                                    action()
+                                })
+                            }
+                        }
+                    }
+                }
+
+                TimeSheet(
+                    rows = rows,
+                    keys = rows.map { (id, _) ->
+                        if (id == null) keyFrames
+                        else tracks.filter { it.nodeId == id }.flatMap { t -> t.keyframes.map { (it.timeSec * fps).roundToInt() } }.distinct()
+                    },
+                    selectedId = state.selectedNodeId,
+                    current = state.currentFrame,
+                    total = total,
+                    onSeek = { viewModel.setFrame(it.toFloat()) },
+                    onSelect = { viewModel.selectNode(it) },
+                    modifier = Modifier.fillMaxWidth().weight(1f).padding(vertical = 3.dp)
+                )
+
+                if (tracks.isEmpty()) {
+                    Text(
+                        "حدد مجسم واضغط «+ مفتاح»، ثم غيّر الوقت وحرّك المجسم واضغط «+ مفتاح» مرة ثانية",
+                        color = Ru.text.copy(alpha = 0.65f),
+                        fontSize = 10.sp,
+                        maxLines = 2,
+                        modifier = Modifier.padding(horizontal = 6.dp)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    TlChip("+ مفتاح", { viewModel.insertKeyframe() })
+                    TlChip("حذف مفتاح", { viewModel.deleteKeyframe() })
+                    TlChip("نسخ", { viewModel.copyKeyframe() })
+                    TlChip("لصق", { viewModel.pasteKeyframe() })
+                    TlChip("تراجع", { viewModel.undo() })
+                    TlChip("إعادة", { viewModel.redo() })
+                }
+            }
+        }
+    }
+
+    val editing = durationText
+    if (editing != null) {
+        AlertDialog(
+            onDismissRequest = { durationText = null },
+            title = { Text("مدة التحريك") },
+            text = {
+                OutlinedTextField(
+                    value = editing,
+                    onValueChange = { durationText = it.filter { c -> c.isDigit() }.take(5) },
+                    label = { Text("عدد الإطارات") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val frames = editing.toIntOrNull()
+                    if (frames != null && frames > 0) viewModel.setClipDuration(frames.toFloat() / fps)
+                    durationText = null
+                }) { Text("تأكيد") }
+            },
+            dismissButton = { TextButton(onClick = { durationText = null }) { Text("إلغاء") } }
+        )
+    }
+}
+
+@Composable
+private fun TimeSheet(
+    rows: List<Pair<String?, String>>,
+    keys: List<List<Int>>,
+    selectedId: String?,
+    current: Float,
+    total: Int,
+    onSeek: (Int) -> Unit,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val seek by rememberUpdatedState(onSeek)
+    val scrub = Modifier
+        .pointerInput(total) {
+            detectTapGestures { p -> seek(frameAt(p.x, size.width, total, 10.dp.toPx())) }
+        }
+        .pointerInput(total) {
+            detectHorizontalDragGestures { change, _ ->
+                change.consume()
+                seek(frameAt(change.position.x, size.width, total, 10.dp.toPx()))
+            }
+        }
+    val paint = remember {
+        android.graphics.Paint().apply {
+            color = android.graphics.Color.rgb(170, 175, 185)
+            textAlign = android.graphics.Paint.Align.CENTER
+            isAntiAlias = true
+        }
+    }
+    val nameWidth = 96.dp
+    val rowHeight = 24.dp
+
+    Column(modifier) {
+        Row(modifier = Modifier.fillMaxWidth().height(16.dp)) {
+            Spacer(modifier = Modifier.width(nameWidth))
+            Canvas(modifier = Modifier.weight(1f).height(16.dp).then(scrub)) {
+                val pad = 10.dp.toPx()
+                val usable = (size.width - pad * 2f).coerceAtLeast(1f)
+                paint.textSize = 9.sp.toPx()
+                val step = (total / 8).coerceAtLeast(1)
+                for (f in 0..total step step) {
+                    val x = pad + usable * f / total
+                    drawIntoCanvas { it.nativeCanvas.drawText(f.toString(), x, size.height - 4.dp.toPx(), paint) }
+                }
+                val x = pad + usable * current.coerceIn(0f, total.toFloat()) / total
+                drawLine(Ru.blue, Offset(x, size.height - 3.dp.toPx()), Offset(x, size.height), 4.dp.toPx())
+            }
+        }
+        Row(modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
+            Column(modifier = Modifier.width(nameWidth)) {
+                for ((id, name) in rows) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(rowHeight)
+                            .background(if (id != null && id == selectedId) Ru.blue.copy(alpha = 0.3f) else Color.Transparent)
+                            .clickable(enabled = id != null) { if (id != null) onSelect(id) }
+                            .padding(horizontal = 6.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Text(name, color = Ru.text, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+            Canvas(modifier = Modifier.weight(1f).height(rowHeight * rows.size).then(scrub)) {
+                val pad = 10.dp.toPx()
+                val usable = (size.width - pad * 2f).coerceAtLeast(1f)
+                val h = rowHeight.toPx()
+                val r = 4.5.dp.toPx()
+                val step = (total / 8).coerceAtLeast(1)
+                for (i in rows.indices) {
+                    if (i % 2 == 0) drawRect(Color.White.copy(alpha = 0.04f), Offset(0f, i * h), Size(size.width, h))
+                }
+                for (f in 0..total step step) {
+                    val x = pad + usable * f / total
+                    drawLine(Color.White.copy(alpha = 0.08f), Offset(x, 0f), Offset(x, size.height), 1f)
+                }
+                keys.forEachIndexed { i, frames ->
+                    for (f in frames) {
+                        val x = pad + usable * f.coerceIn(0, total) / total
+                        val y = i * h + h / 2f
+                        val diamond = Path().apply {
+                            moveTo(x, y - r)
+                            lineTo(x + r, y)
+                            lineTo(x, y + r)
+                            lineTo(x - r, y)
+                            close()
+                        }
+                        drawPath(diamond, if (f == current.roundToInt()) Color.White else Color(0xFF9AA4B8))
+                    }
+                }
+                val x = pad + usable * current.coerceIn(0f, total.toFloat()) / total
+                drawLine(Ru.blue, Offset(x, 0f), Offset(x, size.height), 2.dp.toPx())
+            }
+        }
+    }
+}
+
+private fun frameAt(x: Float, width: Int, total: Int, pad: Float): Int {
+    val usable = (width - pad * 2f).coerceAtLeast(1f)
+    return (((x - pad) / usable).coerceIn(0f, 1f) * total).roundToInt()
+}
+""")
+
+replace_between(SCREEN,
+    "        androidx.compose.animation.AnimatedVisibility(\n            visible = state.timelineExpanded,",
+    "        // Explorer and properties float next to the side rail\n", "")
+edit(SCREEN, "    var hideUi by remember { mutableStateOf(false) }\n",
+     "    var hideUi by remember { mutableStateOf(false) }\n    var timelineMode by remember { mutableStateOf(0) }\n")
+edit(SCREEN, "onTimeline = { viewModel.toggleTimeline() },",
+'''onTimeline = {
+                if (!state.timelineExpanded) {
+                    showHierarchy = false
+                    if (state.inspectorExpanded) viewModel.toggleInspector()
+                }
+                viewModel.toggleTimeline()
+            },''')
+edit(SCREEN, "        androidx.compose.animation.AnimatedVisibility(\n            visible = menuOpen,",
+'''        // Animation editor: docked at the bottom, half screen, or full screen
+        androidx.compose.animation.AnimatedVisibility(
+            visible = state.timelineExpanded,
+            enter = fadeIn(tween(200)) + slideInVertically(tween(220, easing = LinearOutSlowInEasing)) { it / 3 },
+            exit = fadeOut(tween(150)) + slideOutVertically(tween(160)) { it / 3 },
+            modifier = Modifier
+                .align(AbsoluteAlignment.BottomLeft)
+                .absolutePadding(left = 6.dp, right = if (timelineMode == 0) 66.dp else 6.dp, bottom = 6.dp)
+        ) {
+            RuTimeline(
+                state = state,
+                viewModel = viewModel,
+                mode = timelineMode,
+                onMode = { timelineMode = it },
+                onClose = { viewModel.toggleTimeline() },
+                modifier = when (timelineMode) {
+                    1 -> Modifier.fillMaxWidth(0.55f).fillMaxHeight()
+                    2 -> Modifier.fillMaxSize()
+                    else -> Modifier.fillMaxWidth().height(250.dp)
+                }.padding(top = if (timelineMode == 0) 0.dp else 6.dp)
+            )
+        }
+
+        androidx.compose.animation.AnimatedVisibility(
+            visible = menuOpen,''')
+
 print("features added")
