@@ -1103,8 +1103,10 @@ internal fun RuUpDown(camera: OrbitCamera, modifier: Modifier = Modifier) {
 replace_between(SCREEN,
     "    Surface(\n        modifier = Modifier.fillMaxSize(),\n        color = MaterialTheme.colorScheme.background\n    ) {\n",
     "    if (showAddDialog) {",
-'''    var flyMode by remember { mutableStateOf(true) }
+'''    var flyMode by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
+    var colorOpen by remember { mutableStateOf(false) }
+    var hideUi by remember { mutableStateOf(false) }
 
     val cycleView: () -> Unit = {
         viewIndex = (viewIndex + 1) % 4
@@ -1148,6 +1150,13 @@ replace_between(SCREEN,
             onSculptStrokeEnd = { viewModel.commitSculptStroke() }
         )
 
+        if (hideUi) {
+            RuLtr {
+                RuRow(modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)) {
+                    RuItem(Icons.Rounded.Visibility, "إظهار", { hideUi = false })
+                }
+            }
+        } else {
         // Top bar: menu, tools and add, as three floating panels
         RuLtr {
             Row(
@@ -1159,16 +1168,7 @@ replace_between(SCREEN,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 RuRow {
-                    Box {
-                        RuItem(Icons.Rounded.Menu, "القائمة", { menuOpen = true })
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(text = { Text("المشاريع") }, onClick = { menuOpen = false; onBackToHub() })
-                            DropdownMenuItem(text = { Text("حفظ") }, onClick = { menuOpen = false; viewModel.saveProject() })
-                            DropdownMenuItem(text = { Text("استيراد") }, onClick = { menuOpen = false; importLauncher.launch(arrayOf("*/*")) })
-                            DropdownMenuItem(text = { Text("تصدير") }, onClick = { menuOpen = false; showExportDialog = true })
-                            DropdownMenuItem(text = { Text("الإعدادات") }, onClick = { menuOpen = false; onOpenSettings() })
-                        }
-                    }
+                    RuItem(Icons.Rounded.Menu, "القائمة", { menuOpen = !menuOpen }, active = menuOpen)
                     RuItem(Icons.AutoMirrored.Rounded.Undo, "تراجع", { viewModel.undo() }, enabled = state.canUndo)
                     RuItem(Icons.AutoMirrored.Rounded.Redo, "إعادة", { viewModel.redo() }, enabled = state.canRedo)
                 }
@@ -1182,11 +1182,19 @@ replace_between(SCREEN,
                         RuItem(Icons.Rounded.RotateRight, "تدوير", { viewModel.setGizmoTool(GizmoTool.ROTATE) }, active = tool == GizmoTool.ROTATE)
                         RuDivider()
                         RuItem(Icons.Rounded.LibraryAddCheck, "متعدد", { viewModel.toggleMultiSelect() }, active = state.multiSelect)
-                        RuItem(Icons.Rounded.Straighten, "محاذاة", { onSettingsChanged(settings.copy(snapToGrid = !state.snapToGrid)) }, active = state.snapToGrid)
+                        RuItem(Icons.Rounded.Straighten, if (state.snapToGrid) "محاذاة " + state.gridStep.toString().removeSuffix(".0") else "محاذاة", {
+                            val steps = listOf(0.25f, 0.5f, 1f, 2f)
+                            val next = if (!state.snapToGrid) steps.first() else steps.firstOrNull { it > state.gridStep }
+                            onSettingsChanged(
+                                if (next == null) settings.copy(snapToGrid = false)
+                                else settings.copy(snapToGrid = true, gridStep = next)
+                            )
+                        }, active = state.snapToGrid)
                         RuItem(Icons.Rounded.CenterFocusStrong, "تركيز", onFrameCamera)
                         RuItem(Icons.Rounded.SportsEsports, "طيران", { flyMode = !flyMode }, active = flyMode)
                         RuDivider()
-                        RuItem(Icons.Rounded.Palette, "المادة", { openTab(InspectorTab.MATERIAL) }, enabled = selected)
+                        RuItem(Icons.Rounded.Palette, "اللون", { colorOpen = !colorOpen }, active = colorOpen, enabled = selected)
+                        RuItem(Icons.Rounded.Texture, "المادة", { openTab(InspectorTab.MATERIAL) }, enabled = selected)
                         RuItem(Icons.Rounded.ContentCopy, "نسخ", { viewModel.duplicateSelected() }, enabled = selected)
                         RuItem(Icons.Rounded.Delete, "حذف", { viewModel.deleteSelected() }, enabled = selected)
                         RuItem(if (state.showGrid) Icons.Rounded.GridOn else Icons.Rounded.GridOff, "الأرضية", { viewModel.toggleGrid() }, active = state.showGrid)
@@ -1200,7 +1208,8 @@ replace_between(SCREEN,
                 }
                 RuRow {
                     RuItem(Icons.Rounded.Add, "إضافة", { showAddDialog = true })
-                    RuItem(Icons.Rounded.Save, "حفظ", { viewModel.saveProject() })
+                    RuItem(Icons.Rounded.ViewInAr, "مكعب", { viewModel.addPrimitive("Cube") })
+                    RuItem(Icons.Rounded.VisibilityOff, "إخفاء", { hideUi = true; menuOpen = false; colorOpen = false })
                 }
             }
         }
@@ -1219,13 +1228,19 @@ replace_between(SCREEN,
 
         if (!panelOpen) {
             RuLtr {
-                RuPlayPill(
-                    isPlaying = state.isPlaying,
-                    fps = state.renderFps,
-                    showFps = settings.showStatsOverlay,
-                    onPlay = { viewModel.togglePlay() },
-                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 64.dp)
-                )
+                if (state.timelineExpanded || state.scene.clips.any { it.tracks.isNotEmpty() }) {
+                    RuPlayPill(
+                        isPlaying = state.isPlaying,
+                        fps = state.renderFps,
+                        showFps = settings.showStatsOverlay,
+                        onPlay = { viewModel.togglePlay() },
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 64.dp)
+                    )
+                } else if (settings.showStatsOverlay) {
+                    RuPanel(modifier = Modifier.align(Alignment.TopCenter).padding(top = 64.dp)) {
+                        Text(state.renderFps.toString() + " fps", fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                    }
+                }
             }
             RuViewCube(
                 camera = renderer.camera,
@@ -1311,7 +1326,10 @@ replace_between(SCREEN,
                 exit = fadeOut(tween(140))
             ) {
                 RuPanel(modifier = Modifier.width(220.dp).fillMaxHeight()) {
-                    HierarchyExplorerPanel(state = state, viewModel = viewModel, modifier = Modifier.fillMaxSize())
+                    Column {
+                        RuPanelHeader("العناصر") { showHierarchy = false }
+                        HierarchyExplorerPanel(state = state, viewModel = viewModel, modifier = Modifier.fillMaxWidth().weight(1f))
+                    }
                 }
             }
             AnimatedVisibility(
@@ -1320,7 +1338,10 @@ replace_between(SCREEN,
                 exit = fadeOut(tween(140))
             ) {
                 RuPanel(modifier = Modifier.width(280.dp).fillMaxHeight()) {
-                    InspectorPanel(state = state, viewModel = viewModel, modifier = Modifier.fillMaxSize())
+                    Column {
+                        RuPanelHeader("الخصائص") { viewModel.toggleInspector() }
+                        InspectorPanel(state = state, viewModel = viewModel, modifier = Modifier.fillMaxWidth().weight(1f))
+                    }
                 }
             }
         }
@@ -1342,6 +1363,70 @@ replace_between(SCREEN,
                 .align(AbsoluteAlignment.CenterRight)
                 .absolutePadding(top = 62.dp, bottom = 6.dp, right = 6.dp)
         )
+
+        if (colorOpen && state.selectedNodeId != null) {
+            RuColorPanel(
+                onPick = { picked ->
+                    viewModel.updateMaterial {
+                        it.copy(baseColor = floatArrayOf(picked.red, picked.green, picked.blue, 1f))
+                    }
+                },
+                onClose = { colorOpen = false },
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 62.dp)
+            )
+        }
+
+        if (menuOpen) {
+            val close = { menuOpen = false }
+            RuMenuPanel(
+                title = state.scene.metadata.name,
+                tabs = listOf("المشروع", "التحكم", "العرض"),
+                onClose = close,
+                modifier = Modifier
+                    .align(AbsoluteAlignment.TopLeft)
+                    .padding(top = 62.dp, bottom = 6.dp)
+                    .absolutePadding(left = 6.dp)
+            ) { tab ->
+                when (tab) {
+                    0 -> {
+                        RuSection("الملف")
+                        RuPair("المشاريع", { close(); onBackToHub() }, "حفظ", { close(); viewModel.saveProject() })
+                        RuPair("استيراد", { close(); importLauncher.launch(arrayOf("*/*")) }, "تصدير / صورة", { close(); showExportDialog = true })
+                        RuSection("المجسم")
+                        RuPair("إضافة مجسم", { close(); showAddDialog = true }, "الإعدادات", { close(); onOpenSettings() })
+                    }
+                    1 -> {
+                        RuToggle("المحاذاة أثناء التحريك", state.snapToGrid) {
+                            onSettingsChanged(settings.copy(snapToGrid = !state.snapToGrid))
+                        }
+                        RuSection("خطوة التحريك")
+                        val steps = listOf(0.25f, 0.5f, 1f, 2f, 4f)
+                        RuChips(steps.map { it.toString().removeSuffix(".0") to (it == state.gridStep) }) {
+                            onSettingsChanged(settings.copy(snapToGrid = true, gridStep = steps[it]))
+                        }
+                        RuSection("خطوة التدوير")
+                        val angles = listOf(5f, 15f, 30f, 45f, 90f)
+                        RuChips(angles.map { it.toInt().toString() + "°" to (it == state.angleSnapDeg) }) {
+                            onSettingsChanged(settings.copy(snapToGrid = true, angleSnapDeg = angles[it]))
+                        }
+                        RuSection("الكاميرا")
+                        RuToggle("عصا الطيران", flyMode) { flyMode = !flyMode }
+                        RuPair("تركيز", onFrameCamera, "تبديل المنظر", cycleView)
+                    }
+                    else -> {
+                        RuToggle("الأرضية", state.showGrid) { viewModel.toggleGrid() }
+                        RuToggle("عدّاد الإطارات", settings.showStatsOverlay) {
+                            onSettingsChanged(settings.copy(showStatsOverlay = !settings.showStatsOverlay))
+                        }
+                        RuSection("التظليل")
+                        for (row in SHADING_PILLS.chunked(3)) {
+                            RuChips(row.map { it.label to (it.mode == state.shadingMode) }) { viewModel.setShadingMode(row[it].mode) }
+                        }
+                    }
+                }
+            }
+        }
+        }
     }
 
 ''')
@@ -1381,6 +1466,11 @@ add_imports(SCREEN,
     "androidx.compose.material.icons.rounded.Menu",
     "androidx.compose.material.icons.rounded.SportsEsports",
     "androidx.compose.material.icons.rounded.Palette",
+    "androidx.compose.material.icons.rounded.Texture",
+    "androidx.compose.ui.unit.sp",
+    "androidx.compose.material.icons.rounded.Visibility",
+    "androidx.compose.material.icons.rounded.VisibilityOff",
+    "androidx.compose.material.icons.rounded.ViewInAr",
     "androidx.compose.material.icons.rounded.NearMe",
     "androidx.compose.material.icons.rounded.OpenWith",
     "androidx.compose.material.icons.rounded.OpenInFull",
@@ -1897,5 +1987,218 @@ edit(EX, """        val primitives = JSONArray()
 # Softer grid lines on the baseplate
 edit(EX, 'GridBatch("__ROMODEL_GRID_MINOR__", 0.24f, 0.27f, 0.33f)', 'GridBatch("__ROMODEL_GRID_MINOR__", 0.22f, 0.26f, 0.35f)')
 edit(EX, 'GridBatch("__ROMODEL_GRID_MAJOR__", 0.38f, 0.43f, 0.51f)', 'GridBatch("__ROMODEL_GRID_MAJOR__", 0.28f, 0.33f, 0.43f)')
+
+# ---------------------------------------------------------------------------
+# 15) Menu panel, panel headers, colors, and grid / angle snapping that really works
+# ---------------------------------------------------------------------------
+edit(VM, "        if (target.locked || state.gizmoTool == GizmoTool.SELECT) return\n\n        val shouldPushUndo = !gizmoDragUndoCaptured\n",
+r'''        if (target.locked || state.gizmoTool == GizmoTool.SELECT) return
+
+        // With snapping on, collect the drag until a whole step is reached
+        val snapStep = when {
+            !state.snapToGrid -> 0f
+            state.gizmoTool == GizmoTool.MOVE -> state.gridStep
+            state.gizmoTool == GizmoTool.ROTATE -> state.angleSnapDeg
+            else -> 0f
+        }
+        var amount = delta
+        if (snapStep > 0f) {
+            if (axis != snapAxis) {
+                snapAxis = axis
+                snapRest = 0f
+            }
+            snapRest += delta
+            val count = (snapRest / snapStep).toInt()
+            if (count == 0) return
+            amount = count * snapStep
+            snapRest -= amount
+        }
+        val snapped = snapStep > 0f
+
+        val shouldPushUndo = !gizmoDragUndoCaptured
+''')
+edit(VM, "val step = delta.coerceIn(-0.4f, 0.4f)", "val step = if (snapped) amount else delta.coerceIn(-0.4f, 0.4f)")
+edit(VM, "val angleDelta = delta.coerceIn(-12f, 12f)", "val angleDelta = if (snapped) amount else delta.coerceIn(-12f, 12f)")
+edit(VM, "    fun applyGizmoDelta(axis: Int, delta: Float) {\n",
+     "    private var snapRest = 0f\n    private var snapAxis = -1\n\n    fun applyGizmoDelta(axis: Int, delta: Float) {\n")
+edit(VM, "    fun commitGizmoDrag() {\n", "    fun commitGizmoDrag() {\n        snapRest = 0f\n")
+
+write("ui/studio/RuMenu.kt", r'''package com.logosforgestudios.romodel.ui.studio
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+private val RuCell = Color(0xFF32373F)
+
+@Composable
+internal fun RuPanelHeader(title: String, onClose: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(title, color = Ru.text, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        Box(
+            modifier = Modifier.size(28.dp).clip(CircleShape).clickable(onClick = onClose),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Rounded.Close, contentDescription = "إغلاق", tint = Ru.text, modifier = Modifier.size(16.dp))
+        }
+    }
+}
+
+@Composable
+internal fun RuCellButton(label: String, modifier: Modifier = Modifier, selected: Boolean = false, onClick: () -> Unit) {
+    Box(
+        modifier = modifier
+            .height(32.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .background(if (selected) Ru.blue else RuCell)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = Ru.text, fontSize = 12.sp, maxLines = 1)
+    }
+}
+
+@Composable
+internal fun RuSection(title: String) {
+    Text(title, color = Ru.text.copy(alpha = 0.55f), fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
+}
+
+@Composable
+internal fun RuToggle(label: String, checked: Boolean, onToggle: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(34.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .background(RuCell)
+            .clickable(onClick = onToggle)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, color = Ru.text, fontSize = 12.sp, modifier = Modifier.weight(1f))
+        Box(
+            modifier = Modifier
+                .width(34.dp)
+                .height(18.dp)
+                .background(if (checked) Color(0xFF3FBF6A) else Color(0xFF5A5F68), RoundedCornerShape(9.dp))
+                .padding(2.dp),
+            contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart
+        ) {
+            Box(Modifier.size(14.dp).background(Color.White, CircleShape))
+        }
+    }
+}
+
+@Composable
+internal fun RuChips(options: List<Pair<String, Boolean>>, onPick: (Int) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+        options.forEachIndexed { index, option ->
+            RuCellButton(option.first, Modifier.weight(1f), option.second) { onPick(index) }
+        }
+    }
+}
+
+/** The menu with three tabs, each tab is a list of sections. */
+@Composable
+internal fun RuMenuPanel(
+    title: String,
+    tabs: List<String>,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable (Int) -> Unit
+) {
+    var tab by remember { mutableIntStateOf(0) }
+    RuPanel(modifier.width(270.dp)) {
+        Column {
+            RuPanelHeader(title, onClose)
+            Box(Modifier.padding(horizontal = 8.dp)) {
+                RuChips(tabs.mapIndexed { index, name -> name to (index == tab) }) { tab = it }
+            }
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()).padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                content(tab)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun RuPair(first: String, onFirst: () -> Unit, second: String, onSecond: () -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+        RuCellButton(first, Modifier.weight(1f), onClick = onFirst)
+        RuCellButton(second, Modifier.weight(1f), onClick = onSecond)
+    }
+}
+
+private val RU_COLORS = listOf(
+    Color(0xFFF2F3F3), Color(0xFFA3A2A5), Color(0xFF4A4D52), Color(0xFF111215),
+    Color(0xFFC4281C), Color(0xFFDA8541), Color(0xFFF5CD30), Color(0xFF4B974B),
+    Color(0xFF0D69AC), Color(0xFF6E99CA), Color(0xFF8C5FBF), Color(0xFF7C5C46)
+)
+
+@Composable
+internal fun RuColorPanel(onPick: (Color) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
+    RuPanel(modifier.width(220.dp)) {
+        Column(modifier = Modifier.padding(bottom = 10.dp)) {
+            RuPanelHeader("اللون", onClose)
+            for (row in RU_COLORS.chunked(4)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 3.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    for (color in row) {
+                        Box(
+                            Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(color)
+                                .border(1.dp, Color(0x55FFFFFF), RoundedCornerShape(10.dp))
+                                .clickable { onPick(color) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+''')
+
 
 print("features added")
