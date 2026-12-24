@@ -1009,102 +1009,12 @@ internal fun RuViewCube(camera: OrbitCamera, onClick: () -> Unit, modifier: Modi
         }
     }
 }
-
-/** Joystick that flies the camera over the map. */
-@Composable
-internal fun RuJoystick(camera: OrbitCamera, modifier: Modifier = Modifier) {
-    var knob by remember { mutableStateOf(Offset.Zero) }
-    LaunchedEffect(camera) {
-        while (true) {
-            val k = knob
-            if (k != Offset.Zero) {
-                val y = camera.yawDeg * 0.017453292f
-                val speed = camera.distance.coerceIn(4f, 40f) * 0.018f
-                val forward = Vec3(-sin(y), 0f, -cos(y))
-                val right = Vec3(cos(y), 0f, -sin(y))
-                camera.target = camera.target + forward * (-k.y * speed) + right * (k.x * speed)
-            }
-            delay(16L)
-        }
-    }
-    Canvas(
-        modifier = modifier.size(104.dp).pointerInput(Unit) {
-            awaitEachGesture {
-                val down = awaitFirstDown()
-                val radius = size.width / 2f
-                val center = Offset(radius, radius)
-                fun update(position: Offset) {
-                    var v = (position - center) / (radius * 0.65f)
-                    val length = sqrt(v.x * v.x + v.y * v.y)
-                    if (length > 1f) v = v / length
-                    knob = v
-                }
-                update(down.position)
-                down.consume()
-                while (true) {
-                    val event = awaitPointerEvent()
-                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                    if (!change.pressed) break
-                    update(change.position)
-                    change.consume()
-                }
-                knob = Offset.Zero
-            }
-        }
-    ) {
-        val radius = size.minDimension / 2f
-        drawCircle(Color(0x8C2A2F36), radius)
-        drawCircle(Color(0x40FFFFFF), radius - 2.dp.toPx(), style = Stroke(width = 2.dp.toPx()))
-        drawCircle(
-            Color(0xD9C9CCD2),
-            radius * 0.4f,
-            center = Offset(radius, radius) + knob * (radius * 0.55f)
-        )
-    }
-}
-
-/** Up and down buttons next to the joystick mode. */
-@Composable
-internal fun RuUpDown(camera: OrbitCamera, modifier: Modifier = Modifier) {
-    var direction by remember { mutableStateOf(0f) }
-    LaunchedEffect(camera) {
-        while (true) {
-            if (direction != 0f) {
-                val speed = camera.distance.coerceIn(4f, 40f) * 0.012f
-                camera.target = camera.target + Vec3(0f, direction * speed, 0f)
-            }
-            delay(16L)
-        }
-    }
-    RuPanel(modifier) {
-        Column {
-            for ((icon, value) in listOf(Icons.Rounded.KeyboardArrowUp to 1f, Icons.Rounded.KeyboardArrowDown to -1f)) {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .pointerInput(value) {
-                            detectTapGestures(onPress = {
-                                direction = value
-                                tryAwaitRelease()
-                                direction = 0f
-                            })
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(imageVector = icon, contentDescription = null, tint = Ru.text, modifier = Modifier.size(28.dp))
-                }
-            }
-        }
-    }
-}
 """)
 
 replace_between(SCREEN,
     "    Surface(\n        modifier = Modifier.fillMaxSize(),\n        color = MaterialTheme.colorScheme.background\n    ) {\n",
     "    if (showAddDialog) {",
-'''    var flyMode by remember { mutableStateOf(false) }
-    var menuOpen by remember { mutableStateOf(false) }
+'''    var menuOpen by remember { mutableStateOf(false) }
     var colorOpen by remember { mutableStateOf(false) }
     var hideUi by remember { mutableStateOf(false) }
 
@@ -1191,7 +1101,6 @@ replace_between(SCREEN,
                             )
                         }, active = state.snapToGrid)
                         RuItem(Icons.Rounded.CenterFocusStrong, "تركيز", onFrameCamera)
-                        RuItem(Icons.Rounded.SportsEsports, "طيران", { flyMode = !flyMode }, active = flyMode)
                         RuDivider()
                         RuItem(Icons.Rounded.Palette, "اللون", { colorOpen = !colorOpen }, active = colorOpen, enabled = selected)
                         RuItem(Icons.Rounded.Texture, "المادة", { openTab(InspectorTab.MATERIAL) }, enabled = selected)
@@ -1258,19 +1167,6 @@ replace_between(SCREEN,
                 .padding(top = 112.dp)
         ) {
             StatusToastPill(message = state.statusMessage.orEmpty())
-        }
-
-        if (flyMode && !state.timelineExpanded && state.interactionMode == InteractionMode.OBJECT) {
-            RuJoystick(
-                camera = renderer.camera,
-                modifier = Modifier.align(AbsoluteAlignment.BottomLeft).absolutePadding(left = 40.dp, bottom = 22.dp)
-            )
-            if (!panelOpen) {
-                RuUpDown(
-                    camera = renderer.camera,
-                    modifier = Modifier.align(AbsoluteAlignment.BottomRight).absolutePadding(right = 70.dp, bottom = 22.dp)
-                )
-            }
         }
 
         // Edit and sculpt tools
@@ -1410,7 +1306,6 @@ replace_between(SCREEN,
                             onSettingsChanged(settings.copy(snapToGrid = true, angleSnapDeg = angles[it]))
                         }
                         RuSection("الكاميرا")
-                        RuToggle("عصا الطيران", flyMode) { flyMode = !flyMode }
                         RuPair("تركيز", onFrameCamera, "تبديل المنظر", cycleView)
                     }
                     else -> {
