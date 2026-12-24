@@ -1438,9 +1438,6 @@ private fun EditorSideRail(
         RuItem(Icons.Rounded.Tune, "الخصائص", onToggleInspector, active = showInspector)
         RuItem(Icons.Rounded.AutoAwesome, "المؤثرات", onPostFx, active = showPostFx)
         RuItem(Icons.Rounded.Timeline, "التحريك", onTimeline, active = showTimeline)
-        RuItem(Icons.Rounded.FileUpload, "استيراد", onImport)
-        RuItem(Icons.Rounded.FileDownload, "تصدير", onExport)
-        RuItem(Icons.Rounded.Settings, "الإعدادات", onSettings)
     }
 }
 """)
