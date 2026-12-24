@@ -874,7 +874,7 @@ internal fun RuItem(
         verticalArrangement = Arrangement.Center
     ) {
         Icon(imageVector = icon, contentDescription = label, tint = tint, modifier = Modifier.size(20.dp))
-        Text(text = label, color = tint, fontSize = 9.sp, lineHeight = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text = label, color = tint, fontSize = 10.5.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -1864,7 +1864,7 @@ add_imports(HUB,
     "androidx.compose.ui.unit.sp")
 
 # ---------------------------------------------------------------------------
-# 14) rustudio colors, blue sky, checkered baseplate, no dark edges
+# 14) rustudio colors, no dark edges
 # ---------------------------------------------------------------------------
 THEME = "ui/theme/Theme.kt"
 with open(root + THEME, encoding="utf-8") as f:
@@ -1905,88 +1905,6 @@ with open(root + THEME, "w", encoding="utf-8") as f:
 
 # Dark edges (vignette) are off unless the user turns them on
 edit("engine/scene/SceneModel.kt", "val vignetteEnabled: Boolean = true,", "val vignetteEnabled: Boolean = false,")
-
-# Daylight sky for the normal environment, the studio cube map still lights the objects
-edit(FH, """            val newSkybox = Skybox.Builder()
-                .environment(cubemap)
-""", """            val skyCubemap = if (effectivePreset == EnvironmentPreset.STUDIO_NEUTRAL) {
-                daySkyCubemap ?: buildDaySkyTexture(engine).also { daySkyCubemap = it }
-            } else {
-                cubemap
-            }
-            val newSkybox = Skybox.Builder()
-                .environment(skyCubemap)
-""")
-edit(FH, "    private var currentSkybox: Skybox? = null\n",
-     "    private var currentSkybox: Skybox? = null\n    private var daySkyCubemap: Texture? = null\n")
-edit(FH, "            currentSkybox?.let { engine.destroySkybox(it) }\n",
-     "            currentSkybox?.let { engine.destroySkybox(it) }\n            daySkyCubemap?.let { engine.destroyTexture(it) }\n            daySkyCubemap = null\n")
-edit(FH, "    private fun cubemapDirection(face: Int", """    private fun buildDaySkyTexture(engine: Engine): Texture {
-        val size = 128
-        val tex = Texture.Builder()
-            .width(size)
-            .height(size)
-            .levels(1)
-            .sampler(Texture.Sampler.SAMPLER_CUBEMAP)
-            .format(Texture.InternalFormat.RGBA8)
-            .usage(Texture.Usage.SAMPLEABLE or Texture.Usage.UPLOADABLE)
-            .build(engine)
-        val buf = ByteBuffer.allocateDirect(size * size * 4 * 6)
-        val zenith = floatArrayOf(0.45f, 0.72f, 0.87f)
-        val horizon = floatArrayOf(0.84f, 0.89f, 0.90f)
-        val haze = floatArrayOf(0.55f, 0.60f, 0.68f)
-        for (face in 0 until 6) {
-            for (py in 0 until size) {
-                val v = 2.0f * ((py + 0.5f) / size) - 1.0f
-                for (px in 0 until size) {
-                    val u = 2.0f * ((px + 0.5f) / size) - 1.0f
-                    val (dx, dy, dz) = cubemapDirection(face, u, v)
-                    val ny = dy / sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(1e-5f)
-                    val from = horizon
-                    val to = if (ny >= 0f) zenith else haze
-                    val t = if (ny >= 0f) (ny * 2.2f).coerceAtMost(1f) else (-ny * 9f).coerceAtMost(1f)
-                    for (c in 0..2) {
-                        val value = from[c] + (to[c] - from[c]) * t
-                        buf.put((value * 255f).toInt().coerceIn(0, 255).toByte())
-                    }
-                    buf.put(255.toByte())
-                }
-            }
-        }
-        buf.flip()
-        val pbd = Texture.PixelBufferDescriptor(buf, Texture.Format.RGBA, Texture.Type.UBYTE)
-        tex.setImage(engine, 0, 0, 0, 0, size, size, 6, pbd)
-        return tex
-    }
-
-    private fun cubemapDirection(face: Int""")
-
-# Checkered baseplate under the grid lines
-edit(EX, """        val primitives = JSONArray()
-        for (batch in listOf(minor, major, xAxis, zAxis)) {""", """        // Baseplate: 2 x 2 checker tiles, then a plain ring out to the horizon
-        val tileA = GridBatch("__ROMODEL_BASE_A__", 0.150f, 0.180f, 0.250f)
-        val tileB = GridBatch("__ROMODEL_BASE_B__", 0.185f, 0.218f, 0.295f)
-        val far = GridBatch("__ROMODEL_BASE_FAR__", 0.168f, 0.199f, 0.272f)
-        val baseY = -0.012f
-        val reach = 48
-        for (ix in -reach until reach step 2) {
-            for (iz in -reach until reach step 2) {
-                val tile = if (Math.floorMod(ix / 2 + iz / 2, 2) == 0) tileA else tileB
-                tile.addQuadStrip(ix.toFloat(), ix + 2f, iz.toFloat(), iz + 2f, baseY)
-            }
-        }
-        val inner = reach.toFloat()
-        val outer = 300f
-        far.addQuadStrip(-outer, outer, -outer, -inner, baseY)
-        far.addQuadStrip(-outer, outer, inner, outer, baseY)
-        far.addQuadStrip(-outer, -inner, -inner, inner, baseY)
-        far.addQuadStrip(inner, outer, -inner, inner, baseY)
-
-        val primitives = JSONArray()
-        for (batch in listOf(tileA, tileB, far, minor, major, xAxis, zAxis)) {""")
-# Softer grid lines on the baseplate
-edit(EX, 'GridBatch("__ROMODEL_GRID_MINOR__", 0.24f, 0.27f, 0.33f)', 'GridBatch("__ROMODEL_GRID_MINOR__", 0.22f, 0.26f, 0.35f)')
-edit(EX, 'GridBatch("__ROMODEL_GRID_MAJOR__", 0.38f, 0.43f, 0.51f)', 'GridBatch("__ROMODEL_GRID_MAJOR__", 0.28f, 0.33f, 0.43f)')
 
 # ---------------------------------------------------------------------------
 # 15) Menu panel, panel headers, colors, and grid / angle snapping that really works
@@ -2200,5 +2118,22 @@ internal fun RuColorPanel(onPick: (Color) -> Unit, onClose: () -> Unit, modifier
 }
 ''')
 
+
+# ---------------------------------------------------------------------------
+# 16) Smaller interface: the whole app is drawn at 77% of the phone's size
+# ---------------------------------------------------------------------------
+with open(root + "MainActivity.kt", encoding="utf-8") as f:
+    text = f.read()
+a = text.index("class MainActivity")
+b = text.index("{\n", a) + 2
+text = text[:b] + """    override fun attachBaseContext(newBase: android.content.Context) {
+        val config = android.content.res.Configuration(newBase.resources.configuration)
+        config.densityDpi = (config.densityDpi * 0.77f).toInt()
+        super.attachBaseContext(newBase.createConfigurationContext(config))
+    }
+
+""" + text[b:]
+with open(root + "MainActivity.kt", "w", encoding="utf-8") as f:
+    f.write(text)
 
 print("features added")
