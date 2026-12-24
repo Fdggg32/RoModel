@@ -2699,6 +2699,20 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import com.logosforgestudios.romodel.engine.scene.GizmoTool
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.OpenWith
+import androidx.compose.material.icons.rounded.Redo
+import androidx.compose.material.icons.rounded.RotateRight
+import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FastForward
@@ -2780,6 +2794,31 @@ private fun TlChip(label: String, onClick: () -> Unit) {
     }
 }
 
+private val TL_BG = Color(0xFF0F1218)
+private val TL_BOX = Color(0xFF1C2029)
+private val TL_ROW = 24.dp
+
+@Composable
+private fun TlDivider() {
+    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.10f)))
+}
+
+@Composable
+private fun TlMenu(label: String, items: List<Pair<String, () -> Unit>>) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        TlChip(label, { expanded = true })
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            for ((text, action) in items) {
+                DropdownMenuItem(text = { Text(text) }, onClick = {
+                    expanded = false
+                    action()
+                })
+            }
+        }
+    }
+}
+
 @Composable
 internal fun RuTimeline(
     state: StudioUiState,
@@ -2795,102 +2834,140 @@ internal fun RuTimeline(
     val frame = state.currentFrame.roundToInt().coerceIn(0, total)
     val tracks = clip?.tracks.orEmpty()
     val keyFrames = tracks.flatMap { t -> t.keyframes.map { (it.timeSec * fps).roundToInt() } }.distinct().sorted()
-    val rows: List<Pair<String?, String>> = listOf<Pair<String?, String>>(null to "الملخص") +
-        state.scene.nodes
-            .filter { node -> node.id == state.selectedNodeId || tracks.any { it.nodeId == node.id } }
-            .map { it.id to it.name }
-
-    var toolsOpen by remember { mutableStateOf(false) }
-    var easingOpen by remember { mutableStateOf(false) }
+    val nodes = state.scene.nodes.filter { node -> node.id == state.selectedNodeId || tracks.any { it.nodeId == node.id } }
+    val rows: List<Pair<String?, String>> = listOf<Pair<String?, String>>(null to "الملخص") + nodes.map { it.id to it.name }
+    val keys = rows.map { (id, _) ->
+        if (id == null) keyFrames
+        else tracks.filter { it.nodeId == id }.flatMap { t -> t.keyframes.map { (it.timeSec * fps).roundToInt() } }.distinct()
+    }
     var durationText by remember { mutableStateOf<String?>(null) }
+    val scroll = rememberScrollState()
 
     RuLtr {
-        RuPanel(modifier) {
-            Column(modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 2.dp)) {
-                Row(modifier = Modifier.fillMaxWidth().height(34.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("محرر التحريك", color = Ru.text, fontSize = 12.sp, modifier = Modifier.padding(start = 6.dp))
-                    Spacer(modifier = Modifier.weight(1f))
-                    TlButton(Icons.Rounded.FiberManualRecord, "تسجيل تلقائي", { viewModel.toggleAutoKey() }, active = state.autoKey, color = Color(0xFFFF6B6B))
-                    TlButton(Icons.Rounded.VerticalSplit, "تقسيم", { onMode(if (mode == 1) 0 else 1) }, active = mode == 1)
-                    TlButton(if (mode == 2) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen, "ملء الشاشة", { onMode(if (mode == 2) 0 else 2) }, active = mode == 2)
-                    TlButton(Icons.Rounded.Close, "إغلاق", onClose)
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    TlButton(Icons.Rounded.SkipPrevious, "للبداية", { viewModel.setFrame(0f) })
-                    TlButton(Icons.Rounded.FastRewind, "المفتاح السابق", { viewModel.setFrame((keyFrames.lastOrNull { it < frame } ?: 0).toFloat()) })
-                    TlButton(if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "تشغيل", { viewModel.togglePlay() }, active = state.isPlaying)
-                    TlButton(Icons.Rounded.FastForward, "المفتاح التالي", { viewModel.setFrame((keyFrames.firstOrNull { it > frame } ?: total).toFloat()) })
-                    TlButton(Icons.Rounded.SkipNext, "للنهاية", { viewModel.setFrame(total.toFloat()) })
-                    TlButton(Icons.Rounded.Repeat, "تكرار", { viewModel.toggleClipLoop() }, active = clip?.loop != false)
-                    TlChip(frame.toString() + " / " + total, { durationText = total.toString() })
-                    TlChip(fps.toString() + " fps", { viewModel.setClipFps(if (fps == 24) 30 else if (fps == 30) 60 else 24) })
-                    Box {
-                        TlChip("نوع الحركة ▾", { easingOpen = true })
-                        DropdownMenu(expanded = easingOpen, onDismissRequest = { easingOpen = false }) {
-                            for ((easing, label) in EASINGS) {
-                                DropdownMenuItem(text = { Text(label) }, onClick = {
-                                    easingOpen = false
-                                    viewModel.setKeyEasing(easing)
-                                })
+        Column(
+            modifier = modifier
+                .clip(RoundedCornerShape(14.dp))
+                .background(TL_BG)
+                .pointerInput(Unit) { detectTapGestures { } }
+        ) {
+            // Title bar
+            Row(
+                modifier = Modifier.fillMaxWidth().height(38.dp).padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("محرر التحريك", color = Ru.text, fontSize = 13.sp, maxLines = 1)
+                Spacer(modifier = Modifier.weight(1f))
+                TlButton(Icons.Rounded.RotateRight, "تدوير", { viewModel.setGizmoTool(GizmoTool.ROTATE) }, active = state.gizmoTool == GizmoTool.ROTATE)
+                TlButton(Icons.Rounded.OpenWith, "تحريك", { viewModel.setGizmoTool(GizmoTool.MOVE) }, active = state.gizmoTool == GizmoTool.MOVE)
+                TlButton(Icons.Rounded.Undo, "تراجع", { viewModel.undo() })
+                TlButton(Icons.Rounded.Redo, "إعادة", { viewModel.redo() })
+                TlButton(Icons.Rounded.VerticalSplit, "تقسيم", { onMode(if (mode == 1) 0 else 1) }, active = mode == 1)
+                TlButton(if (mode == 2) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen, "ملء الشاشة", { onMode(if (mode == 2) 0 else 2) }, active = mode == 2)
+                TlButton(Icons.Rounded.Close, "إغلاق", onClose)
+            }
+            TlDivider()
+
+            Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                // Left: transport and animated parts
+                Column(modifier = Modifier.weight(0.47f).fillMaxHeight()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(36.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TlMenu("⋯", listOf<Pair<String, () -> Unit>>(
+                            "تغيير المدة" to { durationText = total.toString() },
+                            "أسرع مرتين" to { viewModel.scaleClipTime(0.5f) },
+                            "أبطأ مرتين" to { viewModel.scaleClipTime(2f) },
+                            "عكس الحركة" to { viewModel.reverseClip() }
+                        ))
+                        TlButton(Icons.Rounded.SkipPrevious, "للبداية", { viewModel.setFrame(0f) })
+                        TlButton(Icons.Rounded.FastRewind, "المفتاح السابق", { viewModel.setFrame((keyFrames.lastOrNull { it < frame } ?: 0).toFloat()) })
+                        TlButton(if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "تشغيل", { viewModel.togglePlay() }, active = state.isPlaying)
+                        TlButton(Icons.Rounded.FastForward, "المفتاح التالي", { viewModel.setFrame((keyFrames.firstOrNull { it > frame } ?: total).toFloat()) })
+                        TlButton(Icons.Rounded.SkipNext, "للنهاية", { viewModel.setFrame(total.toFloat()) })
+                        TlButton(Icons.Rounded.Repeat, "تكرار", { viewModel.toggleClipLoop() }, active = clip?.loop != false)
+                        TlChip(frame.toString() + " / " + total, { durationText = total.toString() })
+                    }
+                    Box(
+                        modifier = Modifier.fillMaxWidth().height(24.dp).background(TL_BOX).padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        Text("العناصر (" + nodes.size + ")", color = Ru.text.copy(alpha = 0.6f), fontSize = 11.sp)
+                    }
+                    Column(modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(scroll)) {
+                        rows.forEachIndexed { index, (id, name) ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(TL_ROW)
+                                    .background(
+                                        if (id != null && id == state.selectedNodeId) Ru.blue.copy(alpha = 0.28f)
+                                        else if (index % 2 == 0) Color.White.copy(alpha = 0.04f) else Color.Transparent
+                                    )
+                                    .clickable(enabled = id != null) { if (id != null) viewModel.selectNode(id) }
+                                    .padding(start = if (id == null) 8.dp else 20.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(name, color = Ru.text, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                if (id == null) {
+                                    TlButton(Icons.Rounded.Add, "إضافة مفتاح", { viewModel.insertKeyframe() })
+                                } else {
+                                    TlMenu("⋯", listOf<Pair<String, () -> Unit>>(
+                                        "إضافة مفتاح" to { viewModel.selectNode(id); viewModel.insertKeyframe() },
+                                        "حذف المفتاح الحالي" to { viewModel.selectNode(id); viewModel.deleteKeyframe() },
+                                        "حذف كل مفاتيحه" to { viewModel.selectNode(id); viewModel.clearNodeKeys() }
+                                    ))
+                                }
                             }
                         }
-                    }
-                    Box {
-                        TlChip("أدوات ▾", { toolsOpen = true })
-                        DropdownMenu(expanded = toolsOpen, onDismissRequest = { toolsOpen = false }) {
-                            val tools: List<Pair<String, () -> Unit>> = listOf(
-                                "أسرع مرتين" to { viewModel.scaleClipTime(0.5f) },
-                                "أبطأ مرتين" to { viewModel.scaleClipTime(2f) },
-                                "عكس الحركة" to { viewModel.reverseClip() },
-                                "حذف كل مفاتيح المجسم" to { viewModel.clearNodeKeys() }
+                        if (tracks.isEmpty()) {
+                            Text(
+                                "حدد مجسم واضغط +، غيّر الوقت، حرّك المجسم، واضغط + مرة ثانية",
+                                color = Ru.text.copy(alpha = 0.6f),
+                                fontSize = 10.sp,
+                                modifier = Modifier.padding(8.dp)
                             )
-                            for ((label, action) in tools) {
-                                DropdownMenuItem(text = { Text(label) }, onClick = {
-                                    toolsOpen = false
-                                    action()
-                                })
-                            }
                         }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(36.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        TlChip("+ مفتاح", { viewModel.insertKeyframe() })
+                        TlChip(fps.toString() + " fps", { viewModel.setClipFps(if (fps == 24) 30 else if (fps == 30) 60 else 24) })
+                        TlChip(if (state.autoKey) "● تسجيل تلقائي" else "○ تسجيل تلقائي", { viewModel.toggleAutoKey() })
                     }
                 }
 
-                TimeSheet(
-                    rows = rows,
-                    keys = rows.map { (id, _) ->
-                        if (id == null) keyFrames
-                        else tracks.filter { it.nodeId == id }.flatMap { t -> t.keyframes.map { (it.timeSec * fps).roundToInt() } }.distinct()
-                    },
-                    selectedId = state.selectedNodeId,
-                    current = state.currentFrame,
-                    total = total,
-                    onSeek = { viewModel.setFrame(it.toFloat()) },
-                    onSelect = { viewModel.selectNode(it) },
-                    modifier = Modifier.fillMaxWidth().weight(1f).padding(vertical = 3.dp)
-                )
+                Box(modifier = Modifier.width(2.dp).fillMaxHeight().background(Color.White.copy(alpha = 0.14f)))
 
-                if (tracks.isEmpty()) {
-                    Text(
-                        "حدد مجسم واضغط «+ مفتاح»، ثم غيّر الوقت وحرّك المجسم واضغط «+ مفتاح» مرة ثانية",
-                        color = Ru.text.copy(alpha = 0.65f),
-                        fontSize = 10.sp,
-                        maxLines = 2,
-                        modifier = Modifier.padding(horizontal = 6.dp)
+                // Right: dope sheet
+                Column(modifier = Modifier.weight(0.53f).fillMaxHeight()) {
+                    TimeSheet(
+                        keys = keys,
+                        current = state.currentFrame,
+                        total = total,
+                        fps = fps,
+                        scroll = scroll,
+                        onSeek = { viewModel.setFrame(it.toFloat()) },
+                        modifier = Modifier.fillMaxWidth().weight(1f)
                     )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    TlChip("+ مفتاح", { viewModel.insertKeyframe() })
-                    TlChip("حذف مفتاح", { viewModel.deleteKeyframe() })
-                    TlChip("نسخ", { viewModel.copyKeyframe() })
-                    TlChip("لصق", { viewModel.pasteKeyframe() })
-                    TlChip("تراجع", { viewModel.undo() })
-                    TlChip("إعادة", { viewModel.redo() })
+                    TlDivider()
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(35.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        TlButton(Icons.Rounded.ChevronLeft, "إطار للخلف", { viewModel.setFrame((frame - 1).coerceAtLeast(0).toFloat()) })
+                        TlButton(Icons.Rounded.ChevronRight, "إطار للأمام", { viewModel.setFrame((frame + 1).coerceAtMost(total).toFloat()) })
+                        TlButton(Icons.Rounded.ContentCopy, "نسخ المفتاح", { viewModel.copyKeyframe() })
+                        TlButton(Icons.Rounded.ContentPaste, "لصق المفتاح", { viewModel.pasteKeyframe() })
+                        TlButton(Icons.Rounded.Delete, "حذف المفتاح", { viewModel.deleteKeyframe() })
+                        TlMenu("نوع الحركة ▾", EASINGS.map { (easing, label) ->
+                            label to { viewModel.setKeyEasing(easing) }
+                        })
+                    }
                 }
             }
         }
@@ -2924,13 +3001,12 @@ internal fun RuTimeline(
 
 @Composable
 private fun TimeSheet(
-    rows: List<Pair<String?, String>>,
     keys: List<List<Int>>,
-    selectedId: String?,
     current: Float,
     total: Int,
+    fps: Int,
+    scroll: ScrollState,
     onSeek: (Int) -> Unit,
-    onSelect: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val seek by rememberUpdatedState(onSeek)
@@ -2946,75 +3022,71 @@ private fun TimeSheet(
         }
     val paint = remember {
         android.graphics.Paint().apply {
-            color = android.graphics.Color.rgb(170, 175, 185)
-            textAlign = android.graphics.Paint.Align.CENTER
+            color = android.graphics.Color.rgb(190, 195, 205)
+            textAlign = android.graphics.Paint.Align.LEFT
             isAntiAlias = true
         }
     }
-    val nameWidth = 96.dp
-    val rowHeight = 24.dp
+    // Label every "nice" number of seconds, about eight labels across
+    val seconds = total.toFloat() / fps
+    val step = listOf(0.1f, 0.25f, 0.5f, 1f, 2f, 5f, 10f, 20f, 30f).firstOrNull { seconds / it <= 8f } ?: 60f
+    val labels = (seconds / step + 0.001f).toInt()
 
     Column(modifier) {
-        Row(modifier = Modifier.fillMaxWidth().height(16.dp)) {
-            Spacer(modifier = Modifier.width(nameWidth))
-            Canvas(modifier = Modifier.weight(1f).height(16.dp).then(scrub)) {
-                val pad = 10.dp.toPx()
-                val usable = (size.width - pad * 2f).coerceAtLeast(1f)
-                paint.textSize = 9.sp.toPx()
-                val step = (total / 8).coerceAtLeast(1)
-                for (f in 0..total step step) {
-                    val x = pad + usable * f / total
-                    drawIntoCanvas { it.nativeCanvas.drawText(f.toString(), x, size.height - 4.dp.toPx(), paint) }
+        // The ruler lines up with the transport and header rows on the left
+        Canvas(modifier = Modifier.fillMaxWidth().height(60.dp).then(scrub)) {
+            val pad = 10.dp.toPx()
+            val usable = (size.width - pad * 2f).coerceAtLeast(1f)
+            paint.textSize = 11.sp.toPx()
+            drawRect(Color(0xFF1C2029), Offset(0f, 36.dp.toPx()), Size(size.width, 24.dp.toPx()))
+            for (i in 0..labels * 5) {
+                val x = pad + usable * (i * step / 5f) / seconds
+                val major = i % 5 == 0
+                drawLine(Color.White.copy(alpha = 0.3f), Offset(x, size.height - (if (major) 12.dp else 5.dp).toPx()), Offset(x, size.height), 1f)
+                if (major) {
+                    val value = (i / 5) * step
+                    val text = if (step < 1f) (Math.round(value * 100f) / 100f).toString() else value.toInt().toString()
+                    drawIntoCanvas { it.nativeCanvas.drawText(text, x + 3.dp.toPx(), size.height - 8.dp.toPx(), paint) }
                 }
-                val x = pad + usable * current.coerceIn(0f, total.toFloat()) / total
-                drawLine(Ru.blue, Offset(x, size.height - 3.dp.toPx()), Offset(x, size.height), 4.dp.toPx())
             }
+            val x = pad + usable * current.coerceIn(0f, total.toFloat()) / total
+            drawCircle(Ru.blue, 5.dp.toPx(), Offset(x, 40.dp.toPx()))
+            drawLine(Ru.blue, Offset(x, 40.dp.toPx()), Offset(x, size.height), 2.dp.toPx())
         }
-        Row(modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
-            Column(modifier = Modifier.width(nameWidth)) {
-                for ((id, name) in rows) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(rowHeight)
-                            .background(if (id != null && id == selectedId) Ru.blue.copy(alpha = 0.3f) else Color.Transparent)
-                            .clickable(enabled = id != null) { if (id != null) onSelect(id) }
-                            .padding(horizontal = 6.dp),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        Text(name, color = Ru.text, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth().weight(1f)) {
+            val sheetHeight = maxOf(maxHeight, TL_ROW * keys.size)
+            Box(modifier = Modifier.fillMaxSize().verticalScroll(scroll)) {
+                Canvas(modifier = Modifier.fillMaxWidth().height(sheetHeight).then(scrub)) {
+                    val pad = 10.dp.toPx()
+                    val usable = (size.width - pad * 2f).coerceAtLeast(1f)
+                    val h = TL_ROW.toPx()
+                    val r = 5.dp.toPx()
+                    var row = 0
+                    while (row * h < size.height) {
+                        if (row % 2 == 0) drawRect(Color.White.copy(alpha = 0.04f), Offset(0f, row * h), Size(size.width, h))
+                        row++
                     }
-                }
-            }
-            Canvas(modifier = Modifier.weight(1f).height(rowHeight * rows.size).then(scrub)) {
-                val pad = 10.dp.toPx()
-                val usable = (size.width - pad * 2f).coerceAtLeast(1f)
-                val h = rowHeight.toPx()
-                val r = 4.5.dp.toPx()
-                val step = (total / 8).coerceAtLeast(1)
-                for (i in rows.indices) {
-                    if (i % 2 == 0) drawRect(Color.White.copy(alpha = 0.04f), Offset(0f, i * h), Size(size.width, h))
-                }
-                for (f in 0..total step step) {
-                    val x = pad + usable * f / total
-                    drawLine(Color.White.copy(alpha = 0.08f), Offset(x, 0f), Offset(x, size.height), 1f)
-                }
-                keys.forEachIndexed { i, frames ->
-                    for (f in frames) {
-                        val x = pad + usable * f.coerceIn(0, total) / total
-                        val y = i * h + h / 2f
-                        val diamond = Path().apply {
-                            moveTo(x, y - r)
-                            lineTo(x + r, y)
-                            lineTo(x, y + r)
-                            lineTo(x - r, y)
-                            close()
+                    for (i in 0..labels * 5) {
+                        val x = pad + usable * (i * step / 5f) / seconds
+                        drawLine(Color.White.copy(alpha = if (i % 5 == 0) 0.16f else 0.07f), Offset(x, 0f), Offset(x, size.height), 1f)
+                    }
+                    keys.forEachIndexed { i, frames ->
+                        for (f in frames) {
+                            val x = pad + usable * f.coerceIn(0, total) / total
+                            val y = i * h + h / 2f
+                            val diamond = Path().apply {
+                                moveTo(x, y - r)
+                                lineTo(x + r, y)
+                                lineTo(x, y + r)
+                                lineTo(x - r, y)
+                                close()
+                            }
+                            drawPath(diamond, if (f == current.roundToInt()) Color.White else Color(0xFF8D93A0))
                         }
-                        drawPath(diamond, if (f == current.roundToInt()) Color.White else Color(0xFF9AA4B8))
                     }
+                    val x = pad + usable * current.coerceIn(0f, total.toFloat()) / total
+                    drawLine(Ru.blue, Offset(x, 0f), Offset(x, size.height), 2.dp.toPx())
                 }
-                val x = pad + usable * current.coerceIn(0f, total.toFloat()) / total
-                drawLine(Ru.blue, Offset(x, 0f), Offset(x, size.height), 2.dp.toPx())
             }
         }
     }
@@ -3058,12 +3130,441 @@ edit(SCREEN, "        androidx.compose.animation.AnimatedVisibility(\n          
                 modifier = when (timelineMode) {
                     1 -> Modifier.fillMaxWidth(0.55f).fillMaxHeight()
                     2 -> Modifier.fillMaxSize()
-                    else -> Modifier.fillMaxWidth().height(250.dp)
+                    else -> Modifier.fillMaxWidth().fillMaxHeight(0.52f)
                 }.padding(top = if (timelineMode == 0) 0.dp else 6.dp)
             )
         }
 
         androidx.compose.animation.AnimatedVisibility(
             visible = menuOpen,''')
+
+import re
+# 19. The user's R6 and R15 models replace the generated rig meshes
+import base64, os
+GEN = "engine/mesh/PrimitiveGenerator.kt"
+os.makedirs(root + "../../../../resources/rigs", exist_ok=True)
+for rig_name, rig_data in (("r6", """
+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
+UfX3Kqr+XkXV36uQv1fxf0ofMJE=
+"""), ("r15", """
+eNrtfQeYHcXR7YxEFBlExiQRhMk57e0hI0AEkcEimmQjQEhEkUQymJyRyCByFDnt9hAtojHGNsYY88hgTM5g8Dt1bvfozOy9q7uA
+3+/3+2q+6To76unqUJ2mqvomSTJDMtmg3XfZLcG/bNqnnk74L33anXfC4vksXzxj1G0/z435nC8OMOoOe2sf4mXmf9Td3P8wxhl5
+13ru3hcH5H23+NKoe75fjdjefXavkf4P335q1H08fgHi6755y70w9gJ/AdIDdd+8tQ/x+HHP82957uJze1/ScTEd8MuEbxb54s5i
+/pHPLOYTZcikLFksy8lrn8dy9Zl2Q/fgFAuzXCusuq17H2W0NHdcMcumWOgl5v9Q8Jzm+PmY52Om3dCwixhxXIhj72bhXUszi2mC
+VxZ5nTPqFeNbu9Qf7J7e9GXjW3tp6bndt5/cRb5TLbtoNsNcl5HvnGMvyPp3/pJ85/MHG3YRI44LcezdLLxraWYxTfDKIq+xs51g
+fDvsnee+eIZ8ZzmgM+vzuzeMb22VIf/I8LfxrQ1+6ulszm1nNL61Lb/91LCLGHFcjIN3s/CupZmFNI1XFnkFvp3Ct0v4dgnfLuHb
+JXy7hG+X8O0Svl3Cl7xCPXdJPXdJPXupZy/17KWevdSzl3r2Us9dUs/kFeTKi1x5kSsvcuVFrrzIlRe58iJXXuTKi1yRV+inXvqp
+N/kPfdNbvwj90Vs/Cn3QW18L/Y449DXGCf3LS59imqEfkVcYK7z1rzCGMH4YH7z10zAmeOvLYRzw1t9D3ycO/Z1xQh/nu6Ff+zAu
+ZYEXxy/g0aCuNvxKPh+BvM969BTEv7rmw9pDpw8lPvPd42tTLt6HGDLSpVjieHnXS5pe+NrfxPh/i0eM9+x9ygDS80EOjU/Exj/G
+sXzFdy2/MU0rh5fxKubBWR5C3hzei3l2SC+WxWS/pljiOHnXaZoy5nsZ861didHO1t6Mg/b3MubzXcOQES9jvskNscmajPkmW8Qm
+dzLmU+bicxnzKX8xHRnzjW8W+cqYb/nMYj7RH5h/9A/rJ8w/+o31H+YZ/cn6leWTfRH9zfLGvgjsIra+F+NYv43vIs0spGl9nrww
+BthYQF4YG2yMIC+MGTZ2kJeNNxhTyMvGG2AXsY0vMY6NTeFdSzMLadq4lof2tfGOvDD+2ThovGxctPGRvPD/Nm6SF8ZRwy5ixHEx
+jo2/8V0bl0OaHcKrJrxqwqsmvGrCqya8asKrJrxqwqsmdViTOnRSh07q0EkdOqlDJ3XopA5rUodOZMOJbDiRDSey4UQ2nMiGE9lw
+IhtOZMNJP3LSj5z0HSf9xUkfcdIvnPQFJ/LvVOZl7PUyJnuZF7zMC17GZy9zhJex2st84WXc9jJ3eBnDvcwjXsZzL3OKl7Hdy/zi
+ZZz3Mtd4mU+9zKde5tNc5tNc5tNc5tNc5lMv86mX+dTLmsHLmsHLmiGXNUMua4Zc1gy5rBm8rBm8rBm8rIu8rItyWRflsi7KZV2U
+y7ool3VRLusiL+siL2s/L2u/XNZ+uaz9cln75bL2y2Xtl8vaz8vaz8v61sv61sv6Npf1bS7r21zWt7msb72sb72sb72s4b2s4b2s
+4XNZw+eyhs9lDZ/LGt7LGt7LGt7LPsjLPsjL3sfLfsfLHsfLvsbLXsbL/sXLnsXm/TyuPQZ+9jAxqF/r9KHE02BeGzrwc8pq5y+P
+8sNOXieP642Aud4IcWoWJ7zr7N2QprM0sTbI45pnmtDXELfro+v+yTRB/cz7jiEej7Iv+sElBa+AySvEqSFOfLdm74Y0naX5UMi/
+rVuQJ2Lk0dIlRhpdZ+41kumDxvhdfWfeL+Ka4RCnZnHCu87eDWk6SxN5ymW9R4y6KTDybunmYc3W+ciFV7M/gkbcARrj2Hoqvuvs
+3YiRZk141YRXTXjVhFeH8OoQXjXhVRNeNeUldViTOqxJHdakDmtShzWpw5rUYU3qsCZ16EQ2nMhGTWTDiWw4kQ0nsuFENmoiG05k
+w4nMO5F5JzLvROadyLwTmXci805k3onMl/Ypun/RPIT52vplaS8T5m7ru6V9TZjH2b91jxPmdI4But8J8zuf694nzPVMp7oPinx1
+TxTWAMyn7FOqe6KiHcOax8uax8uaJ5c1Ty5rnlzWPLmsebyseZhmZf9VyGpY13lZ13lZ1+WyrstlXZfLui6XdZ2XdZ2lWd3rFf0x
+rF29rF1zWbvmsnbNZe2ay9o1l7VrLmtXplnZVxZjjvDtEr5dwrdL+HYJ3y7h2yV8u4RvdQ9bjKtSz17q2Us9e6lnL/XspZ691HOX
+1HN1v1zMHSJXXuTKi1x5kSsvcuVFrrzIlRe5qu7Ni/lR+qmXvumlP3rpg176nZe+5qV/eelT1e8Axbpa19u6ltb1s66ZdZ2sa2Nd
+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
+PDw5AuERyZEIj8QIsBvuWRDOgl6zG+5FES4KSdsN9+oIV0fr7IZ7U4SbskTboUxHYWg8GtcxQMfiPgbXcUDH4z4O16+ATsD9K1wn
+Av0a94m4TgI6GfdJuE4BOhX3KbhOAzod92m4zgA6CPcZuA4GOgZ8zsR1FnkcA3pWcjZ5HAd6dnIOefwK9JzkXPI4EfTc5DzyOAn0
+vOR88jgF9PxkDHmcBjomGUseZ4CORY0djJTPTC7AdSF5nAV6YXIReZwNelFyMXmcA3pxcgl5nAt6SXIpeZwHemlyGXmcD3pZcjl5
+jAG9PLmCPMaCXoF2OQQpX5CMw3UleVwIemVyFXlcBHpVcjV5XAx6dXINeVwCek1yLXlcCnptch15XAZ6XXI9eVwOen1yA3lcAXoD
+Wv9QpDwuuRHXTeRxJehNyc3kcRXozckt5HE16C3JePK4BnR8cit5XAt6a3IbeVwHeltyO3lcD3p7cgd53AB6B2RsFFK+MbkT113k
+cRPoXcnd5HEz6N3JPeRxC+g9yb3kMR703uQ+8rgV9L7kfvK4DfT+pJM8bgftTLrI4w7QLkjyYUj5zsTjysnjLtA8eYA87gZ9IHmQ
+PO4BfTB5iDzuBX0oeZg87gN9OHmEPO4HfSR5lDw6QR9NfkMeXaC/QX85HCn7ZAKux8gjB30seZw8HgB9PHmCPB4EfSJ5kjweAn0y
+eYo8HgZ9KnmaPB4BfTr5LXk8Cvrb5Bny+A3oM+iVRyDlCVgFpJj9jcdjXBpMRh6Pg9pawHg8AWprAePxJKitBYzHU6C2FjAeT4Pa
+WsB4/BbU1gLG4xlQWwscmfwueTb5Pa7ngP6A+zlcfwT6E+4/4noe6M+4n8f1AtBfcL+A60Wgv+J+EddLQH/D/RKul4H+D+6Xcb0C
+tA/uV3DtC/Qc+LyK6zXyeA70teR18vgj6OvJG+TxPOgbyZvk8QLom8lb5PEi6FvJ2+TxEujbyTvk8TLoO8nfyeMV0L9jzNwXKb+a
+vIvrH+TxGug/kvfI43XQ95L3yeMN0PeTD8jjTdAPkg/J4y3QD5OPyONt0I+Sj8njHdCPk0/I4++gn2Bk3g8pv5t8iusz8vgH6GfJ
+5+TxHujnyRfk8T7oF8mX5PEB6JfJV+TxIehXydfk8RHo18k35PEx6DfJP8njE9B/YvwfjpQ/Tb7F9R15fAb6XfIv8vgc9F8QGuPx
+hYlPmpLHl6n960MeX6V9cPUlj6/TvrgmI49v0slwTU4e/0wnBxoB9F3ybToFrinJ47t0SlxTkce/0qlwTW08cE+Nq5/xwN0P1zTG
+A/c0uKY1HrinxTWd8cA9Ha7pjQf+mj6dHnPZCKQ8RToDrhmNB+4Zcc1EHlOBzpTOTB5Tg86czkIe/UBnSfuTxzSg/dNZyWNa0FnT
+2chjOtDZ0tmNB/6aPZ0dM+ZIpDxDOgeuOcljRtA507nIYybQudK5yWNm0LnTechjFtB50p+QR3/Qn6TzksesoPOm85HHbKDzpfMb
+D/w1fzo/5uUDkPIcmC1HJ0eRx5yYLTFnksdcmC0xZ5LH3JgtMWeSxzyYLTFnksdPMFtiziSPeTFbYs4kj/kwW2LONB64T+eceSB6
+17PpArgWZD/7fbogrgHsB6+mA3AtRDl9N10I18KUo0/ThXEtYu2MexFci7IdpgBdNB3IepoBdGC6mJUDfy2WLoYZeTRSXiD9Ka7F
+jQfuxXEtYTxwL4FrSeOBe0lcSxkP3EvhWpo8FgFdOl2GPBYFXSZdljwGgi6bLmc88Ndy6XKYkY9Gyj9Nl8e1AnksDrpCuiJ5LAG6
+YroSeSwJulK6MnksBbpyugp5LA26SroqeSwDumq6GnksC7paurrxwF+rp6tjRj4TKS+fduCqkccKoLXUkceKoC7NyGMl0CxdgzxW
+Bl0jXZM8VgFdM12LPFYFXStdmzxWA107Xcd44K910nUwI1+AlDvSdXGtRx410PXS9cnDga6fDiKPDHRQugF5rAG6QboheawJumG6
+EXmsBbpROpg81gYdnG5sPPDXxunGmJHHIeV1001wbUoe64Fumm5GHuuDbpYOIY9BoEPSzcljA9DN0y3IY0PQLdItyWMj0C3Trchj
+MOhW6dbGA39tnW6NGflGpLxJug2ubcljU9Bt0+3IYzPQ7dLtyWMI6Pbpz8hjc9CfpUPJYwvQoekO5LEl6A7pjuSxFeiO6U7GA3/t
+lO6EGflOpLxNujOuXchjW9Bd0l3JYzvQXdOfk8f2oD9PdyOPn4Hulu5OHkNBd0/3II8dQPdI9ySPHUH3TPcyHvhrr3QvzMgeKe/M
+vcNm5LEL9yzrkceu3Ct1kMfPuUdbjjx2495wIHnszj3pvOSxB/fC/cljT+7B+xgP3Lb3T4F+kf4y3RvXMKB9cA/DtS/Qfrj3xTUc
+aH/cw3GNABqJewSuA4AOxH0AroOADsZ9EK5DgA7FfQiuUUCH4R6F63CgYeBzBK4jyWMY6JHpUeSxL+hR6WjyGA46Oj2aPEaAHp0e
+Qx4HgB6THkseB4Eemx5HHoeAHpceTx6jQI9PfwV0JPicgOtE8jgS9MT01+RxFOiv05PIYzToSenJ5HE06MnpKeRxDOgp6ankcSzo
+qelp5HEc6Gnp6eRxPOjp6RlAJ4LPmbjOIo8TQc9KzyaPX4OenZ5DHieBnpOeSx4ng56bnkcep4Cel55PHqeCnp+OIY/TQMekY8nj
+dNCx6QVAZ4HPhbguIo+zQC9KLyaPs0EvTi8hj3NAL0kvJY9zQS9NLyOP80AvSy8nj/NBL0+vII8xoFek48hjLOi49Eqgi8DnKlxX
+k8dFoFen15DHxaDXpNeSxyWg16bXkceloNel15PHZaDXpzeQx+WgN6Q3kscVoDemN5HHONCb0puBrgafW3CNJ4+rQcent5LHNaC3
+preRx7Wgt6W3k8d1oLend5DH9aB3pHeSxw2gd6Z3kceNoHeld5PHTaB3p/cAjQefe3HdRx7jQe9L7yePW0HvTzvJ4zbQzrSLPG4H
+7Uo9edwB6tOcPO4EzdMHyOMu0AfSB8njbtAH04eA7gOfh3E9Qh73gT6SPkoe94M+mv6GPDpBf5NOII8u0AnpY+ThQR9LHyePHPTx
+9AnyeAD0ifRJ8ngQ9Mn0qfShZLrNf7HnXgdsNXz47iPWHLEP1ccwTw3f/O71L922ZNY3mN3Y50Bge+bfHjE+M5fOx+/b0W5ieyZx
+nLzrJI6TdzWO8tI09d2YB3vPfzDXZcSg/gW4nyKOA415s/dimpmkafydvJtJmk7edZKmk3T03VIcSV/rKuLV17nw6pg3xZavUrkk
+D5m8W6pbrUNJs1lZSm1XqXN/Q59pY/sa5v8LdhJH2ytrJg9axth2TzxwbFH/hrWNpH1L7ajtpeWN8StlL+pfnjuJ7yqypG2nclJq
+a3m3lJ8Xr3rNP3bHqu5TuKe/i8/lj17+pHstyCLqirIR6o3p/AUm0Rb3mZdXd9/str1/CGbhz8HN7G2oHt5FfPwd65xt9+ezD8yn
+htn2+adu5r7YaIJ/dePn3B14/61hJ+eTvbS0OxXuBX+9caq8P57N/8hFDmoZuhkcO/N+7u9Hfp1Pd+Ze5qLg/jTZnDlobXak8/m6
+V+TmOmJuIm/svJaZv/P5JzBbmOqOVenWJm2tcuIquIjzuzd2zmd8Y2e29Z9gKh54eUnfo4zGl3E+gRl74FWSVe1TUoelOtE4lfYq
+6lnrX/LG8oY8aHlL9SB1RfP10L4e9Rnb17/1wSWxvfzziBfa1EseaHIf2tdLfvwXv30htqN/E2qX0I4e7RLbzlseQrtzvAvt6D9/
+7I7Ydv4v5sZQb/dSPUvdalvkUoel/EgdVuPEetZxqTqmxfEh4toMQxfLK+OVjifx3axBnPhuzENpPJT6LOVT61PrUOuqibypXJVk
+TPum9jvtX9qPtO80kXOtH9b//bttzzgqYyJLpbFCxpmSjImc6FihsqHjg8pDaUzQvlPtF7G/SJ61vUpzq6ZTwUUcHR+0byrWPij1
+2Sw/Wp95P6guTZ0J2grOeompDrU0tulXawVHXpnw/T44+zdjy2sWyvdDcPYj4aYq6yY46yX+X2E+b+0n8tYTzmBG0WVmG8uMe74l
+vAb6qh31MzveNXzJPZt3w+oyZeYNeOZOH7pYKQ7dUuEuYi4s68PUYN57NqfLjj6nG/7YCzrsueF5Bn7eGXF8DpOMHONNZwWrOUQr
+mCaZhpG3HrH1CRwZprhUXsVab83iNIuv2ExNvn5lkJW5JbxAMJ+2owXMJNXqHPXbEoYZj58cdW+mt82wxbf6tvirgSfaxV0SMJ5Z
+W5eeW5sifzTRjdjaUJ+H9u2weo3tG3F83iw/6q7R7LniFmXi+/a/ntI0c6nRPT03Myf0S29rHjOJgqmPt7KPemWQR110DZjogjap
+/MQ0S1jSz2L6JjMhfZqFmXuu8TRz4BYwvwvYMQ7RnL0FPFrym6+L9hoQ3GIUj4QJIOSnGza5wfxUxTFNG0+YN8hNK7ian1Zwszw0
+w70Zi2BJdX0wp0poUGUGVFNQfToljab6UWU6DQ2lpqea1AyZzDxqOtzT0zSiP8L+NFky86TZaJg0F02P5qLR0dw0aZob9zw0MFoQ
+4YI0I5o/GBMtTIOhgQgH0kTIzIF+SkOgpWjqsyzC5YCXoXnPCvjbDHqWpfnOKjQFWpYmO2aoszL+XpXvrA66LI2CVsR7y+B/lsfd
+gaer0yxoNRr5rIywg2ZAjuY6joY6a9EUZy0a4Zh5jhn5rA1Tm7VBN0C4AQ111qOZz3owtTGjHDPnGQTzmkH428x5NoR5jRnfmAnP
+YJiGmPHNprg2xifxTWhmMwTh5rg3o5nN5jSrMROaLWk8Y4YydTOcbREOBd2BRjY70LxmFxrQ7IK7bjyzJ0IznDGzmd1pMDMMoRnL
+7A1qhjJ7QzW6N+j+CPfH/+yNp8Px/8OgyByGJyMRQs2IJyOgAjwA4YE0pDkIoanOzJDmYFwHwjTDzGkORXgojUIOgVGDGeGYAc2+
+NJ05HCo8M6Q5CrhuCnMMFHlH0/jFjFssNHMYM245lkYux9LE5Vio6U5DaCYux9I85gQaypxI8xYLzVjGzE1ODMYsZmJyIo1LTqRZ
+yYkwIDHzlLE0GrmYZiEX0yDkctDL8PcVUCxdgvtSIDP2uAK3GZmYgceVuK+iwci1NOa4AeENNAsx84ybaJhxK00vbqXRxW0047gN
+9+00r7gT4Z0wp6h/zhy838ETP2fCAz/0vi/9e9hO7zns5LhtdcdhCxE+iRnOwzaFcd4//1SnWOJk8q6TNPVdTVPf1TRLedB07PPF
+XiPGc1sT4tiWS3lpHjKNI+/6JnkrlUvilN4VzC0dPn3EsvMzSPjEmE+BkwrCZzbi8PkzxvHyrpc4Xt7VOMpL0yy9G+IwL7YFBI6f
+gS1O/HxILPmJn1f5PHxejc+dpOMkHSfxS3EkD0546buluqqUsZEsNZVJeVfr1r03/dY8VakiD93kzeLYaVHh3fuDXBVtpG0RsMZp
+Vm/Fp+KQppN3VTZK9SzpeMmblrfcLyaWsSRLzfpXA1nKpA4zkcP4SThij08pWd9zj+Ynk3fwSeXLP3zHz2+Wd3yC4Oc6y/PHS04f
+P7dkeJcnQ+HTkfvHVMvysxM+CbvvDnqczy0NOxXDPk29hlOw7PSYpza4j5947v7tC84f9Lj//b5jKF/26cc+I19wqbe0/Kc4FeZ8
+bK3sM9DvP7reXYKTUf/53pnsm8fVP4XEunIiMyzjt/By+GiRd+wUJCd5c1IuJ+Vykk+n70qdOCmXk3pwUi4nZXFSRiflclIWJ2V0
+Ui4nZcmkjE7qvFn8Ut+UPltKR9+txImyWpJ/HWd6qH+Vt6ItHl95MGXsCXiWqrzpeKX9IsS/P6iJGvWpYmx8ZI6zdZws5BlqltLY
+pWOa5kH7Pj411vHKg2Ocar+ujsOleTP0ZR1ztG/y1Lh/Hf4+07F+jf8nFnnTvlOSN5VJeZefamOa2u+0bwrfkvxo+pJOqb9Iv4jy
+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
+PNzQ8h2xfbpD2Y1PCWt8wZaHLObf6grbP6r/9HkLcYxXFnnZgW3r19Nu6bngRH7YoFWcYztsn19bwfHQV9ZnA9xZwdwK2mfguHW0
+z8Cot244xKGKAJ8cKScNcEcFM2/84dv62JfL54ASDnGy8CmYPBXbvWP4dBBwlJMMlq7ka/1qaDjcT3CMo+XNJq8fPkhL+fBD0SUs
+caqql0456F1xRwNM69v4gwnY2jfEIQ4PHRxVlxGzYLU4HQMaHK6J5y4+N1xP54EfbYte35rPEbbncWset+VxS26WowOD9eiSsg23
+LfhyYRset+Bx+52JtWfcbttBaoO42e7tNnsot8BDaaVZt9DcmVtmPd5sL26R9wrbZDvGzDbIw7gZHo5rGLfJtvndnweY2SEzB3JD
+fBCPLxuBeyS3ySPDBthi2WFmB3FLfBCfHsQN8rSDd9+j7VPd9qlu+1S3farbPtVtn+q2T3Xbp7rtU932qW77VLd9qts+1W2f6rZP
+ddunuu1T3fapbvtUt32q//N9qvk1s+1S3XapbrtUt12q2y7VbZfqtkt126W67VLddqluu1S3XarbLtVtl+q2S3XbpbrtUt12qW67
+VLddqtsu1W2X6rZLdduluu1S3XapbrtU/wCX6qlM69b2qG57VLc9qtse1W2P6rZHddujuu1R3faobntUtz2q2x7V/3Ue1f1of7jl
+fiNG7scvVvtdfFtotjNMJpyN42++c2jE/vWXljbs1738ScUxToGH77qJYc4ZwPZuFuSsSDPEycNzTbPgFd7l+k7SzIRXJmlmwiuT
+NDNJsxRf0zlkxl0Z/+PxC2SSt0zzgDhMx+IorqRf8JU0S3VSqiuMvah399LSc5fqJDynlYHWjz7Xdxu0hdZnrPOiLfCuWwwWVuHd
+iXVef15Pv0n9G//AN6uUpXi3IjMT8zCRb0yHFhla59oWirVu9V1tU8tXTF/lQcsS4vBdbUd9rm1aiaN8VcYKWdL60TQ1bxU5rMp8
+7DtFnVdwNU4ufa2b3FbkWfvmRDxRljT/JTlpUJ+Z1GeMP1E+u/PNRX60TqIMxDznJawyOTGf99v+IYxZ1Txr+hFbfEtndEX+q/mv
+tlchz/Z3HA8tTfP1rOStVFeIU4x78d1SnEp/KdKsv1u0Y0inm/yENEvPqzIc0mwUv6jzyMvk3OLH8S1iTUfrpEkdap7zBljLVe2P
+jepT285oU76V9qKWMWiW7F9nA1zEgRaPcmT+f63gXvjbGM7k3Zaw5LOKY55LWHn9G7DtyWxvZGvMpvjNumYq7wFTi4q9Hes/4I4m
+2OJ421dg3e1svxix7Rf1+QTUl/mANcO2N8Jeh2XCOrsZjlYdnWLtobijgm3vZWW3tXs3vEawDq/iRvFvh+UArGIc9l1N8UPII8rr
+q7gLdY+9Eb+htBDH9i+2j6EsNcAdVRz2Fp2CO5rgqL2N2uKS5rgJ7hwgexPBHT1g2wvanrCzCa7Gsb2U7YkVdzTBMZ1c0swlzUbY
+9nZmaaS4swdcLZOOUx0DGmvSOyv7qkLzrpYDop2tavDz8I2Ic18r2G7zTZy3/h2xITYLOJMV/N0M8/uKWUj0gE3znMfvY61g66vG
+3/bfPwB/L798sUxpCX9/q8ln/h/tjxes7JEXr/hVLita6p72x2vJHnm9sE/eiF6O9X3ypvRq3KzwY9w87JNtj7x12CfbHnn7sE+2
+PfKOhR9jXbtc1yzvRu3y7mG3vBeo7Zb3BN6TGuX6vnkYd87Dw275AO6QD+ZOeBS0wYcWGuGJ3oemCY4+haYHPoGeiCdTB3wKtb+n
+4C/zPzwFYT+eRVbsnrNBd6waGnEQv6Qut+8YruYCjqu/bB34QYTVn+G40imel+LvuonhuHoyHHfMRfqSTibv2moopplJOvF5XOEW
+cfRdSb8UX59jhUgcdswxb6X4EqdaJ7nFERxX1kXZ9TnSN6z1kEk9aHyt87iaLuotpBNXoDHNTHiV6kHrrVI/Gj/yrdYPn4f6Ub5F
+XWkdKtZ0NH1JsyxLks8GbR1Xx0W7VOpkIhZZkndt1W04rr4bybCmX5Xbop4rWPMc6yev4KKuNJ+YqczOM2kV2/sygzXEtrKTGawR
+tlnL4mY9YJupsviltBVsu2jjY7PTD8C9PUniP3XH07LN2L95x9PN3rAV3MButUf8A+zkentKRO9OfcBc2n31EVcecdVhJz3EVccs
+csLDnAjnLFYbc8uKYz75Kj9AVh2Lyspj8Sarj+VlBbJyaRXSgXVIB/7KaC1Xq1jL2ZpkHa5L6r9jzml78O57juYxIKduVi92Orl/
+ccFn/evb/8S9c8gf6ZRkhtnRcRuYDpXm7GoqfnPIMgynIXf7XevZu7k5cz1w7Mw0KbD4loY5aOH/6FBp+Msh/3BXY2uKd/Np4Vh3
+DLbW9u5Mi7zjToGzLeLkUw472Y0YvwDjzDx+ATrqWpw54JhnTg0WZzo4KaVTLOztmMVZsyP4KcyOLZv7qteIceRcPsPFt/GzieQh
+k7w5KZeTcjkpl5M8O8mzk3w6yaeTvDnJm5P8ZOHIJ4tPPH1wHDOn1v7fflpgHLXmZoNTl+HJ8AzOvzRfMAczMwmwfFuew5GU5iDA
+I/Ds+XWH/NEcefn8ShxfaA5e9nwTmB5EB1vD0QmxQZ1wUrOj58xBz7DVbThwIObTSz695JPxrYzn1481jGXMpez8JBCPApSy0JkN
+ded+h4lQyuWlXIxzEw5EgCNmLmX0UkbGAY7HJsby+koZo5yX5Fbaixht6qO8oa09ylCSvSAPPsot5MSbbJtMQm69ya3Kp8nYd1+9
+6MfjU22Qf3/yb66NfcSOdGIcHGHpn8FnDPavLb70+JTBOFh4+fzw92NZSK3/mjlSNCmz5/GQCpTdS3lzqZPiEAPUpw/HF9rzPPR9
+q3Nzdo/17GM9mzmQtJfHMYixvXxoL5MHL/LggzxYu/vQ7iY/frZwOIIdJwh5i3Lire+rvIkcqlw5qVsnde6kvUr9UercSXs5aWvt
+s07ay0lbO2kXJ+3lpB2dtIuT9nLSjk7aJZN2yaQdnbSjkzbKpF2ctJeTNnXSXpm0kZO2c9JecZyxNnLSdk7aK5M2ctJ2Oo6Vxjdp
+Oydji5OxQse6bmNgHBsr6cSxQsdDJ+ODjodOxgQdD52MA6V5QZ/L/FiaL2TuK80dMq+V5g6Zy0pzh8pwRVaLebmCC76Kde5WrPnR
+OVfzo/NstU8FrPNFxIXDOOpTMeu7Mv/GsVrnLJ3Xms2PKm8qnyrP2hea9iPtd9pPtV/rvK9zvc7vOj7IuKFzTS51kktd6Vyj85fO
+dzo/VufN6nzqZT71IX6sEx23dcwvzRE6p+gcpPOazoNS9pbWe7qu0zqsrjEUxzGhiuM6pIKLcUCwrhN0TNC1gY4J2l9KfV/n7iqO
+c43O9Tq/6Pyu84XO6TpHCNb5WucInaN1LtB53FXn9DjOC9Z5Wcd5nYt1bPfVMTzOxdjQ8ejCZeqmfC1hMw1boO7Yq1idQ5vFodrI
+PqEbTuqmet2eYzNrDrE9YnOAvafulNoIZ5LnHnHIW0845jOTfGaSn25Y8lDg4GTbI7YNuannxiJ/PeFoplfBTvKsmM65VSffJnWS
+S35awpK3Eg5xunqKI/nvCTuRn2Y4lrEn3EyeVW6rstTVBBdx0O5e5NOLfDaMb2bIIudFfHluspfH/mJjQ4Pnlv9c+mOj51b2XMoe
+n+sRzxqnGXaSfis47sl6xKYiF3mw45BLzyche13V/iV13ggXcUKdd8PN4of67xZfnsf6z6Qdq89j/ff0PNZ5VX2nz5thJ2n2Fsd2
+6RGHNsqkjUrPJzG+dfVmfIu4p3R+wBio+MeaI5rOF4p7MV/QNNncD35eV5+3gpsesxsOjOiG98XhYV11V4sSNifvz4IMBvx9Pvjq
+0cn/CUe708xjXPdDADrHVcwPxjUwRRhXxoUZyLiJBwJ8j4/V/+M41okeYpBLneSVMjYrrx7JXTX/6JB0CjN7HGFt+5yWsZnxR1cC
+xSLPip30C9dCH2nadxr0hYhjHkoY/chLnypwk4Ow6HIjfTni3rank3dbwZnkoYRR517q3/dY/30X6qZsSRDiP/C3qV364O6LezKG
+U4GaImYy3JMz7Ac6FdQyU1M1MzXufgyno7ImmodMS4XNtFTZmPpmJqDq8dwzI5wZeA7g2YIqZy6EdeOROaHQmbt0aLcegDAvwnmB
+7cDuBYOKZxGEC1HNszAUPYvKsQiL0RljYGFuMvFghCUQLgG8FFU/S+FemsdzL01F0DJUBi3D472XoUrIDvteGchUQyviXonhqlQW
+xcMUVuFh36tQZWSqoxqP+HYIHVVHjsqjGo/3rhu0rBmMWkx9ZMd7r82jvQfxkO91wnHf68LIZb1wvLeZu6yHJxsBmdnLBrg2DsYv
+9iQ6itjB35vxoO/N+GQID/renAd/bxEcSOyJGciYeYyFm8NIxsxltkW4LfHWiGUGM1sh3Cq4mVhoRzmYEc12NKTZjqY0ZlYT3U6G
+8njwoTSuMSObXXiow64IzRllJ5ra1A902LV0aPgedEvZA/eeNLIZhnBYcFMxw5t9gOwoh71pevNLPNkPaD8e4rAPTHD2pSGOPRkB
+ZAY55sxyQHBiGU4HlpE00LFwJN1WDqYTizmqjKTryig6r4zCfRjNeA5HeDiwGfGMQjgqmPQcxsPFj6BhzxG4j2R4NE194qEPo3nY
++Gga/ZjxTzT8OZZHQRxLE6DjeBzEr4IR0K+DIdBpQKfiPgVP7TCIk3CbUZAdCnE6bjsewg6HOBP3WTzc4VweFXEejyAfg3AMjnoY
+wyPIx/AY8gt4zMMFuC8MRz1cxCPJL+GRD5fgvjQc+nBFOPhhHJAd/TAOf12JAyCu4iEQ1yG8PhwGcQPCG0uHQtwcDia/BehWHglh
+B0PcEQ6GuBPhXbjG4yCIuxHeg2s8joi4F+F9uMbjkIhOHipxP8JOXLfguIguhB7XLVjg5gjtwAg7duIhhA/i2IhbeGzELUCPInwE
+/38LD5GYgGMjfhMOkJgA9CTCJ3B8xASgpxHaQRITgJ5B+FscITEB6FmEdqjEBKDnEP4eR0ZM4BETj4H+EeEfcKTEYzxg4jGgPyO0
+AyYeA/oLQjtc4jEcL/ESwr/heoz/91c8rx818TKPm3gN+GUeOGEHT7yCYyde5dETbyJ8Kxw/8TbCd8IxFH9H+K4cRWHHUHyAIyg+
+RPhROIriY4SfhCMpPkX4WTiWon4kxee4v8T1RfIVwq+Sr3F9lXyD8Jvkn7i+Sb5F+G3yHa5vk38h/FeKyQJhCpqmfXClaV+EfdPJ
+goqbfl1QcXM6fHjm/eqzWzobtyL41cziTHT7XBfP3DVsZ+7aWcEWxz7/2xm69tzO67VPpngeP7MVWOJ4ScdLOl545ZqHEL84v9xw
+OIfb4kSVLHFQRxguzjK3+PEs85iOxM8lHS/pe4nvJb6XNL3wKuVH0ok4fp63OFWscbTOtS20TrSuvLybS5qKNY6WUcuubadtWmq7
+Bu2bSfsWZ5BHrHE0zzFN+wSueWvw3Etb+HgWfpS3EsY50/FdTUfz34BX/AXPRu2laboG+ee51BrHzpyupOOk71D2NI7KUrN60Hxq
+fJXPBvknbpCfbvJWyo+UpSmWOtcxQceKZmVshFEu7Tvst/BMKM41NxzONdc+G+OU+q/2U3m3JKuW7kP10wqqcYrnOHeZZ7ibCtFU
+maZuMnOer3dckecqox40D6V0KvGzfpARUwcZNjWYqXcQh578Zv5geEacfmJqBcOzLL881SYWf7pNX46YdWBqIksfv9ponh+aH+Xr
+hK+TdJyk74Svk/w4yacTXk7y4Cq8Yh60vbQdeda1ndFvah/DJntWLi1vtR5i/Vj8aaGONTWslt3ayNShUOeW6lzazs7P5okhr/7u
+DRfie/iUx3J5K5dhUydF0wDkuTAfAGY7Wx6mgUfRifj1SsvbFFADHgG1Y6gTb3Vi2NSJD597dCy7l7nJy9yUy3zBOFbnfTZ+zu8N
+LyRL336R0spsfK3OTL2vbWfx8SuZPv6mQahPbWsvZfdSFi9l9FJ2L3Xipa50zM8r81EsY2kel3rwUj9e6s1LfXopu5eyeym7l/KW
+ZEZlSeVc5M2J/JTkvCr/sW61PkXGSn1BZUz7gowhpbFL1yS6VpE8R5nhmKzlFZxLnFJ5pb93S0fGkIi7paNjReDVLZ3YRoK7pRNl
+UsaQbunoeBhwt3TkXZ0XdO0U4+s4o/2u2r+KsUvHNx27RG6r/bpaXify32zdxXGvMl807DvN+ku1zuPcoWXRPl7FcaxTrOOAjm/N
+1u067mmf1XFJ+2ml75Swjv+KY9+s4tivK7jojzr+V8f8OHdrf9T5vYKLvqnr+ep58/Zp1WzpW30ez6dvFYd0uuFKmpnwzYTvJJ83
+wyF+Ls/z7/M8phlO2OGn/fDLwcVZ7Pa8Ce6s4vBu6bl9PlcscXJ5txHuqGLJWy557pDfBFDcOQk8KU/giLvCKVqW/x8LVz/7d1Mx
+VNQN8d2OHnBN0m+GG52Pr2d763NTW7SCO+UM8t7mWXGjPFRxZzj7ml6xEcvzqkqlKPuA1nBRJ+PKuJnqp6df3bUTkeJZ8g1/JfYH
+4ph+gYMJQ7fn3xOb75O7eRI4nG/fCHcFTBWveegqxil5Lv7Cr+BM0ukRhzz0hCOvElZeFb7N2qsoVzxFsEl5C9ykrnpVDwHnreKQ
+/zzknzio6Gk6JvWQSz00fTfgVjyoNX3Lu5e2KHCl7fg81GdXpX1zyX9DLLKah9+ziWUp4V7+kntP6cQy9oRjuXrEPchSVy9ku4Rj
+3Vbq83vJf5SZBn2hhCtnyDfCeQu4+G2EHnDeAi74jmuO8xZwJnNOM9zKfJXJ72H0ZHZRjdPZAE8qP/HEyphms7Lr73M0U5drHC1X
+zE8VR76Tqttqmr1Vy3e0cKKIPu/RP9N+kfyzMqYshhMQOwTHOE7i94T13c5qOmK+priROUZnDyerTOokFtgbDC6ZHvSh8UEf3H2D
+v+cUNDWonzVRNzFo5cSJuunAbMF8oHe/mdD9172XkpMa6z6gdVV/3Qd01SanNdrpE2vj3pq/w22qe1PSx99GqKviN5Nf1a4r0U2p
+vk04q/FnxTkUUU1eP6vx51SN1xXjuxfK8b0RxjMbo/JbT2q08yfsrMb9eWqjnUQxIqi57USKg4Niu67AjudSHIbwMGBTVR8VfrPg
+WIT138k2tfVxQXF9XLczK05AeAJ/t8BOrTg1nFoRf8PgtPArBmeGXzI4D+jcoLQ2NfVZuM/mrxJcwN8nOIdqa0Omzjbl9blUV5+L
++zyGF4NeyF8rGAOF9VikchnQZcD2SwaXF79fcFn4Ze1xfGJK7frva9d/y+Dq4vcMrkZ4NZXa1wQ19rUIr4UK+Voqs6/Fbf97I9Xb
+pvg2Bff1VHJfj/sGhreD3srf4b4DSm77Ne7bw29y228i3M3fQriHv8h9F8N7+RsJ9rsI9/MXEe7nryLYLyLcj/B+/kLCg1Brd+Lu
+opL7EYSP8FcSTLX9MO5H+DsJE4Ki+3H5hYT46wimtv4jfwHhz/wNhPjLB/FXD15DWP/Vg9eogH6VqufXqHR+Deh1hKZ+fg3/9y7C
+v0P9/BqQqqA/An4PaucPQD/G/Qmu96mCfh+K588Qmur5fSqf30fsr6hy/opq52+phDal89dUOX9rSmdQqKOhdf5nVe2Mq286OcLJ
+0ynSKdOp0qkRTp32S6cBnhLhtKD98GQ6hNOl0+OaLp0B4QzpjLhmSGdCOFM6M65Z0v4I+6ez1n8hPTprJ8FZe/QPdtbGF/D/lc7a
++HLddtZuO2u3nbXbztptZ+22s3avnLUxd7SdtdvO2m1n7bazdttZu+2s3XbWbjtrt521287aP9RZ235Zu5GztjxvO2u3nbXbztpt
+Z+22s3bbWbvtrN121m47a7edtdvO2m1n7f8KZ21quKOv9ui2r/aP6qvdqu91b327/xt8tXvjJ92qP3dL/tk/gs93U7/qVn2sm/lG
+N/Wl/vF9plvy4e6FL3irfuptX+22r3bbV7vtq9321W77ard9tdu+2m1f7f//fbVb9b3urW/3f4Ovdit+0t/Xt7tH/+Ze+nw386tW
+H7pe+1gPaODfXPH//nf7TLfkw92in11v/NTbvtptX+22r3bbV7vtq9321W77ard9tdu+2j/AV3sV6vDren31087EV3sd6N7XpT5+
+cPDVHkRt/cbUwm9KHXzdU3tI8NbeOujRtw++2qYx36Htq9321W77av8P+GpPzWPH19tvvwNsoOqC40cYrXfx/2fNX9cG1B0yDdMo
+OzqwAvvXX1rasMUxnEX8xs5rZTEOMB0Cw7uGNc2aqfbeeG1L5aVpMr45DyGOpl9KB04sht0n+OwOpzhiczICNr7E5uhi2OIoDuXK
+Yn4G1J2ZNU33wcW3xfixXE7yY9jiFPFD3rJQ3pi+ptMofi7xq3VebQurN+NbKrvmX+NonWi5Qt0y/5pnzZvgUnnlXW3rqgzE+Fpv
+pXaRvGm7q4ypnKg8dJOlCs6kDru1hZRX09c8lOpN6rNadi1jST5DPkttIXmryklMc3V7f46zD+Rn3/Pwedjq6gqo3wL2V27/E386
+HKwqmHGqbVrJQzU/sU6qbaSyGuvQS/yYThFf6rZZ3282hpTkQfuj9FN++sOnxnzgZw8T26fDRjjEyaaFQ509h+E6sX1ubYRDHG6X
+bWtpeboW7+MzoxmTKmbZLM48Az83FZZ9avXPvnt8gRHHPuFy2bc+0rU0kZ9scSyZFWucXsY3/gW2/7fP1FbeUA/EGkefa3yNI5jb
+l/jptgWchzrJUCeKffgsbWqZVp7bUp04bqNRn1QJ6vMW4ljaVsb4iTyTz+iZfAq3OPETdhY/YRuGTCjulDhxO9PIGJl1YluXD8c9
+3w3HT9gtYKoA1q0bLvsJeAbVlfGNmHmTOCzzhrX9uVWBLJoRtMWJmGWXOGp4HvPpJM+Gu8UJC4Jim1txOrDtlG2rFBeG8+aoEbfC
+wcDcX4L8jAwG5YJrp8O5KH6engTubIJ7G7+36YSt8n3dDMmnQFjfyk3NTVx9+2Zbt+nD9q1sAD5H2Lz1vG2LW7a4XWu0VVtOtmsr
+hS2bmV+vJls2J8drrcVtW32rth43axty81Y3ot6QG7eNQG37tlEwpd4oHLg1GHc0qd4c/7cxwo1pWr1JcRiXbe+2oOH0tvh7C272
+tqD59HaMsQ03ftsgRjyua2se2LU1N4NbI/YOuHfEbVvCbXHvyO3iTslUZnTZXqm2V6rtlWp7pdpeqbZXqu2Vanul2l6ptleq/2kr
+1f8LbruiBw==
+""")):
+    with open(root + "../../../../resources/rigs/" + rig_name + ".bin", "wb") as f:
+        f.write(base64.b64decode(rig_data))
+
+write("engine/mesh/RigModels.kt", """package com.logosforgestudios.romodel.engine.mesh
+
+import com.logosforgestudios.romodel.engine.math.Vec3
+import com.logosforgestudios.romodel.engine.scene.MeshData
+import java.io.DataInputStream
+import java.util.zip.InflaterInputStream
+
+/** Body parts of the bundled character models, measured in studs around each part's centre. */
+internal object RigModels {
+
+    class Part(val offset: Vec3, private val positions: FloatArray, private val normals: FloatArray, private val indices: IntArray) {
+        fun mesh(stud: Float): MeshData = MeshData(
+            vertices = FloatArray(positions.size) { positions[it] * stud },
+            normals = normals.copyOf(),
+            uvs = FloatArray(positions.size / 3 * 2),
+            indices = indices.copyOf()
+        )
+    }
+
+    private val r6 by lazy { load("r6") }
+    private val r15 by lazy { load("r15") }
+
+    fun r6(name: String): Part = r6.getValue(name)
+
+    fun r15(name: String): Part = r15.getValue(name)
+
+    private fun load(rig: String): Map<String, Part> {
+        val stream = checkNotNull(RigModels::class.java.getResourceAsStream("/rigs/" + rig + ".bin"))
+        return DataInputStream(InflaterInputStream(stream).buffered()).use { input ->
+            val parts = HashMap<String, Part>()
+            repeat(input.readInt()) {
+                val name = input.readUTF()
+                val offset = Vec3(input.readFloat(), input.readFloat(), input.readFloat())
+                val count = input.readInt()
+                val positions = FloatArray(count * 3) { input.readFloat() }
+                val normals = FloatArray(count * 3) { input.readFloat() }
+                val indices = IntArray(input.readInt()) { input.readUnsignedShort() }
+                parts[name] = Part(offset, positions, normals, indices)
+            }
+            parts
+        }
+    }
+}
+""")
+
+def gen_sub(start, stop, changes):
+    with open(root + GEN, encoding="utf-8") as f:
+        text = f.read()
+    a = text.index(start)
+    b = text.index(stop, a) if stop else len(text)
+    body = text[a:b]
+    for old, new, count in changes:
+        assert body.count(old) == count, "rig patch: " + old
+        body = body.replace(old, new)
+    with open(root + GEN, "w", encoding="utf-8") as f:
+        f.write(text[:a] + body + text[b:])
+
+LIGHT = 'MaterialData(name = %s, baseColor = floatArrayOf(0.80f, 0.80f, 0.82f, 1.0f), roughness = 0.6f, metallic = 0.0f)'
+
+gen_sub("fun createR6RigNodes(", "fun createR15RigNodes(", [
+    ("createBeveledBox(sizeStuds.x * stud, sizeStuds.y * stud, sizeStuds.z * stud, bevel = 0.028f * stud)",
+     "RigModels.r6(partName).mesh(stud)", 1),
+    ("transform = Transform(position = localOffset),",
+     "transform = Transform(position = RigModels.r6(partName).offset.let { Vec3(it.x * stud, it.y * stud, it.z * stud) }),", 1),
+    ("createR6HeadMesh(diameter = 1.25f * stud, height = 1.2f * stud, segments = 24),", 'RigModels.r6("Head").mesh(stud),', 1),
+    ("transform = Transform(position = Vec3(0f, 0.6f * stud, 0f)),",
+     'transform = Transform(position = RigModels.r6("Head").offset.let { Vec3(it.x * stud, it.y * stud, it.z * stud) }),', 1),
+    ('torsoMaterial("R6_Torso")', LIGHT % '"R6_Torso"', 1),
+    ('skinMaterial("R6_Head")', LIGHT % '"R6_Head"', 1),
+    ('skinMaterial("R6_RightArm")', LIGHT % '"R6_RightArm"', 1),
+    ('skinMaterial("R6_LeftArm")', LIGHT % '"R6_LeftArm"', 1),
+    ('legMaterial("R6_RightLeg")', LIGHT % '"R6_RightLeg"', 1),
+    ('legMaterial("R6_LeftLeg")', LIGHT % '"R6_LeftLeg"', 1),
+])
+
+with open(root + GEN, encoding="utf-8") as f:
+    text = f.read()
+a = text.index("fun createR15RigNodes(")
+body = text[a:]
+start = body.index("val raw = if (useR6Head) {")
+stop = body.index("val weighted = bindMeshToBone(raw, boneId)", start)
+body = body[:start] + "val raw = RigModels.r15(partName).mesh(stud)\n            " + body[stop:]
+old = "transform = Transform(position = Vec3(offsetStuds.x * stud, offsetStuds.y * stud, offsetStuds.z * stud)),"
+assert body.count(old) == 1
+body = body.replace(old, "transform = Transform(position = RigModels.r15(partName).offset.let { Vec3(it.x * stud, it.y * stud, it.z * stud) }),")
+# Joints follow the proportions of the new model
+for bone, pos in (("HumanoidRootPart", "0f, 2.0f, 0f"), ("UpperTorso_Bone", "0f, 0.45f, 0f"), ("Head_Bone", "0f, 1.50f, 0f"),
+                  ("LeftUpperArm_Bone", "-1.5f, 1.05f, 0f"), ("RightUpperArm_Bone", "1.5f, 1.05f, 0f"),
+                  ("LeftLowerArm_Bone", "0f, -0.47f, 0f"), ("RightLowerArm_Bone", "0f, -0.47f, 0f"),
+                  ("LeftHand_Bone", "0f, -0.75f, 0f"), ("RightHand_Bone", "0f, -0.75f, 0f"),
+                  ("LeftLowerLeg_Bone", "0f, -0.82f, 0f"), ("RightLowerLeg_Bone", "0f, -0.82f, 0f"),
+                  ("LeftFoot_Bone", "0f, -0.93f, 0f"), ("RightFoot_Bone", "0f, -0.93f, 0f")):
+    body, n = re.subn(r'(addBone\("%s", \w+, )Vec3\([^)]*\)' % bone, lambda m: m.group(1) + "Vec3(" + pos + ")", body)
+    assert n == 1, bone
+for part in ("LowerTorso", "UpperTorso", "Head", "LeftUpperArm", "LeftLowerArm", "LeftHand", "RightUpperArm",
+             "RightLowerArm", "RightHand", "LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "RightUpperLeg",
+             "RightLowerLeg", "RightFoot"):
+    body, n = re.subn(r'(?:torso|skin|leg)Material\("R15_%s"\)' % part, lambda m: LIGHT % ('"R15_' + part + '"'), body)
+    assert n == 1, part
+with open(root + GEN, "w", encoding="utf-8") as f:
+    f.write(text[:a] + body)
 
 print("features added")
