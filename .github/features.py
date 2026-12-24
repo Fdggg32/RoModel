@@ -1393,7 +1393,7 @@ add_imports(SCREEN,
 HUB = "ui/hub/ProjectHubScreen.kt"
 
 replace_between(HUB, "    Scaffold(\n", "    createDialogTemplate?.let",
-'''    var showTemplates by remember { mutableStateOf(false) }
+r'''    var showTemplates by remember { mutableStateOf(false) }
 
     Scaffold(
         containerColor = Color(0xFF1A1B20),
