@@ -794,6 +794,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -835,8 +842,8 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 internal object Ru {
-    val blue = Color(0xFF335FFF)
-    val panel = Color(0xF22A2F36)
+    val blue = Color(0xFF315DFE)
+    val panel = Color(0xF5151921)
     val text = Color(0xFFF2F3F5)
     val dim = Color(0x59F2F3F5)
     val line = Color(0x33FFFFFF)
@@ -860,9 +867,10 @@ internal fun RuItem(
     label: String,
     onClick: () -> Unit,
     active: Boolean = false,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    color: Color = Ru.text
 ) {
-    val tint = if (enabled) Ru.text else Ru.dim
+    val tint = if (enabled) color else Ru.dim
     Column(
         modifier = Modifier
             .width(48.dp)
@@ -1009,6 +1017,51 @@ internal fun RuViewCube(camera: OrbitCamera, onClick: () -> Unit, modifier: Modi
         }
     }
 }
+
+@Composable
+internal fun RuEyeButton(hidden: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    RuPanel(modifier) {
+        Box(modifier = Modifier.size(40.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = if (hidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                contentDescription = if (hidden) "إظهار الواجهة" else "إخفاء الواجهة",
+                tint = Ru.text,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+@Composable
+internal fun RuSelectionBar(
+    title: String,
+    single: Boolean,
+    locked: Boolean,
+    visible: Boolean,
+    onDuplicate: () -> Unit,
+    onLock: () -> Unit,
+    onVisibility: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    RuLtr {
+        RuRow(modifier) {
+            Text(
+                text = title,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 8.dp).widthIn(max = 90.dp)
+            )
+            RuItem(Icons.Rounded.ContentCopy, "نسخ", onDuplicate)
+            if (single) {
+                RuItem(if (locked) Icons.Rounded.Lock else Icons.Rounded.LockOpen, "قفل", onLock, active = locked)
+                RuItem(if (visible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (visible) "إخفاء" else "إظهار", onVisibility)
+            }
+            RuItem(Icons.Rounded.Delete, "حذف", onDelete, color = Color(0xFFFF6B6B))
+        }
+    }
+}
 """)
 
 replace_between(SCREEN,
@@ -1061,11 +1114,11 @@ replace_between(SCREEN,
         )
 
         if (hideUi) {
-            RuLtr {
-                RuRow(modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)) {
-                    RuItem(Icons.Rounded.Visibility, "إظهار", { hideUi = false })
-                }
-            }
+            RuEyeButton(
+                hidden = true,
+                onClick = { hideUi = false },
+                modifier = Modifier.align(AbsoluteAlignment.BottomRight).padding(6.dp)
+            )
         } else {
         // Top bar: menu, tools and add, as three floating panels
         RuLtr {
@@ -1104,8 +1157,6 @@ replace_between(SCREEN,
                         RuDivider()
                         RuItem(Icons.Rounded.Palette, "اللون", { colorOpen = !colorOpen }, active = colorOpen, enabled = selected)
                         RuItem(Icons.Rounded.Texture, "المادة", { openTab(InspectorTab.MATERIAL) }, enabled = selected)
-                        RuItem(Icons.Rounded.ContentCopy, "نسخ", { viewModel.duplicateSelected() }, enabled = selected)
-                        RuItem(Icons.Rounded.Delete, "حذف", { viewModel.deleteSelected() }, enabled = selected)
                         RuItem(if (state.showGrid) Icons.Rounded.GridOn else Icons.Rounded.GridOff, "الأرضية", { viewModel.toggleGrid() }, active = state.showGrid)
                         RuItem(Icons.Rounded.Contrast, "تظليل", {
                             val index = SHADING_PILLS.indexOfFirst { it.mode == state.shadingMode }
@@ -1118,7 +1169,6 @@ replace_between(SCREEN,
                 RuRow {
                     RuItem(Icons.Rounded.Add, "إضافة", { showAddDialog = true })
                     RuItem(Icons.Rounded.ViewInAr, "مكعب", { viewModel.addPrimitive("Cube") })
-                    RuItem(Icons.Rounded.VisibilityOff, "إخفاء", { hideUi = true; menuOpen = false; colorOpen = false })
                 }
             }
         }
@@ -1211,31 +1261,30 @@ replace_between(SCREEN,
         }
 
         // Explorer and properties float next to the side rail
-        Row(
+        val panelMemory = remember { booleanArrayOf(false) }
+        if (panelOpen) panelMemory[0] = !state.inspectorExpanded
+        androidx.compose.animation.AnimatedVisibility(
+            visible = panelOpen,
+            enter = fadeIn(tween(200)) + slideInHorizontally(tween(220, easing = LinearOutSlowInEasing)) { it / 3 },
+            exit = fadeOut(tween(150)) + slideOutHorizontally(tween(160)) { it / 3 },
             modifier = Modifier
                 .align(AbsoluteAlignment.CenterRight)
                 .absolutePadding(top = 62.dp, bottom = 6.dp, right = 66.dp)
         ) {
-            AnimatedVisibility(
-                visible = showHierarchy,
-                enter = fadeIn(tween(150)),
-                exit = fadeOut(tween(140))
-            ) {
+            if (panelMemory[0]) {
                 RuPanel(modifier = Modifier.width(220.dp).fillMaxHeight()) {
                     Column {
                         RuPanelHeader("العناصر") { showHierarchy = false }
                         HierarchyExplorerPanel(state = state, viewModel = viewModel, modifier = Modifier.fillMaxWidth().weight(1f))
                     }
                 }
-            }
-            AnimatedVisibility(
-                visible = state.inspectorExpanded,
-                enter = fadeIn(tween(150)),
-                exit = fadeOut(tween(140))
-            ) {
+            } else {
                 RuPanel(modifier = Modifier.width(280.dp).fillMaxHeight()) {
                     Column {
-                        RuPanelHeader("الخصائص") { viewModel.toggleInspector() }
+                        RuPanelHeader("الخصائص") {
+                            showHierarchy = false
+                            viewModel.toggleInspector()
+                        }
                         InspectorPanel(state = state, viewModel = viewModel, modifier = Modifier.fillMaxWidth().weight(1f))
                     }
                 }
@@ -1257,31 +1306,72 @@ replace_between(SCREEN,
             onSettings = onOpenSettings,
             modifier = Modifier
                 .align(AbsoluteAlignment.CenterRight)
-                .absolutePadding(top = 62.dp, bottom = 6.dp, right = 6.dp)
+                .absolutePadding(top = 62.dp, bottom = 52.dp, right = 6.dp)
         )
 
-        if (colorOpen && state.selectedNodeId != null) {
+        RuEyeButton(
+            hidden = false,
+            onClick = { hideUi = true; menuOpen = false; colorOpen = false },
+            modifier = Modifier.align(AbsoluteAlignment.BottomRight).padding(6.dp)
+        )
+
+        // Actions for the selected object, sliding up from the bottom
+        val selectedNode = state.selectedNodeId?.let { state.scene.findNode(it) }
+        val barMemory = remember { arrayOf(selectedNode) }
+        if (selectedNode != null) barMemory[0] = selectedNode
+        androidx.compose.animation.AnimatedVisibility(
+            visible = selectedNode != null && !panelOpen && !menuOpen && !isEditMode &&
+                state.interactionMode != InteractionMode.SCULPT && !state.timelineExpanded,
+            enter = fadeIn(tween(160)) + slideInVertically(tween(220, easing = LinearOutSlowInEasing)) { it },
+            exit = fadeOut(tween(130)) + slideOutVertically(tween(160)) { it },
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp)
+        ) {
+            val node = barMemory[0]
+            if (node != null) {
+                val extra = state.extraSelectedIds.size
+                RuSelectionBar(
+                    title = if (extra > 0) (extra + 1).toString() + " مجسمات" else node.name,
+                    single = extra == 0,
+                    locked = node.locked,
+                    visible = node.visible,
+                    onDuplicate = { viewModel.duplicateSelected() },
+                    onLock = { viewModel.toggleLock(node.id) },
+                    onVisibility = { viewModel.toggleVisibility(node.id) },
+                    onDelete = { viewModel.deleteSelected() }
+                )
+            }
+        }
+
+        androidx.compose.animation.AnimatedVisibility(
+            visible = colorOpen && state.selectedNodeId != null,
+            enter = fadeIn(tween(180)) + slideInVertically(tween(220, easing = LinearOutSlowInEasing)) { -it / 3 },
+            exit = fadeOut(tween(140)) + slideOutVertically(tween(160)) { -it / 3 },
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 62.dp)
+        ) {
             RuColorPanel(
                 onPick = { picked ->
                     viewModel.updateMaterial {
                         it.copy(baseColor = floatArrayOf(picked.red, picked.green, picked.blue, 1f))
                     }
                 },
-                onClose = { colorOpen = false },
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = 62.dp)
+                onClose = { colorOpen = false }
             )
         }
 
-        if (menuOpen) {
+        androidx.compose.animation.AnimatedVisibility(
+            visible = menuOpen,
+            enter = fadeIn(tween(200)) + slideInHorizontally(tween(220, easing = LinearOutSlowInEasing)) { -it / 3 },
+            exit = fadeOut(tween(150)) + slideOutHorizontally(tween(160)) { -it / 3 },
+            modifier = Modifier
+                .align(AbsoluteAlignment.TopLeft)
+                .padding(top = 62.dp, bottom = 6.dp)
+                .absolutePadding(left = 6.dp)
+        ) {
             val close = { menuOpen = false }
             RuMenuPanel(
                 title = state.scene.metadata.name,
                 tabs = listOf("المشروع", "التحكم", "العرض"),
-                onClose = close,
-                modifier = Modifier
-                    .align(AbsoluteAlignment.TopLeft)
-                    .padding(top = 62.dp, bottom = 6.dp)
-                    .absolutePadding(left = 6.dp)
+                onClose = close
             ) { tab ->
                 when (tab) {
                     0 -> {
@@ -1355,7 +1445,11 @@ private fun EditorSideRail(
 }
 """)
 
+edit(VM, 'undoLabel = if (nextVisible) "Show ${target.name}" else "Hide ${target.name}"',
+     'undoLabel = if (nextVisible) "إظهار ${target.name}" else "إخفاء ${target.name}"')
+
 add_imports(SCREEN,
+    "androidx.compose.animation.core.LinearOutSlowInEasing",
     "androidx.compose.foundation.layout.absolutePadding",
     "androidx.compose.ui.AbsoluteAlignment",
     "androidx.compose.material.icons.rounded.Menu",
