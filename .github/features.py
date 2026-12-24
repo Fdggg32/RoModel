@@ -1392,8 +1392,55 @@ add_imports(SCREEN,
 # ---------------------------------------------------------------------------
 HUB = "ui/hub/ProjectHubScreen.kt"
 
+# "Open file" on the home screen: new project, then import into it once it has loaded
+with open(root + VM, encoding="utf-8") as f:
+    text = f.read()
+mark = "    fun loadProject(projectId: String) {\n"
+assert text.count(mark) == 1
+a = text.index(mark)
+b = text.index("\n        }\n    }\n", a)
+text = text[:b] + r'''
+            val queued = pendingImport
+            pendingImport = emptyList()
+            if (queued.isNotEmpty()) importModel(queued)''' + text[b:]
+text = text.replace(mark, "    var pendingImport: List<Uri> = emptyList()\n\n" + mark)
+with open(root + VM, "w", encoding="utf-8") as f:
+    f.write(text)
+
+edit("MainActivity.kt", "onOpenProject = { projectId ->",
+     r'''onImportFile = { projectId, uris ->
+                                    studioViewModel.pendingImport = uris
+                                    studioViewModel.loadProject(projectId)
+                                    activeProjectId = projectId
+                                },
+                                onOpenProject = { projectId ->''')
+
+edit(HUB, "    onOpenSettings: () -> Unit = {}\n) {",
+     "    onOpenSettings: () -> Unit = {},\n    onImportFile: (String, List<android.net.Uri>) -> Unit = { _, _ -> }\n) {")
+edit(HUB, "var activeFilter by remember { mutableStateOf(HubFilter.ALL) }",
+     "var activeFilter by remember { mutableStateOf(HubFilter.RECENT) }")
+
 replace_between(HUB, "    Scaffold(\n", "    createDialogTemplate?.let",
 r'''    var showTemplates by remember { mutableStateOf(false) }
+
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
+            scope.launch {
+                val createdId = withContext(Dispatchers.IO) {
+                    val scene = ProjectStorage.createProjectFromTemplate(
+                        context = context,
+                        name = "ملف مستورد " + (projects.size + 1),
+                        template = HUB_TEMPLATES.first().id,
+                        unitSystem = settings.unitSystem
+                    )
+                    ProjectStorage.saveProject(context, scene)
+                    scene.metadata.id
+                }
+                refreshTrigger++
+                onImportFile(createdId, uris)
+            }
+        }
+    }
 
     Scaffold(
         containerColor = Color(0xFF1A1B20),
@@ -1404,79 +1451,105 @@ r'''    var showTemplates by remember { mutableStateOf(false) }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .height(52.dp)
                         .background(Color(0xFF212327))
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        .padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = "RoModel",
-                        color = Color.White,
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.width(184.dp)
-                    )
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = { Text("ابحث عن مشروع...", fontSize = 13.sp) },
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f).height(56.dp)
-                    )
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Rounded.Settings, contentDescription = "الإعدادات", tint = Color.White)
+                    Row(
+                        modifier = Modifier.width(174.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.mipmap.ic_launcher),
+                            contentDescription = null,
+                            modifier = Modifier.size(26.dp)
+                        )
+                        Text("RoModel", color = Color.White, fontSize = 17.sp)
                     }
+                    BasicTextField(
+                        value = searchQuery,
+                        onValueChange = {
+                            searchQuery = it
+                            showTemplates = false
+                        },
+                        singleLine = true,
+                        textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
+                        cursorBrush = SolidColor(Color(0xFF335FFF)),
+                        modifier = Modifier.weight(1f),
+                        decorationBox = { field ->
+                            Row(
+                                modifier = Modifier
+                                    .height(34.dp)
+                                    .background(Color(0xFF1A1B20), RoundedCornerShape(10.dp))
+                                    .border(1.dp, Color(0xFF34363D), RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(Icons.Rounded.Search, contentDescription = null, tint = Color(0xFFB9BBC2), modifier = Modifier.size(17.dp))
+                                Box(modifier = Modifier.weight(1f)) {
+                                    if (searchQuery.isEmpty()) {
+                                        Text("ابحث عن مشروع...", color = Color(0xFF8A8D95), fontSize = 13.sp)
+                                    }
+                                    field()
+                                }
+                            }
+                        }
+                    )
+                    RuRoundButton(Icons.Rounded.Refresh, "تحديث") { refreshTrigger++ }
+                    RuRoundButton(Icons.Rounded.Settings, "الإعدادات", onOpenSettings)
                 }
                 HorizontalDivider(color = Color(0xFF34363D))
 
                 Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
                     Column(
                         modifier = Modifier
-                            .width(208.dp)
+                            .width(190.dp)
                             .fillMaxHeight()
                             .background(Color(0xFF212327))
                             .verticalScroll(rememberScrollState())
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Button(
-                            onClick = { createDialogTemplate = "Blank" },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF335FFF), contentColor = Color.White),
-                            modifier = Modifier.fillMaxWidth().height(44.dp)
-                        ) {
-                            Text("+  مشروع جديد")
+                        RuSideButton("مشروع جديد", Icons.Rounded.Add, Color(0xFF335FFF)) { createDialogTemplate = "Blank" }
+                        Spacer(modifier = Modifier.height(2.dp))
+                        RuSideButton("فتح ملف", Icons.Rounded.FileUpload, Color(0xFF2B2D33)) {
+                            filePicker.launch(arrayOf("*/*"))
                         }
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         RuNavItem("الأخيرة", Icons.Rounded.Schedule, !showTemplates && activeFilter == HubFilter.RECENT) {
                             showTemplates = false
                             activeFilter = HubFilter.RECENT
                         }
+                        RuNavItem("القوالب", Icons.Rounded.GridView, showTemplates) { showTemplates = true }
                         RuNavItem("كل المشاريع", Icons.Rounded.FolderOpen, !showTemplates && activeFilter == HubFilter.ALL) {
                             showTemplates = false
                             activeFilter = HubFilter.ALL
                         }
-                        RuNavItem("القوالب", Icons.Rounded.GridView, showTemplates) { showTemplates = true }
                         Spacer(modifier = Modifier.height(4.dp))
                         HorizontalDivider(color = Color(0xFF34363D))
-                        RuNavItem(
+                        Spacer(modifier = Modifier.height(4.dp))
+                        RuSideButton(
                             if (settings.unitSystem == UnitSystem.METERS) "الوحدة: أمتار" else "الوحدة: Studs",
                             Icons.Rounded.Straighten,
-                            false
+                            Color(0xFF2B2D33)
                         ) {
                             val nextUnit = if (settings.unitSystem == UnitSystem.METERS) UnitSystem.STUDS else UnitSystem.METERS
                             onSettingsChanged(settings.copy(unitSystem = nextUnit))
                         }
                     }
 
+                    VerticalDivider(color = Color(0xFF34363D))
+
                     LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 220.dp),
-                        modifier = Modifier.weight(1f).fillMaxHeight().padding(horizontal = 16.dp),
+                        columns = GridCells.Adaptive(minSize = 148.dp),
+                        modifier = Modifier.weight(1f).fillMaxHeight().padding(horizontal = 14.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
-                        contentPadding = PaddingValues(top = 14.dp, bottom = 20.dp)
+                        contentPadding = PaddingValues(top = 12.dp, bottom = 20.dp)
                     ) {
                         item(key = "title", span = { GridItemSpan(maxLineSpan) }) {
                             val title = if (showTemplates) "القوالب" else if (activeFilter == HubFilter.RECENT) "المشاريع الأخيرة" else "كل المشاريع"
@@ -1485,69 +1558,84 @@ r'''    var showTemplates by remember { mutableStateOf(false) }
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                                Text(title, color = Color.White, fontSize = 16.sp)
                                 Text(
                                     text = count.toString(),
                                     color = Color(0xFFB9BBC2),
-                                    fontSize = 12.sp,
+                                    fontSize = 11.sp,
                                     modifier = Modifier
                                         .background(Color(0xFF2B2D33), RoundedCornerShape(20.dp))
-                                        .padding(horizontal = 10.dp, vertical = 3.dp)
+                                        .padding(horizontal = 9.dp, vertical = 2.dp)
                                 )
                             }
                         }
                         if (showTemplates) {
-                            item(key = "templates", span = { GridItemSpan(maxLineSpan) }) {
-                                TemplateCarousel(
-                                    templates = HUB_TEMPLATES,
-                                    onTemplateClick = { spec -> createDialogTemplate = spec.id }
-                                )
+                            items(items = HUB_TEMPLATES, key = { "template_" + it.id }) { spec ->
+                                RuCard(title = spec.title, subtitle = spec.subtitle, onClick = { createDialogTemplate = spec.id }) {
+                                    Icon(spec.icon, contentDescription = null, tint = Color(0xFF8FA6FF), modifier = Modifier.size(46.dp))
+                                }
                             }
                         } else if (filteredProjects.isEmpty()) {
                             item(key = "hub_empty_state", span = { GridItemSpan(maxLineSpan) }) {
-                                HubEmptyState(
-                                    hasAnyProjects = projects.isNotEmpty(),
-                                    searchQuery = searchQuery,
-                                    onClearSearch = {
-                                        searchQuery = ""
-                                        activeFilter = HubFilter.ALL
-                                    },
-                                    onCreateProject = { createDialogTemplate = "Blank" },
-                                    modifier = Modifier.fillMaxWidth().heightIn(min = 220.dp)
+                                Text(
+                                    text = if (projects.isEmpty()) "ما في مشاريع لسا. اضغط \"مشروع جديد\"." else "ما في نتائج للبحث.",
+                                    color = Color(0xFFB9BBC2),
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.padding(vertical = 24.dp)
                                 )
                             }
                         } else {
                             items(items = filteredProjects, key = { it.id }) { project ->
-                                ProjectCard(
-                                    project = project,
-                                    modifier = Modifier,
-                                    onOpen = { onOpenProject(project.id) },
-                                    onDuplicate = {
-                                        scope.launch {
-                                            val duplicatedName = withContext(Dispatchers.IO) {
-                                                val source = ProjectStorage.loadProject(context, project.id)
-                                                    ?: return@withContext null
-                                                val now = System.currentTimeMillis()
-                                                val copyName = "${source.metadata.name} Copy"
-                                                val duplicated = source.deepCopy().copy(
-                                                    metadata = source.metadata.copy(
-                                                        id = UUID.randomUUID().toString(),
-                                                        name = copyName,
-                                                        createdAtEpochMs = now,
-                                                        modifiedAtEpochMs = now
-                                                    )
+                                var menuOpen by remember { mutableStateOf(false) }
+                                RuCard(
+                                    title = project.name,
+                                    subtitle = "آخر تعديل " + formatRelativeTime(project.modifiedAtEpochMs),
+                                    onClick = { onOpenProject(project.id) },
+                                    corner = {
+                                        Box {
+                                            RuRoundButton(Icons.Rounded.MoreVert, "خيارات") { menuOpen = true }
+                                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                                DropdownMenuItem(
+                                                    text = { Text("نسخ") },
+                                                    onClick = {
+                                                        menuOpen = false
+                                                        scope.launch {
+                                                            val duplicatedName = withContext(Dispatchers.IO) {
+                                                                val source = ProjectStorage.loadProject(context, project.id)
+                                                                    ?: return@withContext null
+                                                                val now = System.currentTimeMillis()
+                                                                val copyName = "${source.metadata.name} Copy"
+                                                                val duplicated = source.deepCopy().copy(
+                                                                    metadata = source.metadata.copy(
+                                                                        id = UUID.randomUUID().toString(),
+                                                                        name = copyName,
+                                                                        createdAtEpochMs = now,
+                                                                        modifiedAtEpochMs = now
+                                                                    )
+                                                                )
+                                                                ProjectStorage.saveProject(context, duplicated)
+                                                                copyName
+                                                            }
+                                                            if (duplicatedName != null) {
+                                                                refreshTrigger++
+                                                                snackbarHostState.showSnackbar("تم النسخ باسم \"$duplicatedName\"")
+                                                            }
+                                                        }
+                                                    }
                                                 )
-                                                ProjectStorage.saveProject(context, duplicated)
-                                                copyName
-                                            }
-                                            if (duplicatedName != null) {
-                                                refreshTrigger++
-                                                snackbarHostState.showSnackbar("تم النسخ باسم \"$duplicatedName\"")
+                                                DropdownMenuItem(
+                                                    text = { Text("حذف") },
+                                                    onClick = {
+                                                        menuOpen = false
+                                                        pendingDeleteProject = project
+                                                    }
+                                                )
                                             }
                                         }
-                                    },
-                                    onDelete = { pendingDeleteProject = project }
-                                )
+                                    }
+                                ) {
+                                    Text(project.name.take(1), color = Color.White, fontSize = 44.sp)
+                                }
                             }
                         }
                     }
@@ -1559,44 +1647,129 @@ r'''    var showTemplates by remember { mutableStateOf(false) }
 ''')
 
 with open(root + HUB, "a", encoding="utf-8") as f:
-    f.write("""
+    f.write(r'''
 @Composable
-private fun RuNavItem(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, selected: Boolean, onClick: () -> Unit) {
+private fun RuRoundButton(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .background(Color(0xFF2B2D33), RoundedCornerShape(17.dp))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(18.dp))
+    }
+}
+
+@Composable
+private fun RuSideButton(label: String, icon: ImageVector, color: Color, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(if (selected) Color(0xFF232F55) else Color.Transparent, RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .height(36.dp)
+            .background(color, RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.Center
     ) {
-        Icon(icon, contentDescription = null, tint = if (selected) Color(0xFF335FFF) else Color(0xFFB9BBC2), modifier = Modifier.size(19.dp))
+        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+        Spacer(modifier = Modifier.width(8.dp))
         Text(label, color = Color.White, fontSize = 13.sp, maxLines = 1)
     }
 }
-""")
+
+@Composable
+private fun RuNavItem(label: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(36.dp)
+            .background(if (selected) Color(0xFF232F55) else Color.Transparent, RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .height(20.dp)
+                .background(if (selected) Color(0xFF335FFF) else Color.Transparent, RoundedCornerShape(2.dp))
+        )
+        Spacer(modifier = Modifier.width(9.dp))
+        Icon(icon, contentDescription = null, tint = if (selected) Color(0xFF335FFF) else Color(0xFFB9BBC2), modifier = Modifier.size(17.dp))
+        Spacer(modifier = Modifier.width(11.dp))
+        Text(label, color = Color.White, fontSize = 13.sp, maxLines = 1)
+    }
+}
+
+@Composable
+private fun RuCard(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    corner: @Composable () -> Unit = {},
+    thumbnail: @Composable () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFF212327))
+            .border(1.dp, Color(0xFF34363D), RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1.15f)
+                .background(Brush.verticalGradient(listOf(Color(0xFF1D1E24), Color(0xFF262B36))))
+        ) {
+            Box(modifier = Modifier.align(Alignment.Center)) { thumbnail() }
+            Box(modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)) { corner() }
+        }
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+            Text(title, color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, color = Color(0xFF9A9DA5), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+''')
 
 add_imports(HUB,
+    "androidx.activity.compose.rememberLauncherForActivityResult",
+    "androidx.activity.result.contract.ActivityResultContracts",
+    "androidx.compose.foundation.Image",
     "androidx.compose.foundation.background",
+    "androidx.compose.foundation.border",
     "androidx.compose.foundation.clickable",
     "androidx.compose.foundation.rememberScrollState",
     "androidx.compose.foundation.verticalScroll",
+    "androidx.compose.foundation.layout.aspectRatio",
     "androidx.compose.foundation.shape.RoundedCornerShape",
-    "androidx.compose.material3.Button",
-    "androidx.compose.material3.ButtonDefaults",
+    "androidx.compose.foundation.text.BasicTextField",
+    "androidx.compose.material3.DropdownMenu",
+    "androidx.compose.material3.DropdownMenuItem",
     "androidx.compose.material3.HorizontalDivider",
-    "androidx.compose.material3.IconButton",
-    "androidx.compose.material3.OutlinedTextField",
-    "androidx.compose.material.icons.rounded.Search",
-    "androidx.compose.material.icons.rounded.Settings",
-    "androidx.compose.material.icons.rounded.Schedule",
+    "androidx.compose.material3.VerticalDivider",
+    "androidx.compose.material.icons.rounded.Add",
+    "androidx.compose.material.icons.rounded.FileUpload",
     "androidx.compose.material.icons.rounded.FolderOpen",
     "androidx.compose.material.icons.rounded.GridView",
+    "androidx.compose.material.icons.rounded.MoreVert",
+    "androidx.compose.material.icons.rounded.Refresh",
+    "androidx.compose.material.icons.rounded.Schedule",
+    "androidx.compose.material.icons.rounded.Search",
+    "androidx.compose.material.icons.rounded.Settings",
     "androidx.compose.material.icons.rounded.Straighten",
     "androidx.compose.runtime.CompositionLocalProvider",
+    "androidx.compose.ui.draw.clip",
+    "androidx.compose.ui.graphics.Brush",
     "androidx.compose.ui.graphics.Color",
+    "androidx.compose.ui.graphics.SolidColor",
+    "androidx.compose.ui.graphics.vector.ImageVector",
     "androidx.compose.ui.platform.LocalLayoutDirection",
+    "androidx.compose.ui.res.painterResource",
+    "androidx.compose.ui.text.TextStyle",
+    "androidx.compose.ui.text.style.TextOverflow",
     "androidx.compose.ui.unit.LayoutDirection",
     "androidx.compose.ui.unit.sp")
 
