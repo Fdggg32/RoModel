@@ -105,11 +105,11 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 private enum class ObjectCategory(val label: String) {
-    ALL("All"),
-    PRIMITIVES("Primitives"),
-    CUSTOM_PARTS("Custom Parts"),
-    LIGHTS("Lights"),
-    RIGS("Rigs")
+    ALL("الكل"),
+    PRIMITIVES("أشكال أساسية"),
+    CUSTOM_PARTS("أجزاء مخصصة"),
+    LIGHTS("أضواء"),
+    RIGS("هياكل")
 }
 
 private data class AddableObjectSpec(
@@ -122,48 +122,48 @@ private data class AddableObjectSpec(
 
 private val ADDABLE_OBJECTS: List<AddableObjectSpec> = listOf(
     // Primitives
-    AddableObjectSpec("Cube", "Cube", "6-face box mesh", ObjectCategory.PRIMITIVES, Icons.Rounded.ViewInAr),
-    AddableObjectSpec("UVSphere", "UV Sphere", "Lat/lon quad sphere", ObjectCategory.PRIMITIVES, Icons.Rounded.Public),
-    AddableObjectSpec("IcoSphere", "Ico Sphere", "Geodesic tri sphere", ObjectCategory.PRIMITIVES, Icons.Rounded.Hexagon),
-    AddableObjectSpec("Cylinder", "Cylinder", "Capped circular prism", ObjectCategory.PRIMITIVES, Icons.Rounded.RadioButtonChecked),
-    AddableObjectSpec("Cone", "Cone", "Tapered circular mesh", ObjectCategory.PRIMITIVES, Icons.Rounded.ChangeHistory),
-    AddableObjectSpec("Torus", "Torus", "Procedural ring mesh", ObjectCategory.PRIMITIVES, Icons.Rounded.DonutLarge),
-    AddableObjectSpec("Plane", "Plane", "Subdivided ground quad", ObjectCategory.PRIMITIVES, Icons.Rounded.CropSquare),
-    AddableObjectSpec("Capsule", "Capsule", "Hemisphere-capped pill", ObjectCategory.PRIMITIVES, Icons.Rounded.Medication),
-    AddableObjectSpec("Pyramid", "Pyramid", "4-sided tapered mesh", ObjectCategory.PRIMITIVES, Icons.Rounded.Category),
-    AddableObjectSpec("Terrain", "Terrain", "Procedural heightfield", ObjectCategory.PRIMITIVES, Icons.Rounded.Landscape),
+    AddableObjectSpec("Cube", "مكعب", "مكعب بستة أوجه", ObjectCategory.PRIMITIVES, Icons.Rounded.ViewInAr),
+    AddableObjectSpec("UVSphere", "كرة", "كرة رباعية", ObjectCategory.PRIMITIVES, Icons.Rounded.Public),
+    AddableObjectSpec("IcoSphere", "كرة مثلثية", "كرة من مثلثات", ObjectCategory.PRIMITIVES, Icons.Rounded.Hexagon),
+    AddableObjectSpec("Cylinder", "أسطوانة", "أسطوانة مغلقة", ObjectCategory.PRIMITIVES, Icons.Rounded.RadioButtonChecked),
+    AddableObjectSpec("Cone", "مخروط", "شكل مخروطي", ObjectCategory.PRIMITIVES, Icons.Rounded.ChangeHistory),
+    AddableObjectSpec("Torus", "حلقة", "مجسم حلقي", ObjectCategory.PRIMITIVES, Icons.Rounded.DonutLarge),
+    AddableObjectSpec("Plane", "سطح", "أرضية مقسمة", ObjectCategory.PRIMITIVES, Icons.Rounded.CropSquare),
+    AddableObjectSpec("Capsule", "كبسولة", "شكل حبة دواء", ObjectCategory.PRIMITIVES, Icons.Rounded.Medication),
+    AddableObjectSpec("Pyramid", "هرم", "هرم رباعي", ObjectCategory.PRIMITIVES, Icons.Rounded.Category),
+    AddableObjectSpec("Terrain", "تضاريس", "أرض بارتفاعات", ObjectCategory.PRIMITIVES, Icons.Rounded.Landscape),
     // Custom Parts
-    AddableObjectSpec("Wedge", "Wedge", "Sloped Ramp", ObjectCategory.CUSTOM_PARTS, Icons.Rounded.SignalCellular4Bar),
-    AddableObjectSpec("CornerWedge", "Corner Wedge", "Corner Ramp", ObjectCategory.CUSTOM_PARTS, Icons.Rounded.ChangeHistory),
-    AddableObjectSpec("Arch", "Arch", "Curved Archway", ObjectCategory.CUSTOM_PARTS, Icons.Rounded.Architecture),
-    AddableObjectSpec("Stairs", "Stairs", "Stepped Staircase", ObjectCategory.CUSTOM_PARTS, Icons.Rounded.Stairs),
-    AddableObjectSpec("Pipe", "Pipe", "Hollow Tube", ObjectCategory.CUSTOM_PARTS, Icons.Rounded.DonutLarge),
-    AddableObjectSpec("Gear", "Gear", "Toothed Gear", ObjectCategory.CUSTOM_PARTS, Icons.Rounded.Settings),
-    AddableObjectSpec("HollowBox", "Hollow Box", "Room / Frame", ObjectCategory.CUSTOM_PARTS, Icons.Rounded.CropDin),
-    AddableObjectSpec("EmptyGroup", "Empty Group", "Hierarchy Folder", ObjectCategory.CUSTOM_PARTS, Icons.Rounded.FolderOpen),
-    AddableObjectSpec("Camera", "Camera", "Scene Camera", ObjectCategory.CUSTOM_PARTS, Icons.Rounded.Videocam),
+    AddableObjectSpec("Wedge", "إسفين", "منحدر", ObjectCategory.CUSTOM_PARTS, Icons.Rounded.SignalCellular4Bar),
+    AddableObjectSpec("CornerWedge", "إسفين زاوية", "منحدر زاوية", ObjectCategory.CUSTOM_PARTS, Icons.Rounded.ChangeHistory),
+    AddableObjectSpec("Arch", "قوس", "ممر مقوس", ObjectCategory.CUSTOM_PARTS, Icons.Rounded.Architecture),
+    AddableObjectSpec("Stairs", "درج", "سلم بدرجات", ObjectCategory.CUSTOM_PARTS, Icons.Rounded.Stairs),
+    AddableObjectSpec("Pipe", "أنبوب", "أنبوب مجوف", ObjectCategory.CUSTOM_PARTS, Icons.Rounded.DonutLarge),
+    AddableObjectSpec("Gear", "ترس", "ترس مسنن", ObjectCategory.CUSTOM_PARTS, Icons.Rounded.Settings),
+    AddableObjectSpec("HollowBox", "صندوق مجوف", "غرفة / إطار", ObjectCategory.CUSTOM_PARTS, Icons.Rounded.CropDin),
+    AddableObjectSpec("EmptyGroup", "مجموعة فارغة", "مجلد عناصر", ObjectCategory.CUSTOM_PARTS, Icons.Rounded.FolderOpen),
+    AddableObjectSpec("Camera", "الكاميرا", "كاميرا المشهد", ObjectCategory.CUSTOM_PARTS, Icons.Rounded.Videocam),
     // Lights
-    AddableObjectSpec("DirectionalLight", "Directional Light", "Sun Light", ObjectCategory.LIGHTS, Icons.Rounded.WbSunny),
-    AddableObjectSpec("PointLight", "Point Light", "Omni Bulb", ObjectCategory.LIGHTS, Icons.Rounded.Lightbulb),
-    AddableObjectSpec("SpotLight", "Spot Light", "Spot Cone", ObjectCategory.LIGHTS, Icons.Rounded.FlashlightOn),
-    AddableObjectSpec("AreaLight", "Area Light", "Studio Softbox", ObjectCategory.LIGHTS, Icons.Rounded.LightMode),
-    AddableObjectSpec("HemisphereLight", "Hemisphere Light", "Sky/Ground Dome", ObjectCategory.LIGHTS, Icons.Rounded.WbTwilight),
+    AddableObjectSpec("DirectionalLight", "ضوء موجّه", "ضوء الشمس", ObjectCategory.LIGHTS, Icons.Rounded.WbSunny),
+    AddableObjectSpec("PointLight", "ضوء نقطي", "مصباح", ObjectCategory.LIGHTS, Icons.Rounded.Lightbulb),
+    AddableObjectSpec("SpotLight", "كشاف", "ضوء مخروطي", ObjectCategory.LIGHTS, Icons.Rounded.FlashlightOn),
+    AddableObjectSpec("AreaLight", "ضوء مساحي", "إضاءة استوديو", ObjectCategory.LIGHTS, Icons.Rounded.LightMode),
+    AddableObjectSpec("HemisphereLight", "ضوء قبة", "سماء وأرض", ObjectCategory.LIGHTS, Icons.Rounded.WbTwilight),
     // Rigs
-    AddableObjectSpec("Bone", "Bone", "Single skeletal joint", ObjectCategory.RIGS, Icons.Rounded.LinearScale),
-    AddableObjectSpec("R6Rig", "R6 Rig", "6-part classic rig", ObjectCategory.RIGS, Icons.Rounded.Person),
-    AddableObjectSpec("R15Rig", "R15 Rig", "15-part articulated rig", ObjectCategory.RIGS, Icons.Rounded.AccessibilityNew)
+    AddableObjectSpec("Bone", "عظمة", "مفصل واحد", ObjectCategory.RIGS, Icons.Rounded.LinearScale),
+    AddableObjectSpec("R6Rig", "هيكل R6", "هيكل من 6 أجزاء", ObjectCategory.RIGS, Icons.Rounded.Person),
+    AddableObjectSpec("R15Rig", "هيكل R15", "هيكل من 15 جزءًا", ObjectCategory.RIGS, Icons.Rounded.AccessibilityNew)
 )
 
 private val CUSTOM_BUILDER_SHAPES: List<String> = listOf(
     "Box",
-    "Wedge",
+    "إسفين",
     "CornerWedge",
-    "Arch",
-    "Stairs",
-    "Pipe",
-    "Gear",
+    "قوس",
+    "درج",
+    "أنبوب",
+    "ترس",
     "HollowBox",
-    "Cylinder",
+    "أسطوانة",
     "Sphere"
 )
 
@@ -242,16 +242,16 @@ fun AddObjectDialog(
                         }
                         Column {
                             Text(
-                                text = if (isCustomBuilderMode) "Custom Part Builder" else "Add Scene Object",
+                                text = if (isCustomBuilderMode) "صانع الأجزاء" else "إضافة مجسم",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = if (isCustomBuilderMode) {
-                                    "Configure exact dimensions, segments, and wall thickness"
+                                    "حدد الأبعاد والأقسام والسماكة"
                                 } else {
-                                    "Insert primitives, custom architectural parts, lights, or rigs"
+                                    "أضف أشكالًا أو أجزاء أو أضواء أو هياكل"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -265,7 +265,7 @@ fun AddObjectDialog(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
-                            contentDescription = "Close",
+                            contentDescription = "إغلاق",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
                         )
@@ -317,7 +317,7 @@ fun AddObjectDialog(
                         },
                         label = {
                             Text(
-                                text = "Custom Builder",
+                                text = "مجسم مخصص",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1
@@ -399,7 +399,7 @@ private fun CustomPartBuilderSection(
     ) {
         // Shape selector row
         Text(
-            text = "Base Shape",
+            text = "الشكل الأساسي",
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -450,7 +450,7 @@ private fun CustomPartBuilderSection(
                 OutlinedTextField(
                     value = partName,
                     onValueChange = { partName = it },
-                    label = { Text("Part Name") },
+                    label = { Text("اسم الجزء") },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -461,7 +461,7 @@ private fun CustomPartBuilderSection(
                 )
 
                 CompactSliderRow(
-                    label = "Width (X)",
+                    label = "العرض (X)",
                     valueText = String.format(Locale.US, "%.2f", width),
                     value = width,
                     valueRange = 0.2f..6.0f,
@@ -469,7 +469,7 @@ private fun CustomPartBuilderSection(
                 )
 
                 CompactSliderRow(
-                    label = "Height (Y)",
+                    label = "الارتفاع (Y)",
                     valueText = String.format(Locale.US, "%.2f", height),
                     value = height,
                     valueRange = 0.2f..6.0f,
@@ -482,7 +482,7 @@ private fun CustomPartBuilderSection(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 CompactSliderRow(
-                    label = "Depth (Z)",
+                    label = "العمق (Z)",
                     valueText = String.format(Locale.US, "%.2f", depth),
                     value = depth,
                     valueRange = 0.2f..6.0f,
@@ -490,7 +490,7 @@ private fun CustomPartBuilderSection(
                 )
 
                 CompactSliderRow(
-                    label = "Segments",
+                    label = "عدد الأقسام",
                     valueText = segments.toString(),
                     value = segments.toFloat(),
                     valueRange = 4f..36f,
@@ -498,7 +498,7 @@ private fun CustomPartBuilderSection(
                 )
 
                 CompactSliderRow(
-                    label = "Wall Thickness",
+                    label = "سماكة الجدار",
                     valueText = String.format(Locale.US, "%.2f", wallThickness),
                     value = wallThickness,
                     valueRange = 0.05f..0.6f,
@@ -524,7 +524,7 @@ private fun CustomPartBuilderSection(
                     wallThickness = 0.15f
                 }
             ) {
-                Text("Reset")
+                Text("إعادة ضبط")
             }
             Spacer(modifier = Modifier.width(8.dp))
             Button(
@@ -548,7 +548,7 @@ private fun CustomPartBuilderSection(
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Create Part")
+                Text("إنشاء الجزء")
             }
         }
     }
@@ -666,15 +666,15 @@ private data class OutlineSwatchSpec(
 )
 
 private val OUTLINE_SWATCHES: List<OutlineSwatchSpec> = listOf(
-    OutlineSwatchSpec(0xFF4DA3FFL, "Blue"),
-    OutlineSwatchSpec(0xFF26C6DAL, "Cyan"),
-    OutlineSwatchSpec(0xFF4ADE80L, "Mint"),
-    OutlineSwatchSpec(0xFFA78BFAL, "Violet"),
-    OutlineSwatchSpec(0xFFF8FAFCL, "White")
+    OutlineSwatchSpec(0xFF4DA3FFL, "أزرق"),
+    OutlineSwatchSpec(0xFF26C6DAL, "سماوي"),
+    OutlineSwatchSpec(0xFF4ADE80L, "نعناعي"),
+    OutlineSwatchSpec(0xFFA78BFAL, "بنفسجي"),
+    OutlineSwatchSpec(0xFFF8FAFCL, "أبيض")
 )
 
 private val FPS_OPTIONS: List<Pair<Int, String>> = listOf(
-    0 to "Unlimited (Max Hz)",
+    0 to "بلا حد",
     120 to "120 FPS",
     90 to "90 FPS",
     60 to "60 FPS"
@@ -728,13 +728,13 @@ fun SettingsDialog(
                         }
                         Column {
                             Text(
-                                text = "Studio Settings",
+                                text = "إعدادات الاستوديو",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Configure rendering, frame rate, controls, outline, and workspace",
+                                text = "إعداد الرسم والإطارات والتحكم ومساحة العمل",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -747,7 +747,7 @@ fun SettingsDialog(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
-                            contentDescription = "Close",
+                            contentDescription = "إغلاق",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
                         )
@@ -772,7 +772,7 @@ fun SettingsDialog(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         SettingsSectionCard(
-                            title = "Render Engine",
+                            title = "محرك الرسم",
                             icon = Icons.Rounded.Memory,
                             modifier = Modifier.weight(1f)
                         ) {
@@ -812,7 +812,7 @@ fun SettingsDialog(
                         }
 
                         SettingsSectionCard(
-                            title = "Frame Rate Target",
+                            title = "عدد الإطارات المطلوب",
                             icon = Icons.Rounded.Speed,
                             modifier = Modifier.weight(1f)
                         ) {
@@ -853,12 +853,12 @@ fun SettingsDialog(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         SettingsSectionCard(
-                            title = "Controls Sensitivity",
+                            title = "حساسية التحكم",
                             icon = Icons.Rounded.TouchApp,
                             modifier = Modifier.weight(1f)
                         ) {
                             CompactSliderRow(
-                                label = "Gizmo Sensitivity",
+                                label = "حساسية أدوات التحريك",
                                 valueText = String.format(Locale.US, "%.2fx", settings.gizmoSensitivity),
                                 value = settings.gizmoSensitivity,
                                 valueRange = 0.25f..2.5f,
@@ -868,7 +868,7 @@ fun SettingsDialog(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             CompactSliderRow(
-                                label = "Camera Orbit Sensitivity",
+                                label = "حساسية دوران الكاميرا",
                                 valueText = String.format(Locale.US, "%.2fx", settings.orbitSensitivity),
                                 value = settings.orbitSensitivity,
                                 valueRange = 0.25f..2.5f,
@@ -879,7 +879,7 @@ fun SettingsDialog(
                         }
 
                         SettingsSectionCard(
-                            title = "Selection Outline",
+                            title = "إطار التحديد",
                             icon = Icons.Rounded.BorderColor,
                             modifier = Modifier.weight(1f)
                         ) {
@@ -923,7 +923,7 @@ fun SettingsDialog(
                             }
                             Spacer(modifier = Modifier.height(6.dp))
                             CompactSliderRow(
-                                label = "Outline Thickness",
+                                label = "سماكة الإطار",
                                 valueText = String.format(Locale.US, "%.2fx", settings.outlineThickness),
                                 value = settings.outlineThickness,
                                 valueRange = 0.5f..2.5f,
@@ -940,12 +940,12 @@ fun SettingsDialog(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         SettingsSectionCard(
-                            title = "Appearance & Units",
+                            title = "المظهر والوحدات",
                             icon = Icons.Rounded.Palette,
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
-                                text = "Theme Preset",
+                                text = "المظهر",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -957,7 +957,7 @@ fun SettingsDialog(
                             ) {
                                 val themes = listOf(
                                     ThemePreset.DYNAMIC_MATERIAL_YOU to "Material You",
-                                    ThemePreset.STUDIO_DARK to "Studio Dark",
+                                    ThemePreset.STUDIO_DARK to "داكن",
                                     ThemePreset.AMOLED_DARK to "AMOLED Dark"
                                 )
                                 themes.forEach { (preset, label) ->
@@ -981,7 +981,7 @@ fun SettingsDialog(
                             Spacer(modifier = Modifier.height(6.dp))
 
                             Text(
-                                text = "Unit System",
+                                text = "نظام القياس",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -994,7 +994,7 @@ fun SettingsDialog(
                                     onClick = {
                                         onSettingsChanged(settings.copy(unitSystem = UnitSystem.METERS))
                                     },
-                                    label = { Text("Meters", style = MaterialTheme.typography.labelMedium) },
+                                    label = { Text("أمتار", style = MaterialTheme.typography.labelMedium) },
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(30.dp)
@@ -1004,7 +1004,7 @@ fun SettingsDialog(
                                     onClick = {
                                         onSettingsChanged(settings.copy(unitSystem = UnitSystem.STUDS))
                                     },
-                                    label = { Text("Studs", style = MaterialTheme.typography.labelMedium) },
+                                    label = { Text("ستَدز", style = MaterialTheme.typography.labelMedium) },
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(30.dp)
@@ -1013,7 +1013,7 @@ fun SettingsDialog(
                         }
 
                         SettingsSectionCard(
-                            title = "Workspace Snapping & HUD",
+                            title = "المحاذاة والمعلومات",
                             icon = Icons.Rounded.GridOn,
                             modifier = Modifier.weight(1f)
                         ) {
@@ -1023,7 +1023,7 @@ fun SettingsDialog(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Snap to Grid",
+                                    text = "محاذاة للشبكة",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
@@ -1036,7 +1036,7 @@ fun SettingsDialog(
                             }
 
                             CompactSliderRow(
-                                label = "Grid Step",
+                                label = "خطوة الشبكة",
                                 valueText = String.format(Locale.US, "%.2f", settings.gridStep),
                                 value = settings.gridStep,
                                 valueRange = 0.1f..2.0f,
@@ -1046,7 +1046,7 @@ fun SettingsDialog(
                             )
 
                             CompactSliderRow(
-                                label = "Angle Snap",
+                                label = "خطوة الزاوية",
                                 valueText = "${settings.angleSnapDeg.roundToInt()}°",
                                 value = settings.angleSnapDeg,
                                 valueRange = 5f..90f,
@@ -1061,7 +1061,7 @@ fun SettingsDialog(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Show Floor Grid",
+                                    text = "إظهار شبكة الأرضية",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
@@ -1079,7 +1079,7 @@ fun SettingsDialog(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Show Live FPS Stats",
+                                    text = "عرض عدد الإطارات",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
@@ -1104,7 +1104,7 @@ fun SettingsDialog(
                         onClick = onDismiss,
                         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)
                     ) {
-                        Text("Done")
+                        Text("تم")
                     }
                 }
             }
@@ -1164,28 +1164,28 @@ private val EXPORT_FORMATS: List<ExportFormatSpec> = listOf(
         formatId = "obj",
         extension = ".OBJ",
         title = "Wavefront OBJ",
-        description = "Universal geometry & UVs",
+        description = "صيغة عامة للمجسمات",
         icon = Icons.Rounded.ViewInAr
     ),
     ExportFormatSpec(
         formatId = "stl",
         extension = ".STL",
         title = "Binary STL",
-        description = "3D printing & CAD triangles",
+        description = "للطباعة ثلاثية الأبعاد",
         icon = Icons.Rounded.Print
     ),
     ExportFormatSpec(
         formatId = "glb",
         extension = ".GLB",
         title = "glTF Binary",
-        description = "PBR materials & scene hierarchy",
+        description = "مع المواد وترتيب العناصر",
         icon = Icons.Rounded.AutoAwesomeMosaic
     ),
     ExportFormatSpec(
         formatId = "rbxmx",
         extension = ".RBXMX",
         title = "RuStudio / Roblox XML",
-        description = "Direct Model XML for RuStudio & Roblox",
+        description = "ملف موديل لـ RuStudio و Roblox",
         icon = Icons.Rounded.Code
     )
 )
@@ -1240,13 +1240,13 @@ fun ExportRenderDialog(
                         }
                         Column {
                             Text(
-                                text = "Export & Viewport Render",
+                                text = "التصدير وحفظ الصورة",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Save scene geometry to disk or capture a GLES3 PNG snapshot",
+                                text = "احفظ المجسم أو التقط صورة",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1259,7 +1259,7 @@ fun ExportRenderDialog(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
-                            contentDescription = "Close",
+                            contentDescription = "إغلاق",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
                         )
@@ -1303,13 +1303,13 @@ fun ExportRenderDialog(
                             }
                             Column {
                                 Text(
-                                    text = "Render PNG from GLES3 Viewport",
+                                    text = "حفظ المشهد كصورة PNG",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Captures the active camera framebuffer directly to PNG",
+                                    text = "يلتقط منظر الكاميرا كصورة",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -1331,7 +1331,7 @@ fun ExportRenderDialog(
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Render PNG")
+                            Text("حفظ صورة")
                         }
                     }
                 }
@@ -1339,7 +1339,7 @@ fun ExportRenderDialog(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Text(
-                    text = "3D Scene Export Formats",
+                    text = "صيغ تصدير المجسم",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1375,7 +1375,7 @@ fun ExportRenderDialog(
                     horizontalArrangement = Arrangement.End
                 ) {
                     TextButton(onClick = onDismiss) {
-                        Text("Close")
+                        Text("إغلاق")
                     }
                 }
             }
@@ -1455,7 +1455,7 @@ private fun ExportFormatCard(
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                 modifier = Modifier.height(30.dp)
             ) {
-                Text("Export", style = MaterialTheme.typography.labelSmall)
+                Text("تصدير", style = MaterialTheme.typography.labelSmall)
             }
         }
     }

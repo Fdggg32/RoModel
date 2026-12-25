@@ -1,5 +1,23 @@
 package com.logosforgestudios.romodel.ui.hub
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.sp
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -113,8 +131,8 @@ import java.util.UUID
 import kotlin.math.abs
 
 private enum class HubFilter(val label: String) {
-    ALL("All Projects"),
-    RECENT("Recent")
+    ALL("كل المشاريع"),
+    RECENT("الأخيرة")
 }
 
 private data class ProjectTemplateSpec(
@@ -128,30 +146,30 @@ private data class ProjectTemplateSpec(
 private val HUB_TEMPLATES: List<ProjectTemplateSpec> = listOf(
     ProjectTemplateSpec(
         id = "Blank",
-        title = "Blank",
-        subtitle = "Clean floor grid & studio key light",
-        badge = "Empty",
+        title = "فارغ",
+        subtitle = "أرضية فارغة مع إضاءة",
+        badge = "فارغ",
         icon = Icons.Rounded.CropSquare
     ),
     ProjectTemplateSpec(
         id = "Studio Turntable",
-        title = "Studio Turntable",
-        subtitle = "Hero stage with 3-point lighting rig",
-        badge = "Showcase",
+        title = "منصة عرض",
+        subtitle = "منصة مع ثلاث إضاءات",
+        badge = "عرض",
         icon = Icons.Rounded.ViewInAr
     ),
     ProjectTemplateSpec(
         id = "R6 Character Stage",
-        title = "R6 Character Stage",
-        subtitle = "Articulated 6-part humanoid rig setup",
-        badge = "Rigged",
+        title = "شخصية R6",
+        subtitle = "شخصية من 6 أجزاء متحركة",
+        badge = "بهيكل",
         icon = Icons.Rounded.AccessibilityNew
     ),
     ProjectTemplateSpec(
         id = "Low-Poly Terrain",
-        title = "Low-Poly Terrain",
-        subtitle = "Sculptable heightfield landscape mesh",
-        badge = "Sculpt",
+        title = "تضاريس بسيطة",
+        subtitle = "أرض قابلة للنحت",
+        badge = "نحت",
         icon = Icons.Rounded.Landscape
     )
 )
@@ -161,7 +179,8 @@ fun ProjectHubScreen(
     settings: StudioSettings,
     onOpenProject: (String) -> Unit,
     onSettingsChanged: (StudioSettings) -> Unit,
-    onOpenSettings: () -> Unit = {}
+    onOpenSettings: () -> Unit = {},
+    onImportFile: (String, List<android.net.Uri>) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -169,7 +188,7 @@ fun ProjectHubScreen(
 
     var projects by remember { mutableStateOf<List<ProjectMetadata>>(emptyList()) }
     var refreshTrigger by remember { mutableIntStateOf(0) }
-    var activeFilter by remember { mutableStateOf(HubFilter.ALL) }
+    var activeFilter by remember { mutableStateOf(HubFilter.RECENT) }
     var searchQuery by remember { mutableStateOf("") }
 
     var createDialogTemplate by remember { mutableStateOf<String?>(null) }
@@ -209,169 +228,226 @@ fun ProjectHubScreen(
         }
     }
 
+    var showTemplates by remember { mutableStateOf(false) }
+
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
+            scope.launch {
+                val createdId = withContext(Dispatchers.IO) {
+                    val scene = ProjectStorage.createProjectFromTemplate(
+                        context = context,
+                        name = "ملف مستورد " + (projects.size + 1),
+                        template = HUB_TEMPLATES.first().id,
+                        unitSystem = settings.unitSystem
+                    )
+                    ProjectStorage.saveProject(context, scene)
+                    scene.metadata.id
+                }
+                refreshTrigger++
+                onImportFile(createdId, uris)
+            }
+        }
+    }
+
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = Color(0xFF1A1B20),
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            StudioBrandSidebar(
-                projectCount = projects.size,
-                recentCount = recentCount,
-                activeFilter = activeFilter,
-                settings = settings,
-                onFilterSelected = { activeFilter = it },
-                onNewProjectClick = { createDialogTemplate = "Blank" },
-                onCycleTheme = {
-                    val nextPreset = when (settings.themePreset) {
-                        ThemePreset.DYNAMIC_MATERIAL_YOU -> ThemePreset.STUDIO_DARK
-                        ThemePreset.STUDIO_DARK -> ThemePreset.AMOLED_DARK
-                        ThemePreset.AMOLED_DARK -> ThemePreset.DYNAMIC_MATERIAL_YOU
-                    }
-                    onSettingsChanged(settings.copy(themePreset = nextPreset))
-                },
-                onToggleUnitSystem = {
-                    val nextUnit = if (settings.unitSystem == UnitSystem.METERS) {
-                        UnitSystem.STUDS
-                    } else {
-                        UnitSystem.METERS
-                    }
-                    onSettingsChanged(settings.copy(unitSystem = nextUnit))
-                },
-                onOpenSettings = onOpenSettings
-            )
-
-            VerticalDivider(
-                thickness = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-            )
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .padding(horizontal = 22.dp, vertical = 14.dp)
-            ) {
-                // Only HubTopHeader remains fixed/sticky at the top of the right pane
-                HubTopHeader(
-                    activeFilter = activeFilter,
-                    visibleCount = filteredProjects.size,
-                    searchQuery = searchQuery,
-                    onSearchQueryChange = { searchQuery = it }
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Unified scrollable canvas for Quick-Start Templates + Saved Projects / Empty State
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 244.dp),
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    contentPadding = PaddingValues(top = 4.dp, bottom = 20.dp)
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .background(Color(0xFF212327))
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    item(
-                        key = "quick_start_templates_section",
-                        span = { GridItemSpan(maxLineSpan) }
+                    Row(
+                        modifier = Modifier.width(174.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                text = "Quick-Start Templates",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            TemplateCarousel(
-                                templates = HUB_TEMPLATES,
-                                onTemplateClick = { spec ->
-                                    createDialogTemplate = spec.id
-                                }
-                            )
-                        }
+                        Image(
+                            painter = painterResource(id = R.mipmap.ic_launcher),
+                            contentDescription = null,
+                            modifier = Modifier.size(26.dp)
+                        )
+                        Text("RoModel", color = Color.White, fontSize = 17.sp)
                     }
-
-                    item(
-                        key = "saved_projects_header",
-                        span = { GridItemSpan(maxLineSpan) }
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = if (activeFilter == HubFilter.ALL) "Saved Projects (.romodel)" else "Recently Edited (.romodel)",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = "${filteredProjects.size} shown",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    if (filteredProjects.isEmpty()) {
-                        item(
-                            key = "hub_empty_state",
-                            span = { GridItemSpan(maxLineSpan) }
-                        ) {
-                            HubEmptyState(
-                                hasAnyProjects = projects.isNotEmpty(),
-                                searchQuery = searchQuery,
-                                onClearSearch = {
-                                    searchQuery = ""
-                                    activeFilter = HubFilter.ALL
-                                },
-                                onCreateProject = { createDialogTemplate = "Blank" },
+                    BasicTextField(
+                        value = searchQuery,
+                        onValueChange = {
+                            searchQuery = it
+                            showTemplates = false
+                        },
+                        singleLine = true,
+                        textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
+                        cursorBrush = SolidColor(Color(0xFF335FFF)),
+                        modifier = Modifier.weight(1f),
+                        decorationBox = { field ->
+                            Row(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 240.dp)
-                            )
+                                    .height(34.dp)
+                                    .background(Color(0xFF1A1B20), RoundedCornerShape(10.dp))
+                                    .border(1.dp, Color(0xFF34363D), RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(Icons.Rounded.Search, contentDescription = null, tint = Color(0xFFB9BBC2), modifier = Modifier.size(17.dp))
+                                Box(modifier = Modifier.weight(1f)) {
+                                    if (searchQuery.isEmpty()) {
+                                        Text("ابحث عن مشروع...", color = Color(0xFF8A8D95), fontSize = 13.sp)
+                                    }
+                                    field()
+                                }
+                            }
                         }
-                    } else {
-                        items(
-                            items = filteredProjects,
-                            key = { it.id }
-                        ) { project ->
-                            ProjectCard(
-                                project = project,
-                                modifier = Modifier,
-                                onOpen = { onOpenProject(project.id) },
-                                onDuplicate = {
-                                    scope.launch {
-                                        val duplicatedName = withContext(Dispatchers.IO) {
-                                            val source = ProjectStorage.loadProject(context, project.id)
-                                                ?: return@withContext null
-                                            val now = System.currentTimeMillis()
-                                            val copyName = "${source.metadata.name} Copy"
-                                            val duplicated = source.deepCopy().copy(
-                                                metadata = source.metadata.copy(
-                                                    id = UUID.randomUUID().toString(),
-                                                    name = copyName,
-                                                    createdAtEpochMs = now,
-                                                    modifiedAtEpochMs = now
+                    )
+                    RuRoundButton(Icons.Rounded.Refresh, "تحديث") { refreshTrigger++ }
+                    RuRoundButton(Icons.Rounded.Settings, "الإعدادات", onOpenSettings)
+                    GoogleAccountChip(
+                        onMessage = { message -> scope.launch { snackbarHostState.showSnackbar(message) } },
+                        onRestored = { refreshTrigger++ }
+                    )
+                }
+                HorizontalDivider(color = Color(0xFF34363D))
+
+                Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                    Column(
+                        modifier = Modifier
+                            .width(190.dp)
+                            .fillMaxHeight()
+                            .background(Color(0xFF212327))
+                            .verticalScroll(rememberScrollState())
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        RuSideButton("مشروع جديد", Icons.Rounded.Add, Color(0xFF335FFF)) { createDialogTemplate = "Blank" }
+                        Spacer(modifier = Modifier.height(2.dp))
+                        RuSideButton("فتح ملف", Icons.Rounded.FileUpload, Color(0xFF2B2D33)) {
+                            filePicker.launch(arrayOf("*/*"))
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        RuNavItem("الأخيرة", Icons.Rounded.Schedule, !showTemplates && activeFilter == HubFilter.RECENT) {
+                            showTemplates = false
+                            activeFilter = HubFilter.RECENT
+                        }
+                        RuNavItem("القوالب", Icons.Rounded.GridView, showTemplates) { showTemplates = true }
+                        RuNavItem("كل المشاريع", Icons.Rounded.FolderOpen, !showTemplates && activeFilter == HubFilter.ALL) {
+                            showTemplates = false
+                            activeFilter = HubFilter.ALL
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        HorizontalDivider(color = Color(0xFF34363D))
+                        Spacer(modifier = Modifier.height(4.dp))
+                        RuSideButton(
+                            if (settings.unitSystem == UnitSystem.METERS) "الوحدة: أمتار" else "الوحدة: Studs",
+                            Icons.Rounded.Straighten,
+                            Color(0xFF2B2D33)
+                        ) {
+                            val nextUnit = if (settings.unitSystem == UnitSystem.METERS) UnitSystem.STUDS else UnitSystem.METERS
+                            onSettingsChanged(settings.copy(unitSystem = nextUnit))
+                        }
+                    }
+
+                    VerticalDivider(color = Color(0xFF34363D))
+
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 148.dp),
+                        modifier = Modifier.weight(1f).fillMaxHeight().padding(horizontal = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(top = 12.dp, bottom = 20.dp)
+                    ) {
+                        item(key = "title", span = { GridItemSpan(maxLineSpan) }) {
+                            val title = if (showTemplates) "القوالب" else if (activeFilter == HubFilter.RECENT) "المشاريع الأخيرة" else "كل المشاريع"
+                            val count = if (showTemplates) HUB_TEMPLATES.size else filteredProjects.size
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(title, color = Color.White, fontSize = 16.sp)
+                                Text(
+                                    text = count.toString(),
+                                    color = Color(0xFFB9BBC2),
+                                    fontSize = 11.sp,
+                                    modifier = Modifier
+                                        .background(Color(0xFF2B2D33), RoundedCornerShape(20.dp))
+                                        .padding(horizontal = 9.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        if (showTemplates) {
+                            items(items = HUB_TEMPLATES, key = { "template_" + it.id }) { spec ->
+                                RuCard(title = spec.title, subtitle = spec.subtitle, onClick = { createDialogTemplate = spec.id }) {
+                                    Icon(spec.icon, contentDescription = null, tint = Color(0xFF8FA6FF), modifier = Modifier.size(46.dp))
+                                }
+                            }
+                        } else if (filteredProjects.isEmpty()) {
+                            item(key = "hub_empty_state", span = { GridItemSpan(maxLineSpan) }) {
+                                Text(
+                                    text = if (projects.isEmpty()) "ما في مشاريع لسا. اضغط \"مشروع جديد\"." else "ما في نتائج للبحث.",
+                                    color = Color(0xFFB9BBC2),
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.padding(vertical = 24.dp)
+                                )
+                            }
+                        } else {
+                            items(items = filteredProjects, key = { it.id }) { project ->
+                                var menuOpen by remember { mutableStateOf(false) }
+                                RuCard(
+                                    title = project.name,
+                                    subtitle = "آخر تعديل " + formatRelativeTime(project.modifiedAtEpochMs),
+                                    onClick = { onOpenProject(project.id) },
+                                    corner = {
+                                        Box {
+                                            RuRoundButton(Icons.Rounded.MoreVert, "خيارات") { menuOpen = true }
+                                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                                DropdownMenuItem(
+                                                    text = { Text("نسخ") },
+                                                    onClick = {
+                                                        menuOpen = false
+                                                        scope.launch {
+                                                            val duplicatedName = withContext(Dispatchers.IO) {
+                                                                val source = ProjectStorage.loadProject(context, project.id)
+                                                                    ?: return@withContext null
+                                                                val now = System.currentTimeMillis()
+                                                                val copyName = "${source.metadata.name} Copy"
+                                                                val duplicated = source.deepCopy().copy(
+                                                                    metadata = source.metadata.copy(
+                                                                        id = UUID.randomUUID().toString(),
+                                                                        name = copyName,
+                                                                        createdAtEpochMs = now,
+                                                                        modifiedAtEpochMs = now
+                                                                    )
+                                                                )
+                                                                ProjectStorage.saveProject(context, duplicated)
+                                                                copyName
+                                                            }
+                                                            if (duplicatedName != null) {
+                                                                refreshTrigger++
+                                                                snackbarHostState.showSnackbar("تم النسخ باسم \"$duplicatedName\"")
+                                                            }
+                                                        }
+                                                    }
                                                 )
-                                            )
-                                            ProjectStorage.saveProject(context, duplicated)
-                                            copyName
-                                        }
-                                        if (duplicatedName != null) {
-                                            refreshTrigger++
-                                            snackbarHostState.showSnackbar("Duplicated as \"$duplicatedName\"")
+                                                DropdownMenuItem(
+                                                    text = { Text("حذف") },
+                                                    onClick = {
+                                                        menuOpen = false
+                                                        pendingDeleteProject = project
+                                                    }
+                                                )
+                                            }
                                         }
                                     }
-                                },
-                                onDelete = { pendingDeleteProject = project }
-                            )
+                                ) {
+                                    Text(project.name.take(1), color = Color.White, fontSize = 44.sp)
+                                }
+                            }
                         }
                     }
                 }
@@ -417,14 +493,14 @@ fun ProjectHubScreen(
             },
             title = {
                 Text(
-                    text = "Delete Project?",
+                    text = "حذف المشروع؟",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold
                 )
             },
             text = {
                 Text(
-                    text = "\"${target.name}\" and its .romodel scene data will be permanently removed from this device.",
+                    text = "سيتم حذف \"${target.name}\" وملف .romodel نهائيًا من هذا الجهاز.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -439,7 +515,7 @@ fun ProjectHubScreen(
                                 ProjectStorage.deleteProject(context, toDelete.id)
                             }
                             refreshTrigger++
-                            snackbarHostState.showSnackbar("Deleted \"${toDelete.name}\"")
+                            snackbarHostState.showSnackbar("تم حذف \"${toDelete.name}\"")
                         }
                     },
                     colors = ButtonDefaults.buttonColors(
@@ -447,12 +523,12 @@ fun ProjectHubScreen(
                         contentColor = MaterialTheme.colorScheme.onError
                     )
                 ) {
-                    Text("Delete")
+                    Text("حذف")
                 }
             },
             dismissButton = {
                 TextButton(onClick = { pendingDeleteProject = null }) {
-                    Text("Cancel")
+                    Text("إلغاء")
                 }
             }
         )
@@ -512,7 +588,7 @@ private fun StudioBrandSidebar(
                         maxLines = 1
                     )
                     Text(
-                        text = if (projectCount == 1) "1 saved scene" else "$projectCount saved scenes",
+                        text = if (projectCount == 1) "مشهد محفوظ: 1" else "المشاهد المحفوظة: $projectCount",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1
@@ -530,7 +606,7 @@ private fun StudioBrandSidebar(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.Settings,
-                            contentDescription = "Settings",
+                            contentDescription = "الإعدادات",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
                         )
@@ -551,7 +627,7 @@ private fun StudioBrandSidebar(
                 },
                 text = {
                     Text(
-                        text = "New Project",
+                        text = "مشروع جديد",
                         fontWeight = FontWeight.SemiBold
                     )
                 },
@@ -565,7 +641,7 @@ private fun StudioBrandSidebar(
             Spacer(modifier = Modifier.height(12.dp))
 
             Text(
-                text = "WORKSPACE",
+                text = "مساحة العمل",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontWeight = FontWeight.SemiBold,
@@ -575,7 +651,7 @@ private fun StudioBrandSidebar(
             NavigationDrawerItem(
                 label = {
                     Text(
-                        text = "All",
+                        text = "الكل",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = if (activeFilter == HubFilter.ALL) FontWeight.SemiBold else FontWeight.Medium
                     )
@@ -609,7 +685,7 @@ private fun StudioBrandSidebar(
             NavigationDrawerItem(
                 label = {
                     Text(
-                        text = "Recent",
+                        text = "الأخيرة",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = if (activeFilter == HubFilter.RECENT) FontWeight.SemiBold else FontWeight.Medium
                     )
@@ -668,7 +744,7 @@ private fun StudioBrandSidebar(
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Default Units",
+                            text = "وحدة القياس",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -687,7 +763,7 @@ private fun StudioBrandSidebar(
             // Theme Quick-Toggle
             val (themeIcon, themeLabel) = when (settings.themePreset) {
                 ThemePreset.DYNAMIC_MATERIAL_YOU -> Icons.Rounded.Palette to "Material You"
-                ThemePreset.STUDIO_DARK -> Icons.Rounded.DarkMode to "Studio Dark"
+                ThemePreset.STUDIO_DARK -> Icons.Rounded.DarkMode to "داكن"
                 ThemePreset.AMOLED_DARK -> Icons.Rounded.Contrast to "AMOLED Dark"
             }
 
@@ -713,7 +789,7 @@ private fun StudioBrandSidebar(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = themeIcon,
-                                contentDescription = "Toggle Theme",
+                                contentDescription = "تغيير المظهر",
                                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -721,7 +797,7 @@ private fun StudioBrandSidebar(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Theme",
+                            text = "المظهر",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -756,12 +832,12 @@ private fun StudioBrandSidebar(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Settings,
-                        contentDescription = "Studio Settings",
+                        contentDescription = "إعدادات الاستوديو",
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = "Studio Settings",
+                        text = "إعدادات الاستوديو",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -796,9 +872,9 @@ private fun HubTopHeader(
             )
             Text(
                 text = if (visibleCount == 1) {
-                    "1 3D scene ready to open"
+                    "مشهد واحد جاهز للفتح"
                 } else {
-                    "$visibleCount 3D scenes ready to open"
+                    "المشاهد الجاهزة: $visibleCount"
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -811,14 +887,14 @@ private fun HubTopHeader(
             singleLine = true,
             placeholder = {
                 Text(
-                    text = "Search projects...",
+                    text = "ابحث عن مشروع...",
                     style = MaterialTheme.typography.bodyMedium
                 )
             },
             leadingIcon = {
                 Icon(
                     imageVector = Icons.Rounded.Search,
-                    contentDescription = "Search",
+                    contentDescription = "بحث",
                     modifier = Modifier.size(20.dp)
                 )
             },
@@ -831,7 +907,7 @@ private fun HubTopHeader(
                     IconButton(onClick = { onSearchQueryChange("") }) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
-                            contentDescription = "Clear search",
+                            contentDescription = "مسح البحث",
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -1060,7 +1136,7 @@ private fun ProjectCard(
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = if (project.objectCount == 1) "1 object" else "${project.objectCount} objects",
+                            text = if (project.objectCount == 1) "مجسم واحد" else "المجسمات: ${project.objectCount}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1113,7 +1189,7 @@ private fun ProjectCard(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.ContentCopy,
-                                contentDescription = "Duplicate ${project.name}",
+                                contentDescription = "نسخ ${project.name}",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -1124,7 +1200,7 @@ private fun ProjectCard(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = "Delete ${project.name}",
+                                contentDescription = "حذف ${project.name}",
                                 tint = MaterialTheme.colorScheme.error,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -1176,9 +1252,9 @@ private fun HubEmptyState(
 
             Text(
                 text = if (hasAnyProjects) {
-                    "No matching projects"
+                    "لا توجد نتائج"
                 } else {
-                    "Create your first 3D scene"
+                    "أنشئ أول مشهد"
                 },
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
@@ -1189,11 +1265,11 @@ private fun HubEmptyState(
 
             Text(
                 text = if (hasAnyProjects && searchQuery.isNotBlank()) {
-                    "No saved .romodel projects matched \"$searchQuery\"."
+                    "لا يوجد مشروع يطابق \"$searchQuery\"."
                 } else if (hasAnyProjects) {
-                    "No recently modified scenes found."
+                    "لا توجد مشاهد معدلة مؤخرًا."
                 } else {
-                    "Pick a quick-start template above or launch a new studio scene to begin modeling, sculpting, and animating."
+                    "اختر قالبًا من الأعلى أو أنشئ مشهدًا جديدًا لتبدأ التصميم والنحت والتحريك."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1203,7 +1279,7 @@ private fun HubEmptyState(
 
             if (hasAnyProjects) {
                 FilledTonalButton(onClick = onClearSearch) {
-                    Text("Show All Projects")
+                    Text("عرض كل المشاريع")
                 }
             } else {
                 Button(onClick = onCreateProject) {
@@ -1213,7 +1289,7 @@ private fun HubEmptyState(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("New Project")
+                    Text("مشروع جديد")
                 }
             }
         }
@@ -1247,7 +1323,7 @@ private fun CreateProjectDialog(
         },
         title = {
             Text(
-                text = "New 3D Project",
+                text = "مشروع ثلاثي الأبعاد جديد",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold
             )
@@ -1260,14 +1336,14 @@ private fun CreateProjectDialog(
                 OutlinedTextField(
                     value = projectName,
                     onValueChange = { projectName = it },
-                    label = { Text("Project Name") },
+                    label = { Text("اسم المشروع") },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
 
                 Text(
-                    text = "Template",
+                    text = "القالب",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1317,7 +1393,7 @@ private fun CreateProjectDialog(
                 }
 
                 Text(
-                    text = "Unit System",
+                    text = "نظام القياس",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1347,38 +1423,123 @@ private fun CreateProjectDialog(
                 },
                 enabled = trimmedName.isNotEmpty()
             ) {
-                Text("Create & Open")
+                Text("إنشاء وفتح")
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text("إلغاء")
             }
         }
     )
 }
 
 private fun formatUnitLabel(unitSystem: UnitSystem): String = when (unitSystem) {
-    UnitSystem.METERS -> "Meters (m)"
-    UnitSystem.STUDS -> "Studs (st)"
+    UnitSystem.METERS -> "أمتار (m)"
+    UnitSystem.STUDS -> "ستَدز (st)"
 }
 
 private fun formatUnitBadge(unitSystem: UnitSystem): String = when (unitSystem) {
-    UnitSystem.METERS -> "METERS"
-    UnitSystem.STUDS -> "STUDS"
+    UnitSystem.METERS -> "أمتار"
+    UnitSystem.STUDS -> "ستَدز"
 }
 
 private fun formatRelativeTime(epochMs: Long): String {
-    if (epochMs <= 0L) return "Unknown"
+    if (epochMs <= 0L) return "غير معروف"
     val diffMs = (System.currentTimeMillis() - epochMs).coerceAtLeast(0L)
     val minutes = diffMs / 60_000L
     val hours = minutes / 60L
     val days = hours / 24L
     return when {
-        minutes < 1L -> "Just now"
-        minutes < 60L -> "${minutes}m ago"
-        hours < 24L -> "${hours}h ago"
-        days < 7L -> "${days}d ago"
+        minutes < 1L -> "الآن"
+        minutes < 60L -> "قبل ${minutes} دقيقة"
+        hours < 24L -> "قبل ${hours} ساعة"
+        days < 7L -> "قبل ${days} يوم"
         else -> SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date(epochMs))
+    }
+}
+
+@Composable
+private fun RuRoundButton(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .background(Color(0xFF2B2D33), RoundedCornerShape(17.dp))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(18.dp))
+    }
+}
+
+@Composable
+private fun RuSideButton(label: String, icon: ImageVector, color: Color, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(36.dp)
+            .background(color, RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(label, color = Color.White, fontSize = 13.sp, maxLines = 1)
+    }
+}
+
+@Composable
+private fun RuNavItem(label: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(36.dp)
+            .background(if (selected) Color(0xFF232F55) else Color.Transparent, RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .height(20.dp)
+                .background(if (selected) Color(0xFF335FFF) else Color.Transparent, RoundedCornerShape(2.dp))
+        )
+        Spacer(modifier = Modifier.width(9.dp))
+        Icon(icon, contentDescription = null, tint = if (selected) Color(0xFF335FFF) else Color(0xFFB9BBC2), modifier = Modifier.size(17.dp))
+        Spacer(modifier = Modifier.width(11.dp))
+        Text(label, color = Color.White, fontSize = 13.sp, maxLines = 1)
+    }
+}
+
+@Composable
+private fun RuCard(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    corner: @Composable () -> Unit = {},
+    thumbnail: @Composable () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFF212327))
+            .border(1.dp, Color(0xFF34363D), RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1.15f)
+                .background(Brush.verticalGradient(listOf(Color(0xFF1D1E24), Color(0xFF262B36))))
+        ) {
+            Box(modifier = Modifier.align(Alignment.Center)) { thumbnail() }
+            Box(modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)) { corner() }
+        }
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+            Text(title, color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, color = Color(0xFF9A9DA5), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }

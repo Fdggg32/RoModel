@@ -81,6 +81,12 @@ private fun clearLastCrash(context: Context) {
 }
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: android.content.Context) {
+        val config = android.content.res.Configuration(newBase.resources.configuration)
+        config.densityDpi = (config.densityDpi * 0.77f).toInt()
+        super.attachBaseContext(newBase.createConfigurationContext(config))
+    }
+
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -154,6 +160,11 @@ private fun RoModelRoot() {
         showSettings = false
     }
 
+    BackHandler(enabled = !showSettings && activeProjectId != null) {
+        studioViewModel.saveProject()
+        activeProjectId = null
+    }
+
     val destination: AppDestination = when {
         !settings.setupComplete -> AppDestination.Setup
         activeProjectId == null -> AppDestination.ProjectHub
@@ -190,6 +201,11 @@ private fun RoModelRoot() {
                         is AppDestination.ProjectHub -> {
                             ProjectHubScreen(
                                 settings = settings,
+                                onImportFile = { projectId, uris ->
+                                    studioViewModel.pendingImport = uris
+                                    studioViewModel.loadProject(projectId)
+                                    activeProjectId = projectId
+                                },
                                 onOpenProject = { projectId ->
                                     studioViewModel.loadProject(projectId)
                                     activeProjectId = projectId
@@ -251,7 +267,7 @@ private fun RoModelRoot() {
                     clearLastCrash(context)
                     crashText = null
                 },
-                title = { Text("Previous Session Crash Report") },
+                title = { Text("تقرير العطل السابق") },
                 text = {
                     Text(
                         text = text,
@@ -267,7 +283,7 @@ private fun RoModelRoot() {
                             crashText = null
                         }
                     ) {
-                        Text("Dismiss")
+                        Text("إغلاق")
                     }
                 }
             )

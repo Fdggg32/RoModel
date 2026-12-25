@@ -132,7 +132,8 @@ fun FilamentViewportHost(
     onTouchEvent: (MotionEvent) -> Boolean,
     onFpsUpdate: (Int) -> Unit,
     onFilamentUnavailable: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    extraSelectedIds: Set<String> = emptySet()
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -155,6 +156,10 @@ fun FilamentViewportHost(
         selectedNode?.mesh?.let { buildSelectedOutlineCache(it) }
     }
     val currentSelectedOutlineCache by rememberUpdatedState(selectedOutlineCache)
+    val currentExtraSelectedIds by rememberUpdatedState(extraSelectedIds)
+    val extraMeshes = extraSelectedIds.mapNotNull { scene.findNode(it)?.mesh }
+    val extraOutlineCaches = remember(extraMeshes) { extraMeshes.map { buildSelectedOutlineCache(it) } }
+    val currentExtraOutlineCaches by rememberUpdatedState(extraOutlineCaches)
 
     var overlayFrameTick by remember { mutableLongStateOf(0L) }
     var initFailed by remember { mutableStateOf(false) }
@@ -522,6 +527,22 @@ fun FilamentViewportHost(
                 }
             }
 
+            for (extraId in currentExtraSelectedIds) {
+                val extra = currentScene.findNode(extraId) ?: continue
+                if (!extra.visible || extraId == selId) continue
+                drawSelectedOutlineOverlay(
+                    scene = currentScene,
+                    node = extra,
+                    outlineCache = currentExtraOutlineCaches.firstOrNull { it.mesh === extra.mesh },
+                    vp = vp,
+                    eye = eye,
+                    width = w,
+                    height = h,
+                    outlineColor = Color(currentSettings.outlineColorHex),
+                    strokeWidth = (2.4f * currentSettings.outlineThickness).coerceIn(1.2f, 6.0f)
+                )
+            }
+
             // 3. 3D Light Icons for all visible light nodes
             drawLightIconsOverlay(
                 scene = currentScene,
@@ -625,6 +646,10 @@ private class FilamentSession private constructor(
 
             view.scene = filamentScene
             view.camera = filamentCamera
+            filamentRenderer.clearOptions = filamentRenderer.clearOptions.apply {
+                clear = true
+                setClearColor(0.0, 0.0, 0.0, 1.0)
+            }
 
             // Disable automatic dynamic resolution downgrade; use explicit settings.renderScale instead
             view.dynamicResolutionOptions = view.dynamicResolutionOptions.apply {
@@ -751,7 +776,7 @@ private class FilamentSession private constructor(
         runCatching {
             // Destroy previous light entities cleanly
             for (entity in activeLightEntities) {
-                filamentScene.removeEntity(entity)
+                filamentScene.remove(entity)
                 engine.destroyEntity(entity)
                 EntityManager.get().destroy(entity)
             }
@@ -1017,8 +1042,8 @@ private class FilamentSession private constructor(
                     ToneMappingMode.ACES_FILMIC -> ToneMapper.ACES()
                     ToneMappingMode.AGX -> ToneMapper.Agx()
                     ToneMappingMode.FILMIC -> ToneMapper.Filmic()
-                    ToneMappingMode.PBR_NEUTRAL -> ToneMapper.PBRNeutralToneMapper()
-                    ToneMappingMode.GT7 -> ToneMapper.GT7ToneMapper()
+                    ToneMappingMode.PBR_NEUTRAL -> ToneMapper.PBRNeutral()
+                    ToneMappingMode.GT7 -> ToneMapper.GT7()
                     ToneMappingMode.GENERIC -> ToneMapper.Generic()
                     ToneMappingMode.LINEAR -> ToneMapper.Linear()
                 }
@@ -1211,7 +1236,7 @@ private class FilamentSession private constructor(
                 currentAsset = null
             }
             for (entity in activeLightEntities) {
-                filamentScene.removeEntity(entity)
+                filamentScene.remove(entity)
                 engine.destroyEntity(entity)
                 EntityManager.get().destroy(entity)
             }
@@ -1257,7 +1282,7 @@ private class FilamentSession private constructor(
             .levels(CUBEMAP_LEVELS)
             .sampler(Texture.Sampler.SAMPLER_CUBEMAP)
             .format(Texture.InternalFormat.RGBA8)
-            .usage(Texture.Usage.SAMPLEABLE or Texture.Usage.GEN_MIPMAPPABLE)
+            .usage(Texture.Usage.SAMPLEABLE or Texture.Usage.UPLOADABLE or Texture.Usage.GEN_MIPMAPPABLE)
             .build(engine)
 
         val faceBytes = CUBEMAP_SIZE * CUBEMAP_SIZE * 4
@@ -1324,7 +1349,7 @@ private class FilamentSession private constructor(
         buf.flip()
 
         val pbd = Texture.PixelBufferDescriptor(buf, Texture.Format.RGBA, Texture.Type.UBYTE)
-        tex.setImage(engine, 0, pbd, faceOffsets)
+        tex.setImage(engine, 0, 0, 0, 0, CUBEMAP_SIZE, CUBEMAP_SIZE, 6, pbd)
         tex.generateMipmaps(engine)
         return tex
     }

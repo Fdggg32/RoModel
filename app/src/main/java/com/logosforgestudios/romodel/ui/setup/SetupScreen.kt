@@ -112,14 +112,14 @@ private enum class SetupStep(
 ) {
     HARDWARE(
         index = 0,
-        title = "Hardware & Engine",
-        subtitle = "ABI, OpenGL ES 3.0 & C++17 check",
+        title = "الجهاز والمحرك",
+        subtitle = "فحص المعالج والرسومات",
         icon = Icons.Rounded.DeveloperBoard
     ),
     STUDIO_CONFIG(
         index = 1,
-        title = "Studio Defaults",
-        subtitle = "Units, theme & grid snapping",
+        title = "الإعدادات الافتراضية",
+        subtitle = "الوحدات والمظهر والمحاذاة",
         icon = Icons.Rounded.Tune
     )
 }
@@ -170,7 +170,7 @@ fun SetupScreen(
                     context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
                 val configInfo = activityManager?.deviceConfigurationInfo
                 val reqGlEsVersion = configInfo?.reqGlEsVersion ?: 0
-                val glEsVersion = configInfo?.glEsVersion ?: "Unknown"
+                val glEsVersion = configInfo?.glEsVersion ?: "غير معروف"
                 val supportsGlEs3 = reqGlEsVersion >= 0x30000
                 val glRenderer = if (supportsGlEs3) {
                     "OpenGL ES $glEsVersion Hardware Pipeline"
@@ -203,7 +203,7 @@ fun SetupScreen(
             }.getOrElse { throwable ->
                 SetupDiagnostics(
                     isRunning = false,
-                    errorMessage = throwable.message ?: "Hardware inspection failed"
+                    errorMessage = throwable.message ?: "فشل فحص الجهاز"
                 )
             }
         }
@@ -385,7 +385,7 @@ private fun SetupSideRail(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Native Android 3D Studio",
+                            text = "استوديو ثلاثي الأبعاد للأندرويد",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -435,25 +435,25 @@ private fun SetupSideRail(
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = "Active Profile",
+                            text = "الإعداد الحالي",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                     SummaryRow(
-                        label = "Units",
-                        value = if (unitSystem == UnitSystem.STUDS) "Studs (RuStudio)" else "Meters (Metric)"
+                        label = "الوحدات",
+                        value = if (unitSystem == UnitSystem.STUDS) "ستَدز (RuStudio)" else "أمتار"
                     )
                     SummaryRow(
-                        label = "Theme",
+                        label = "المظهر",
                         value = themePresetLabel(themePreset)
                     )
                     SummaryRow(
-                        label = "Snap",
+                        label = "المحاذاة",
                         value = if (snapToGrid) {
                             "${formatStep(gridStep)} ${unitSuffix(unitSystem)} / ${angleSnapDeg.toInt()}°"
                         } else {
-                            "Free (${formatStep(gridStep)} ${unitSuffix(unitSystem)} grid)"
+                            "حر (شبكة ${formatStep(gridStep)} ${unitSuffix(unitSystem)})"
                         }
                     )
                 }
@@ -522,7 +522,7 @@ private fun StepRailItem(
                     if (isCompleted && !isActive) {
                         Icon(
                             imageVector = Icons.Rounded.Check,
-                            contentDescription = "Verified",
+                            contentDescription = "تم التحقق",
                             tint = MaterialTheme.colorScheme.onTertiaryContainer,
                             modifier = Modifier.size(16.dp)
                         )
@@ -617,12 +617,12 @@ private fun HardwareVerificationPane(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Hardware & Native Engine Check",
+                        text = "فحص الجهاز والمحرك",
                         style = MaterialTheme.typography.headlineSmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Live verification of CPU ABI, memory, storage, OpenGL ES 3.0, and C++17 mesh kernel.",
+                        text = "فحص المعالج والذاكرة والتخزين والرسومات.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -638,12 +638,12 @@ private fun HardwareVerificationPane(
                         else -> VerificationState.WARNING
                     },
                     label = when {
-                        diagnostics.isRunning -> "Inspecting"
-                        diagnostics.errorMessage != null -> "Check Error"
+                        diagnostics.isRunning -> "جارٍ الفحص"
+                        diagnostics.errorMessage != null -> "خطأ في الفحص"
                         diagnostics.supportsOpenGlEs3 &&
                             diagnostics.nativeSelfTestPassed &&
-                            diagnostics.workspaceInitialized -> "Ready"
-                        else -> "Attention"
+                            diagnostics.workspaceInitialized -> "جاهز"
+                        else -> "تنبيه"
                     }
                 )
             }
@@ -689,15 +689,15 @@ private fun HardwareVerificationPane(
                 HardwareMetricCard(
                     modifier = Modifier.weight(1f),
                     icon = Icons.Rounded.DeveloperBoard,
-                    title = "CPU Architecture",
-                    primaryValue = if (diagnostics.isRunning) "Detecting..." else abiValue,
+                    title = "بنية المعالج",
+                    primaryValue = if (diagnostics.isRunning) "جارٍ التعرف..." else abiValue,
                     detail = if (report != null) {
-                        "${report.cpuCores} cores • ABIs: ${report.abiList}"
+                        "الأنوية: ${report.cpuCores} • ${report.abiList}"
                     } else {
-                        "Reading processor topology"
+                        "قراءة معلومات المعالج"
                     },
                     state = abiState,
-                    chipText = if (diagnostics.isRunning) "Scanning" else abiValue
+                    chipText = if (diagnostics.isRunning) "جارٍ المسح" else abiValue
                 )
 
                 val ramState = when {
@@ -709,19 +709,19 @@ private fun HardwareVerificationPane(
                 HardwareMetricCard(
                     modifier = Modifier.weight(1f),
                     icon = Icons.Rounded.Memory,
-                    title = "System Memory",
-                    primaryValue = if (report != null) formatMegabytes(report.totalRamMb) else "Detecting...",
+                    title = "ذاكرة النظام",
+                    primaryValue = if (report != null) formatMegabytes(report.totalRamMb) else "جارٍ التعرف...",
                     detail = if (report != null) {
-                        "Available for high-poly meshes & undo history"
+                        "متاحة للمجسمات الكبيرة والتراجع"
                     } else {
-                        "Querying ActivityManager memory info"
+                        "قراءة معلومات الذاكرة"
                     },
                     state = ramState,
                     chipText = when (ramState) {
-                        VerificationState.RUNNING -> "Scanning"
-                        VerificationState.PASSED -> "Optimal"
-                        VerificationState.WARNING -> "Low RAM"
-                        VerificationState.FAILED -> "Error"
+                        VerificationState.RUNNING -> "جارٍ المسح"
+                        VerificationState.PASSED -> "ممتاز"
+                        VerificationState.WARNING -> "ذاكرة قليلة"
+                        VerificationState.FAILED -> "خطأ"
                     }
                 )
             }
@@ -740,21 +740,21 @@ private fun HardwareVerificationPane(
                 HardwareMetricCard(
                     modifier = Modifier.weight(1f),
                     icon = Icons.Rounded.Storage,
-                    title = "Workspace Storage",
-                    primaryValue = if (report != null) "${formatMegabytes(report.freeStorageMb)} free" else "Detecting...",
+                    title = "تخزين المشاريع",
+                    primaryValue = if (report != null) "المتاح: ${formatMegabytes(report.freeStorageMb)}" else "جارٍ التعرف...",
                     detail = if (diagnostics.workspaceInitialized) {
-                        "Initialized at ${diagnostics.workspacePath}"
+                        "تم الإعداد في ${diagnostics.workspacePath}"
                     } else if (diagnostics.isRunning) {
-                        "Initializing local project directories"
+                        "جارٍ إعداد مجلدات المشاريع"
                     } else {
-                        "Workspace directory could not be initialized"
+                        "تعذر إنشاء مجلد المشاريع"
                     },
                     state = storageState,
                     chipText = when (storageState) {
-                        VerificationState.RUNNING -> "Preparing"
-                        VerificationState.PASSED -> "Initialized"
-                        VerificationState.WARNING -> "Low Space"
-                        VerificationState.FAILED -> "Unavailable"
+                        VerificationState.RUNNING -> "جارٍ التحضير"
+                        VerificationState.PASSED -> "تم الإعداد"
+                        VerificationState.WARNING -> "مساحة قليلة"
+                        VerificationState.FAILED -> "غير متاح"
                     }
                 )
 
@@ -767,21 +767,21 @@ private fun HardwareVerificationPane(
                 HardwareMetricCard(
                     modifier = Modifier.weight(1f),
                     icon = Icons.Rounded.Speed,
-                    title = "OpenGL ES Viewport",
-                    primaryValue = if (report != null) "GLES ${report.glVersion}" else "Detecting...",
+                    title = "عرض OpenGL ES",
+                    primaryValue = if (report != null) "GLES ${report.glVersion}" else "جارٍ التعرف...",
                     detail = if (report != null && diagnostics.supportsOpenGlEs3) {
-                        "${report.glRenderer} verified"
+                        "تم التحقق: ${report.glRenderer}"
                     } else if (diagnostics.isRunning) {
-                        "Checking GPU context capability"
+                        "فحص معالج الرسومات"
                     } else {
-                        "OpenGL ES 3.0 required for hardware viewport"
+                        "يلزم OpenGL ES 3.0"
                     },
                     state = glesState,
                     chipText = when (glesState) {
-                        VerificationState.RUNNING -> "Checking"
+                        VerificationState.RUNNING -> "جارٍ الفحص"
                         VerificationState.PASSED -> "ES 3.0+"
-                        VerificationState.WARNING -> "Unknown"
-                        VerificationState.FAILED -> "Unsupported"
+                        VerificationState.WARNING -> "غير معروف"
+                        VerificationState.FAILED -> "غير مدعوم"
                     }
                 )
             }
@@ -796,24 +796,24 @@ private fun HardwareVerificationPane(
             HardwareMetricCard(
                 modifier = Modifier.fillMaxWidth(),
                 icon = Icons.Rounded.FolderOpen,
-                title = "Native C++17 Mesh Kernel (romodel_native)",
+                title = "نواة المجسمات C++17",
                 primaryValue = when {
-                    diagnostics.isRunning -> "Running Möller–Trumbore raycast self-test..."
+                    diagnostics.isRunning -> "جارٍ الاختبار الذاتي..."
                     diagnostics.nativeSelfTestPassed && diagnostics.nativeLibraryLoaded ->
-                        "Native JNI C++17 Self-Test Passed"
+                        "نجح اختبار المحرك"
                     diagnostics.nativeSelfTestPassed ->
-                        "Kotlin Fallback Self-Test Passed (JNI unavailable)"
-                    else -> "Mesh Engine Self-Test Failed"
+                        "نجح اختبار المحرك البديل"
+                    else -> "فشل اختبار المحرك"
                 },
                 detail = diagnostics.nativeEngineInfo.ifBlank {
-                    "Verifying native ray-triangle picking, area-weighted normals, and sculpt kernels"
+                    "التحقق من التحديد والنحت"
                 },
                 state = nativeState,
                 chipText = when (nativeState) {
-                    VerificationState.RUNNING -> "Testing"
-                    VerificationState.PASSED -> "C++17 Active"
-                    VerificationState.WARNING -> "Fallback"
-                    VerificationState.FAILED -> "Failed"
+                    VerificationState.RUNNING -> "جارٍ الاختبار"
+                    VerificationState.PASSED -> "C++17 يعمل"
+                    VerificationState.WARNING -> "بديل"
+                    VerificationState.FAILED -> "فشل"
                 }
             )
         }
@@ -836,7 +836,7 @@ private fun HardwareVerificationPane(
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Re-run Checks")
+                Text("إعادة الفحص")
             }
 
             Button(
@@ -844,7 +844,7 @@ private fun HardwareVerificationPane(
                 enabled = !diagnostics.isRunning,
                 contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp)
             ) {
-                Text("Configure Studio")
+                Text("إعداد الاستوديو")
                 Spacer(modifier = Modifier.width(8.dp))
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
@@ -1047,12 +1047,12 @@ private fun StudioConfigurationPane(
         ) {
             Column {
                 Text(
-                    text = "Studio Configuration",
+                    text = "إعدادات الاستوديو",
                     style = MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Set your default scene units, Material You theme, and precision snapping.",
+                    text = "اختر الوحدات والمظهر والمحاذاة.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1060,22 +1060,22 @@ private fun StudioConfigurationPane(
 
             // 1. Unit System Section
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionLabel(icon = Icons.Rounded.Straighten, title = "Unit System")
+                SectionLabel(icon = Icons.Rounded.Straighten, title = "نظام القياس")
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     SelectableOptionCard(
                         modifier = Modifier.weight(1f),
-                        title = "Studs (RuStudio / Roblox)",
-                        subtitle = "1 stud grid • R6/R15 & .rbxmx ready",
+                        title = "ستَدز (RuStudio / Roblox)",
+                        subtitle = "شبكة 1 ستَد • يدعم R6/R15 و rbxmx",
                         selected = unitSystem == UnitSystem.STUDS,
                         onClick = { onUnitSystemChange(UnitSystem.STUDS) }
                     )
                     SelectableOptionCard(
                         modifier = Modifier.weight(1f),
-                        title = "Meters (Metric)",
-                        subtitle = "1.0 m scale • .glb, .obj & .stl standard",
+                        title = "أمتار",
+                        subtitle = "مقياس 1 متر • glb و obj و stl",
                         selected = unitSystem == UnitSystem.METERS,
                         onClick = { onUnitSystemChange(UnitSystem.METERS) }
                     )
@@ -1084,7 +1084,7 @@ private fun StudioConfigurationPane(
 
             // 2. Theme Preset Section
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionLabel(icon = Icons.Rounded.Palette, title = "Theme Preset (Live Preview)")
+                SectionLabel(icon = Icons.Rounded.Palette, title = "المظهر (معاينة مباشرة)")
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1093,24 +1093,24 @@ private fun StudioConfigurationPane(
                         modifier = Modifier.weight(1f),
                         title = "Material You",
                         subtitle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            "Wallpaper dynamic colors"
+                            "ألوان خلفية الهاتف"
                         } else {
-                            "Adaptive Studio fallback"
+                            "ألوان بديلة"
                         },
                         selected = themePreset == ThemePreset.DYNAMIC_MATERIAL_YOU,
                         onClick = { onThemePresetChange(ThemePreset.DYNAMIC_MATERIAL_YOU) }
                     )
                     SelectableOptionCard(
                         modifier = Modifier.weight(1f),
-                        title = "Studio Dark",
-                        subtitle = "Obsidian, amber & cyan",
+                        title = "داكن",
+                        subtitle = "أسود وكهرماني وسماوي",
                         selected = themePreset == ThemePreset.STUDIO_DARK,
                         onClick = { onThemePresetChange(ThemePreset.STUDIO_DARK) }
                     )
                     SelectableOptionCard(
                         modifier = Modifier.weight(1f),
-                        title = "AMOLED Black",
-                        subtitle = "Pure #000000 OLED",
+                        title = "أسود AMOLED",
+                        subtitle = "أسود تام",
                         selected = themePreset == ThemePreset.AMOLED_DARK,
                         onClick = { onThemePresetChange(ThemePreset.AMOLED_DARK) }
                     )
@@ -1146,12 +1146,12 @@ private fun StudioConfigurationPane(
                             )
                             Column {
                                 Text(
-                                    text = "Snap to Grid by Default",
+                                    text = "المحاذاة مفعلة افتراضيًا",
                                     style = MaterialTheme.typography.titleSmall,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Quantize gizmo movement and rotation to crisp increments",
+                                    text = "التحريك والتدوير بخطوات ثابتة",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -1172,7 +1172,7 @@ private fun StudioConfigurationPane(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = "Grid Increment (${unitSuffix(unitSystem)})",
+                                text = "خطوة الشبكة (${unitSuffix(unitSystem)})",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1207,7 +1207,7 @@ private fun StudioConfigurationPane(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = "Rotation Snap",
+                                text = "خطوة التدوير",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1259,7 +1259,7 @@ private fun StudioConfigurationPane(
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Back")
+                Text("رجوع")
             }
 
             Button(
@@ -1274,7 +1274,7 @@ private fun StudioConfigurationPane(
                         color = MaterialTheme.colorScheme.onPrimary
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Saving...")
+                    Text("جارٍ الحفظ...")
                 } else {
                     Icon(
                         imageVector = Icons.Rounded.RocketLaunch,
@@ -1282,7 +1282,7 @@ private fun StudioConfigurationPane(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Enter RoModel Studio")
+                    Text("دخول الاستوديو")
                 }
             }
         }
@@ -1388,7 +1388,7 @@ private fun SelectableOptionCard(
                     if (selected) {
                         Icon(
                             imageVector = Icons.Rounded.CheckCircle,
-                            contentDescription = "Selected",
+                            contentDescription = "محدد",
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(16.dp)
                         )
@@ -1412,8 +1412,8 @@ private fun SelectableOptionCard(
 
 private fun themePresetLabel(preset: ThemePreset): String = when (preset) {
     ThemePreset.DYNAMIC_MATERIAL_YOU -> "Material You"
-    ThemePreset.STUDIO_DARK -> "Studio Dark"
-    ThemePreset.AMOLED_DARK -> "AMOLED Black"
+    ThemePreset.STUDIO_DARK -> "داكن"
+    ThemePreset.AMOLED_DARK -> "أسود AMOLED"
 }
 
 private fun unitSuffix(unitSystem: UnitSystem): String = when (unitSystem) {

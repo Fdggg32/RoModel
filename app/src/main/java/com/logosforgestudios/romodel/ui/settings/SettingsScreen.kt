@@ -91,23 +91,23 @@ private enum class SettingsCategory(
     val icon: ImageVector
 ) {
     VIDEO_GRAPHICS(
-        title = "Video & Graphics",
-        subtitle = "Renderer, resolution, FPS & shadows",
+        title = "الفيديو والرسومات",
+        subtitle = "المحرك والدقة والإطارات والظلال",
         icon = Icons.Rounded.DisplaySettings
     ),
     VIEWPORT_CONTROLS(
-        title = "Viewport & Controls",
-        subtitle = "Gizmos, camera, outline & snapping",
+        title = "العرض والتحكم",
+        subtitle = "أدوات التحريك والكاميرا والتحديد والمحاذاة",
         icon = Icons.Rounded.Tune
     ),
     APPEARANCE_WORKSPACE(
-        title = "Appearance & Workspace",
-        subtitle = "Theme, units, autosave & undo stack",
+        title = "المظهر ومساحة العمل",
+        subtitle = "المظهر والوحدات والحفظ التلقائي والتراجع",
         icon = Icons.Rounded.Palette
     ),
     SYSTEM_MEMORY(
-        title = "System & Memory",
-        subtitle = "Heap, RAM, native C++17 & display",
+        title = "النظام والذاكرة",
+        subtitle = "الذاكرة والمعالج والشاشة",
         icon = RoModelIcons.RamChip
     )
 }
@@ -118,11 +118,11 @@ private data class OutlineColorPreset(
 )
 
 private val OUTLINE_COLOR_SWATCHES = listOf(
-    OutlineColorPreset("Blue", 0xFF4DA3FFL),
-    OutlineColorPreset("Cyan", 0xFF22D3EEL),
-    OutlineColorPreset("Mint", 0xFF34D399L),
-    OutlineColorPreset("Violet", 0xFFA78BFAL),
-    OutlineColorPreset("White", 0xFFFFFFFFL)
+    OutlineColorPreset("أزرق", 0xFF4DA3FFL),
+    OutlineColorPreset("سماوي", 0xFF22D3EEL),
+    OutlineColorPreset("نعناعي", 0xFF34D399L),
+    OutlineColorPreset("بنفسجي", 0xFFA78BFAL),
+    OutlineColorPreset("أبيض", 0xFFFFFFFFL)
 )
 
 @Composable
@@ -159,13 +159,13 @@ fun SettingsScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "Back",
+                                contentDescription = "رجوع",
                                 tint = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
                         Text(
-                            text = "RoModel Settings",
+                            text = "إعدادات RoModel",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -258,7 +258,7 @@ private fun SettingsCategoryRail(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
-                text = "CATEGORIES",
+                text = "الأقسام",
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -365,7 +365,7 @@ private fun VideoGraphicsPane(
     }
     val fpsOptions = remember {
         listOf(
-            0 to "Unlimited (Max Hz)",
+            0 to "بلا حد",
             120 to "120 FPS",
             90 to "90 FPS",
             60 to "60 FPS"
@@ -373,10 +373,10 @@ private fun VideoGraphicsPane(
     }
     val qualityOptions = remember {
         listOf(
-            FilamentQuality.LOW to "Low",
-            FilamentQuality.MEDIUM to "Medium",
-            FilamentQuality.HIGH to "High",
-            FilamentQuality.ULTRA to "Ultra"
+            FilamentQuality.LOW to "منخفض",
+            FilamentQuality.MEDIUM to "متوسط",
+            FilamentQuality.HIGH to "عالي",
+            FilamentQuality.ULTRA to "فائق"
         )
     }
     val shadowTypeOptions = remember {
@@ -397,7 +397,7 @@ private fun VideoGraphicsPane(
     }
     val msaaOptions = remember {
         listOf(
-            0 to "Off",
+            0 to "متوقف",
             2 to "2x",
             4 to "4x"
         )
@@ -411,8 +411,8 @@ private fun VideoGraphicsPane(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         SettingsPaneHeader(
-            title = "Video & Graphics",
-            subtitle = "Configure PBR rendering backend, viewport resolution scale, frame pacing, and global Filament pipeline options."
+            title = "الفيديو والرسومات",
+            subtitle = "إعداد محرك الرسم ودقة العرض وعدد الإطارات."
         )
 
         // Live Engine Status Banner + 1-Tap Studio Quality Presets
@@ -468,13 +468,13 @@ private fun VideoGraphicsPane(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     val quickPresets = listOf(
-                        "Performance" to { s: StudioSettings ->
+                        "الأداء" to { s: StudioSettings ->
                             s.copy(renderScale = 0.75f, shadowMapSize = 1024, shadowType = FilamentShadowType.PCF, aoQuality = FilamentQuality.LOW, hdrQuality = FilamentQuality.MEDIUM, msaaSamples = 0, fxaaEnabled = true, ssrEnabled = false)
                         },
-                        "Balanced" to { s: StudioSettings ->
+                        "متوازن" to { s: StudioSettings ->
                             s.copy(renderScale = 1.0f, shadowMapSize = 2048, shadowType = FilamentShadowType.DPCF, aoQuality = FilamentQuality.MEDIUM, hdrQuality = FilamentQuality.HIGH, msaaSamples = 0, fxaaEnabled = true, ssrEnabled = false)
                         },
-                        "Studio High" to { s: StudioSettings ->
+                        "جودة عالية" to { s: StudioSettings ->
                             s.copy(renderScale = 1.0f, shadowMapSize = 2048, shadowType = FilamentShadowType.PCSS, aoQuality = FilamentQuality.HIGH, hdrQuality = FilamentQuality.HIGH, msaaSamples = 2, fxaaEnabled = true, ssrEnabled = true)
                         },
                         "Ultra 4K" to { s: StudioSettings ->
@@ -509,8 +509,8 @@ private fun VideoGraphicsPane(
 
         // Graphics Backend
         SettingsCard(
-            title = "Graphics Backend",
-            subtitle = "Select the GPU driver path used by the 3D viewport."
+            title = "محرك الرسومات",
+            subtitle = "اختر طريقة تشغيل معالج الرسومات."
         ) {
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -535,8 +535,8 @@ private fun VideoGraphicsPane(
 
         // Render Resolution Scale
         SettingsCard(
-            title = "Render Resolution Scale",
-            subtitle = "Live viewport buffer: $scaledW × $scaledH px (Native: ${dm.widthPixels} × ${dm.heightPixels} px)"
+            title = "مقياس دقة العرض",
+            subtitle = "دقة العرض: $scaledW × $scaledH (الأصلية: ${dm.widthPixels} × ${dm.heightPixels})"
         ) {
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -559,8 +559,8 @@ private fun VideoGraphicsPane(
 
         // Frame Rate Target
         SettingsCard(
-            title = "Frame Rate Target",
-            subtitle = "Cap viewport refresh rate or run unlocked at maximum display Hz."
+            title = "عدد الإطارات المطلوب",
+            subtitle = "حدد عدد الإطارات أو اتركه بأقصى سرعة للشاشة."
         ) {
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -579,8 +579,8 @@ private fun VideoGraphicsPane(
 
         // HDR Color Buffer Quality
         SettingsCard(
-            title = "HDR Color Buffer Quality",
-            subtitle = "Precision of the floating-point HDR render target used for lighting and post-processing."
+            title = "جودة ألوان HDR",
+            subtitle = "دقة الألوان المستخدمة في الإضاءة والمؤثرات."
         ) {
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -599,11 +599,11 @@ private fun VideoGraphicsPane(
 
         // Shadows
         SettingsCard(
-            title = "Shadows",
-            subtitle = "Configure Filament shadow filtering algorithm and shadow map resolution."
+            title = "الظلال",
+            subtitle = "إعداد نوع الظلال ودقتها."
         ) {
             Text(
-                text = "Shadow Type",
+                text = "نوع الظل",
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurface
@@ -625,7 +625,7 @@ private fun VideoGraphicsPane(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
             Text(
-                text = "Shadow Map Size",
+                text = "دقة خريطة الظل",
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurface
@@ -648,8 +648,8 @@ private fun VideoGraphicsPane(
 
         // Anti-Aliasing & Post-Pipeline
         SettingsCard(
-            title = "Anti-Aliasing & Post-Pipeline",
-            subtitle = "Control hardware MSAA, post-process anti-aliasing, and temporal dithering."
+            title = "تنعيم الحواف",
+            subtitle = "التحكم بطرق تنعيم الحواف."
         ) {
             Text(
                 text = "MSAA",
@@ -675,21 +675,21 @@ private fun VideoGraphicsPane(
 
             SettingsInlineToggleRow(
                 title = "FXAA",
-                subtitle = "Fast approximate anti-aliasing pass for smoothing high-contrast edges",
+                subtitle = "تنعيم سريع للحواف الحادة",
                 checked = settings.fxaaEnabled,
                 onCheckedChange = { checked -> onSettingsChanged(settings.copy(fxaaEnabled = checked)) }
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
             SettingsInlineToggleRow(
-                title = "TAA (Temporal AA)",
-                subtitle = "Temporal anti-aliasing using sub-pixel jitter and frame history reprojection",
+                title = "تنعيم زمني (TAA)",
+                subtitle = "تنعيم الحواف بالاعتماد على الإطارات السابقة",
                 checked = settings.taaEnabled,
                 onCheckedChange = { checked -> onSettingsChanged(settings.copy(taaEnabled = checked)) }
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
             SettingsInlineToggleRow(
-                title = "Temporal Dithering",
-                subtitle = "Reduce color banding in smooth gradients and dark studio backdrops",
+                title = "التمويه الزمني",
+                subtitle = "تقليل خطوط التدرج في الخلفيات",
                 checked = settings.ditheringEnabled,
                 onCheckedChange = { checked -> onSettingsChanged(settings.copy(ditheringEnabled = checked)) }
             )
@@ -697,11 +697,11 @@ private fun VideoGraphicsPane(
 
         // Ambient Occlusion & Reflections
         SettingsCard(
-            title = "Ambient Occlusion & Reflections",
-            subtitle = "Configure screen-space occlusion quality, reflections, and culling optimizations."
+            title = "ظلال الزوايا والانعكاسات",
+            subtitle = "جودة ظلال الزوايا والانعكاسات وتحسين الأداء."
         ) {
             Text(
-                text = "AO Quality",
+                text = "جودة ظلال الزوايا",
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurface
@@ -723,22 +723,22 @@ private fun VideoGraphicsPane(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
             SettingsInlineToggleRow(
-                title = "Screen-Space Reflections (SSR)",
-                subtitle = "Enable real-time glossy screen-space reflections across PBR materials",
+                title = "الانعكاسات (SSR)",
+                subtitle = "تفعيل الانعكاسات اللامعة على المواد",
                 checked = settings.ssrEnabled,
                 onCheckedChange = { checked -> onSettingsChanged(settings.copy(ssrEnabled = checked)) }
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
             SettingsInlineToggleRow(
-                title = "Guard Band",
-                subtitle = "Render an extended border margin to reduce screen-edge SSAO and SSR artifacts",
+                title = "هامش الحواف",
+                subtitle = "رسم هامش إضافي لتقليل عيوب أطراف الشاشة",
                 checked = settings.guardBandEnabled,
                 onCheckedChange = { checked -> onSettingsChanged(settings.copy(guardBandEnabled = checked)) }
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
             SettingsInlineToggleRow(
-                title = "Frustum Culling",
-                subtitle = "Skip rendering objects outside the active camera view frustum",
+                title = "إخفاء ما خارج الكاميرا",
+                subtitle = "عدم رسم المجسمات خارج مجال الكاميرا",
                 checked = settings.frustumCullingEnabled,
                 onCheckedChange = { checked -> onSettingsChanged(settings.copy(frustumCullingEnabled = checked)) }
             )
@@ -746,8 +746,8 @@ private fun VideoGraphicsPane(
 
         // Show Live FPS & Stats Overlay
         SettingsToggleCard(
-            title = "Show Live FPS & Stats Overlay",
-            subtitle = "Display live frame rate, vertex count, and triangle count in the top-left of the viewport.",
+            title = "عرض الإطارات والإحصائيات",
+            subtitle = "عرض عدد الإطارات والنقاط والمثلثات فوق المشهد.",
             checked = settings.showStatsOverlay,
             onCheckedChange = { checked ->
                 onSettingsChanged(settings.copy(showStatsOverlay = checked))
@@ -774,24 +774,24 @@ private fun ViewportControlsPane(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         SettingsPaneHeader(
-            title = "Viewport & Controls",
-            subtitle = "Tune touch sensitivity, selection outline appearance, and floor grid snapping."
+            title = "العرض والتحكم",
+            subtitle = "ضبط حساسية اللمس وشكل التحديد والمحاذاة."
         )
 
         // Sensitivity Card
         SettingsCard(
-            title = "Touch & Camera Sensitivity",
-            subtitle = "Adjust responsiveness of transform gizmos and camera orbiting."
+            title = "حساسية اللمس والكاميرا",
+            subtitle = "ضبط سرعة أدوات التحريك ودوران الكاميرا."
         ) {
             SettingsSliderRow(
-                label = "Gizmo Sensitivity",
+                label = "حساسية أدوات التحريك",
                 value = settings.gizmoSensitivity.coerceIn(0.25f, 2.5f),
                 valueRange = 0.25f..2.5f,
                 valueText = String.format(Locale.US, "%.2fx", settings.gizmoSensitivity),
                 onValueChange = { v -> onSettingsChanged(settings.copy(gizmoSensitivity = v)) }
             )
             SettingsSliderRow(
-                label = "Camera Orbit Sensitivity",
+                label = "حساسية دوران الكاميرا",
                 value = settings.orbitSensitivity.coerceIn(0.25f, 2.5f),
                 valueRange = 0.25f..2.5f,
                 valueText = String.format(Locale.US, "%.2fx", settings.orbitSensitivity),
@@ -801,8 +801,8 @@ private fun ViewportControlsPane(
 
         // Selection Outline Card
         SettingsCard(
-            title = "Selection Outline",
-            subtitle = "Customize the highlight color and thickness around selected 3D objects."
+            title = "إطار التحديد",
+            subtitle = "لون وسماكة الإطار حول المجسم المحدد."
         ) {
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -869,7 +869,7 @@ private fun ViewportControlsPane(
             Spacer(modifier = Modifier.height(4.dp))
 
             SettingsSliderRow(
-                label = "Outline Thickness",
+                label = "سماكة الإطار",
                 value = settings.outlineThickness.coerceIn(0.5f, 2.5f),
                 valueRange = 0.5f..2.5f,
                 valueText = String.format(Locale.US, "%.2fx", settings.outlineThickness),
@@ -879,25 +879,25 @@ private fun ViewportControlsPane(
 
         // Grid & Snapping Card
         SettingsCard(
-            title = "Grid & Snapping",
-            subtitle = "Control floor grid visibility and incremental transform snap precision."
+            title = "الشبكة والمحاذاة",
+            subtitle = "إظهار شبكة الأرضية ودقة المحاذاة."
         ) {
             SettingsInlineToggleRow(
-                title = "Show Floor Grid",
-                subtitle = "Render world-space XZ reference grid on the ground plane",
+                title = "إظهار شبكة الأرضية",
+                subtitle = "رسم شبكة مرجعية على الأرض",
                 checked = settings.showGrid,
                 onCheckedChange = { checked -> onSettingsChanged(settings.copy(showGrid = checked)) }
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
             SettingsInlineToggleRow(
-                title = "Grid Snap",
-                subtitle = "Quantize gizmo movement and rotation to snap increments",
+                title = "المحاذاة للشبكة",
+                subtitle = "التحريك والتدوير بخطوات ثابتة",
                 checked = settings.snapToGrid,
                 onCheckedChange = { checked -> onSettingsChanged(settings.copy(snapToGrid = checked)) }
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
             SettingsSliderRow(
-                label = "Grid Step",
+                label = "خطوة الشبكة",
                 value = settings.gridStep.coerceIn(0.1f, 2.0f),
                 valueRange = 0.1f..2.0f,
                 valueText = String.format(Locale.US, "%.2f", settings.gridStep),
@@ -907,7 +907,7 @@ private fun ViewportControlsPane(
                 }
             )
             SettingsSliderRow(
-                label = "Angle Snap",
+                label = "خطوة الزاوية",
                 value = settings.angleSnapDeg.coerceIn(5f, 45f),
                 valueRange = 5f..45f,
                 valueText = "${settings.angleSnapDeg.roundToInt()}°",
@@ -933,23 +933,23 @@ private fun AppearanceWorkspacePane(
     val themeOptions = remember {
         listOf(
             ThemePreset.DYNAMIC_MATERIAL_YOU to "Material You",
-            ThemePreset.STUDIO_DARK to "Studio Dark",
+            ThemePreset.STUDIO_DARK to "داكن",
             ThemePreset.AMOLED_DARK to "AMOLED Dark"
         )
     }
     val unitOptions = remember {
         listOf(
-            UnitSystem.METERS to "Meters",
-            UnitSystem.STUDS to "Studs"
+            UnitSystem.METERS to "أمتار",
+            UnitSystem.STUDS to "ستَدز"
         )
     }
     val autosaveOptions = remember {
         listOf(
-            0 to "Off",
+            0 to "متوقف",
             30 to "30s",
-            60 to "1 min",
-            120 to "2 min",
-            300 to "5 min"
+            60 to "دقيقة",
+            120 to "دقيقتان",
+            300 to "5 دقائق"
         )
     }
 
@@ -961,23 +961,23 @@ private fun AppearanceWorkspacePane(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         SettingsPaneHeader(
-            title = "Appearance & Workspace",
-            subtitle = "Customize interface palette, measurement units, autosave cadence, and undo history."
+            title = "المظهر ومساحة العمل",
+            subtitle = "تخصيص الألوان والوحدات والحفظ التلقائي والتراجع."
         )
 
         // Visual 3-Card Theme Selector
         SettingsCard(
-            title = "Theme & Dynamic Color",
-            subtitle = "Choose the visual palette across Project Hub, Studio workspace, and Settings."
+            title = "المظهر والألوان",
+            subtitle = "اختر ألوان التطبيق."
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 val themeCards = listOf(
-                    Triple(ThemePreset.DYNAMIC_MATERIAL_YOU, "Material You", "Wallpaper palette (Default)"),
-                    Triple(ThemePreset.STUDIO_DARK, "Studio Dark", "Neutral slate workspace"),
-                    Triple(ThemePreset.AMOLED_DARK, "AMOLED Black", "True black OLED contrast")
+                    Triple(ThemePreset.DYNAMIC_MATERIAL_YOU, "Material You", "ألوان خلفية الهاتف (الافتراضي)"),
+                    Triple(ThemePreset.STUDIO_DARK, "داكن", "مساحة عمل رمادية"),
+                    Triple(ThemePreset.AMOLED_DARK, "أسود AMOLED", "أسود تام")
                 )
                 val swatches = listOf(
                     listOf(Color(0xFF8AB4F8), Color(0xFF1F2430), Color(0xFFA8C7FA)),
@@ -1030,8 +1030,8 @@ private fun AppearanceWorkspacePane(
 
         // Default Units
         SettingsCard(
-            title = "Default Units",
-            subtitle = "Measurement system applied when creating new 3D scenes."
+            title = "وحدة القياس",
+            subtitle = "وحدة القياس للمشاهد الجديدة."
         ) {
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -1050,8 +1050,8 @@ private fun AppearanceWorkspacePane(
 
         // Autosave Interval
         SettingsCard(
-            title = "Autosave Interval",
-            subtitle = "Automatically persist active scene edits in the background."
+            title = "فترة الحفظ التلقائي",
+            subtitle = "حفظ التعديلات تلقائيًا في الخلفية."
         ) {
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -1070,14 +1070,14 @@ private fun AppearanceWorkspacePane(
 
         // Undo History Limit
         SettingsCard(
-            title = "Undo History Limit",
-            subtitle = "Maximum number of undoable scene snapshots retained in memory."
+            title = "حد التراجع",
+            subtitle = "أقصى عدد خطوات يمكن التراجع عنها."
         ) {
             SettingsSliderRow(
-                label = "Max Undo Steps",
+                label = "أقصى خطوات التراجع",
                 value = settings.undoHistoryLimit.coerceIn(10, 200).toFloat(),
                 valueRange = 10f..200f,
-                valueText = "${settings.undoHistoryLimit} steps",
+                valueText = "الخطوات: ${settings.undoHistoryLimit}",
                 onValueChange = { v ->
                     val rounded = ((v / 10f).roundToInt() * 10).coerceIn(10, 200)
                     onSettingsChanged(settings.copy(undoHistoryLimit = rounded))
@@ -1156,17 +1156,17 @@ private fun SystemMemoryPane() {
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         SettingsPaneHeader(
-            title = "System & Memory",
-            subtitle = "Live app heap usage, device RAM telemetry, native C++17 engine diagnostics, and screen metrics."
+            title = "النظام والذاكرة",
+            subtitle = "استهلاك الذاكرة وحالة المحرك ومعلومات الشاشة."
         )
 
         // Memory Consumption Monitor
         SettingsCard(
-            title = "Memory Consumption Monitor",
+            title = "مراقب الذاكرة",
             subtitle = if (snapshot.lowMemory) {
-                "System reports low available memory — consider freeing memory."
+                "الذاكرة المتاحة قليلة، يُفضّل تفريغها."
             } else {
-                "Live JVM heap and system RAM utilization (auto-refreshes every 2s)."
+                "استهلاك الذاكرة (يتحدث كل ثانيتين)."
             }
         ) {
             // App Heap Bar
@@ -1177,7 +1177,7 @@ private fun SystemMemoryPane() {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "App Heap (Runtime)",
+                        text = "ذاكرة التطبيق",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -1221,7 +1221,7 @@ private fun SystemMemoryPane() {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Device RAM (System)",
+                        text = "ذاكرة الجهاز",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -1276,7 +1276,7 @@ private fun SystemMemoryPane() {
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Refresh / Free Memory",
+                        text = "تحديث / تفريغ الذاكرة",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -1288,7 +1288,7 @@ private fun SystemMemoryPane() {
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
-                        contentDescription = "Refresh Memory Stats",
+                        contentDescription = "تحديث الإحصائيات",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)
                     )
@@ -1298,11 +1298,11 @@ private fun SystemMemoryPane() {
 
         // Native C++17 Core Info
         SettingsCard(
-            title = "Native C++17 Core",
+            title = "النواة C++17",
             subtitle = if (NativeMeshEngine.isNativeLoaded) {
-                "JNI native mesh library loaded and active."
+                "مكتبة المجسمات محملة وتعمل."
             } else {
-                "Running deterministic Kotlin fallback engine."
+                "يعمل المحرك البديل."
             }
         ) {
             Surface(
@@ -1322,8 +1322,8 @@ private fun SystemMemoryPane() {
 
         // Screen Display Metrics
         SettingsCard(
-            title = "Screen Display Metrics",
-            subtitle = "Active display dimensions and pixel density reported by Android."
+            title = "معلومات الشاشة",
+            subtitle = "أبعاد الشاشة وكثافة البكسل."
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1331,7 +1331,7 @@ private fun SystemMemoryPane() {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Display Resolution & Density",
+                    text = "الدقة والكثافة",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1348,7 +1348,7 @@ private fun SystemMemoryPane() {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Density Scale Factor",
+                    text = "معامل الكثافة",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

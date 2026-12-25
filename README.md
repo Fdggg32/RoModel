@@ -26,7 +26,7 @@ _Screenshots coming soon._
 | Layer | Technology |
 | :--- | :--- |
 | **UI & App Framework** | Kotlin + Jetpack Compose (Material 3 / Material You) |
-| **3D Renderer** | Google Filament `1.69.5` (Vulkan / OpenGL ES) |
+| **3D Renderer** | Google Filament `1.80.0` (Vulkan / OpenGL ES) |
 | **Native Mesh Engine** | C++17 Android NDK (`libromodel_core.so`) |
 | **Packaging** | Universal 32-bit + 64-bit APK (`armeabi-v7a`, `arm64-v8a`, `x86_64`) |
 
@@ -34,8 +34,8 @@ _Screenshots coming soon._
 
 ### Prerequisites
 
-- **JDK 17**
-- **Android SDK 35** (`platforms;android-35`, `build-tools;35.0.0`)
+- **JDK 21**, **Gradle 9.6.0**
+- **Android SDK 37** (`platforms;android-37.0`, `build-tools;36.0.0`)
 - **Android NDK** (`26.3.11579264`) and **CMake** (`3.22.1`)
 
 ### Build Release APK
@@ -43,7 +43,7 @@ _Screenshots coming soon._
 ```bash
 git clone https://github.com/GoyDevv/RoModel.git
 cd RoModel
-./gradlew assembleRelease
+gradle assembleRelease
 ```
 
 The universal release APK is output to `app/build/outputs/apk/release/`.

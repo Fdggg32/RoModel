@@ -151,7 +151,7 @@ data class PostProcessSettings(
     val vsmMipmapping: Boolean = false,
     val vsmHighPrecision: Boolean = false,
     // Vignette
-    val vignetteEnabled: Boolean = true,
+    val vignetteEnabled: Boolean = false,
     val vignetteStrength: Float = 0.22f,
     val vignetteMidPoint: Float = 0.5f,
     val vignetteRoundness: Float = 0.5f,

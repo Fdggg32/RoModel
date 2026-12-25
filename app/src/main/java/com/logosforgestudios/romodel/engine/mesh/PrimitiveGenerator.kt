@@ -1365,7 +1365,7 @@ object PrimitiveGenerator {
             localOffset: Vec3,
             material: MaterialData
         ) {
-            val rawMesh = createBeveledBox(sizeStuds.x * stud, sizeStuds.y * stud, sizeStuds.z * stud, bevel = 0.028f * stud)
+            val rawMesh = RigModels.r6(partName).mesh(stud)
             val weighted = bindMeshToBone(rawMesh, boneId)
             nodes.add(
                 SceneNode(
@@ -1373,7 +1373,7 @@ object PrimitiveGenerator {
                     name = partName,
                     type = NodeType.MESH,
                     parentId = boneId,
-                    transform = Transform(position = localOffset),
+                    transform = Transform(position = RigModels.r6(partName).offset.let { Vec3(it.x * stud, it.y * stud, it.z * stud) }),
                     mesh = weighted,
                     material = material,
                     metadata = mapOf(
@@ -1402,7 +1402,7 @@ object PrimitiveGenerator {
             tailOffset = Vec3(0f, 1.0f * stud, 0f),
             jointName = "RootJoint"
         )
-        addPartMesh("Torso", torsoBoneId, Vec3(2f, 2f, 1f), Vec3.ZERO, torsoMaterial("R6_Torso"))
+        addPartMesh("Torso", torsoBoneId, Vec3(2f, 2f, 1f), Vec3.ZERO, MaterialData(name = "R6_Torso", baseColor = floatArrayOf(0.80f, 0.80f, 0.82f, 1.0f), roughness = 0.6f, metallic = 0.0f))
 
         val headBoneId = addBone(
             name = "Head_Bone",
@@ -1413,7 +1413,7 @@ object PrimitiveGenerator {
             jointName = "Neck"
         )
         val headMesh = bindMeshToBone(
-            createR6HeadMesh(diameter = 1.25f * stud, height = 1.2f * stud, segments = 24),
+            RigModels.r6("Head").mesh(stud),
             headBoneId
         )
         nodes.add(
@@ -1422,9 +1422,9 @@ object PrimitiveGenerator {
                 name = "Head",
                 type = NodeType.MESH,
                 parentId = headBoneId,
-                transform = Transform(position = Vec3(0f, 0.6f * stud, 0f)),
+                transform = Transform(position = RigModels.r6("Head").offset.let { Vec3(it.x * stud, it.y * stud, it.z * stud) }),
                 mesh = headMesh,
-                material = skinMaterial("R6_Head"),
+                material = MaterialData(name = "R6_Head", baseColor = floatArrayOf(0.80f, 0.80f, 0.82f, 1.0f), roughness = 0.6f, metallic = 0.0f),
                 metadata = mapOf("rigType" to "R6", "rigPart" to "Head", "studSize" to "1.25,1.2,1.25")
             )
         )
@@ -1437,7 +1437,7 @@ object PrimitiveGenerator {
             tailOffset = Vec3(0f, -1.5f * stud, 0f),
             jointName = "Right Shoulder"
         )
-        addPartMesh("RightArm", rightArmBoneId, Vec3(1f, 2f, 1f), Vec3(0f, -0.5f * stud, 0f), skinMaterial("R6_RightArm"))
+        addPartMesh("RightArm", rightArmBoneId, Vec3(1f, 2f, 1f), Vec3(0f, -0.5f * stud, 0f), MaterialData(name = "R6_RightArm", baseColor = floatArrayOf(0.80f, 0.80f, 0.82f, 1.0f), roughness = 0.6f, metallic = 0.0f))
 
         val leftArmBoneId = addBone(
             name = "LeftArm_Bone",
@@ -1447,7 +1447,7 @@ object PrimitiveGenerator {
             tailOffset = Vec3(0f, -1.5f * stud, 0f),
             jointName = "Left Shoulder"
         )
-        addPartMesh("LeftArm", leftArmBoneId, Vec3(1f, 2f, 1f), Vec3(0f, -0.5f * stud, 0f), skinMaterial("R6_LeftArm"))
+        addPartMesh("LeftArm", leftArmBoneId, Vec3(1f, 2f, 1f), Vec3(0f, -0.5f * stud, 0f), MaterialData(name = "R6_LeftArm", baseColor = floatArrayOf(0.80f, 0.80f, 0.82f, 1.0f), roughness = 0.6f, metallic = 0.0f))
 
         val rightLegBoneId = addBone(
             name = "RightLeg_Bone",
@@ -1457,7 +1457,7 @@ object PrimitiveGenerator {
             tailOffset = Vec3(0f, -2.0f * stud, 0f),
             jointName = "Right Hip"
         )
-        addPartMesh("RightLeg", rightLegBoneId, Vec3(1f, 2f, 1f), Vec3(0f, -1.0f * stud, 0f), legMaterial("R6_RightLeg"))
+        addPartMesh("RightLeg", rightLegBoneId, Vec3(1f, 2f, 1f), Vec3(0f, -1.0f * stud, 0f), MaterialData(name = "R6_RightLeg", baseColor = floatArrayOf(0.80f, 0.80f, 0.82f, 1.0f), roughness = 0.6f, metallic = 0.0f))
 
         val leftLegBoneId = addBone(
             name = "LeftLeg_Bone",
@@ -1467,7 +1467,7 @@ object PrimitiveGenerator {
             tailOffset = Vec3(0f, -2.0f * stud, 0f),
             jointName = "Left Hip"
         )
-        addPartMesh("LeftLeg", leftLegBoneId, Vec3(1f, 2f, 1f), Vec3(0f, -1.0f * stud, 0f), legMaterial("R6_LeftLeg"))
+        addPartMesh("LeftLeg", leftLegBoneId, Vec3(1f, 2f, 1f), Vec3(0f, -1.0f * stud, 0f), MaterialData(name = "R6_LeftLeg", baseColor = floatArrayOf(0.80f, 0.80f, 0.82f, 1.0f), roughness = 0.6f, metallic = 0.0f))
 
         return nodes
     }
@@ -1531,11 +1531,7 @@ object PrimitiveGenerator {
             material: MaterialData,
             useR6Head: Boolean = false
         ) {
-            val raw = if (useR6Head) {
-                createR6HeadMesh(diameter = sizeStuds.x * stud, height = sizeStuds.y * stud, segments = 24)
-            } else {
-                createBeveledBox(sizeStuds.x * stud, sizeStuds.y * stud, sizeStuds.z * stud, bevel = 0.024f * stud)
-            }
+            val raw = RigModels.r15(partName).mesh(stud)
             val weighted = bindMeshToBone(raw, boneId)
             nodes.add(
                 SceneNode(
@@ -1543,7 +1539,7 @@ object PrimitiveGenerator {
                     name = partName,
                     type = NodeType.MESH,
                     parentId = boneId,
-                    transform = Transform(position = Vec3(offsetStuds.x * stud, offsetStuds.y * stud, offsetStuds.z * stud)),
+                    transform = Transform(position = RigModels.r15(partName).offset.let { Vec3(it.x * stud, it.y * stud, it.z * stud) }),
                     mesh = weighted,
                     material = material,
                     metadata = mapOf(
@@ -1555,57 +1551,57 @@ object PrimitiveGenerator {
             )
         }
 
-        val hrpId = addBone("HumanoidRootPart", rootContainerId, Vec3(0f, 2.36f, 0f), 0.64f, Vec3(0f, 1f, 0f), "Root")
+        val hrpId = addBone("HumanoidRootPart", rootContainerId, Vec3(0f, 2.0f, 0f), 0.64f, Vec3(0f, 1f, 0f), "Root")
 
         // Spine (LowerTorso [2.36..3.00], UpperTorso [3.00..4.40], Head [4.40..5.60])
         val lowerTorsoId = addBone("LowerTorso_Bone", hrpId, Vec3(0f, 0f, 0f), 0.64f, Vec3(0f, 1f, 0f), "Root")
-        addPart("LowerTorso", lowerTorsoId, Vec3(1.90f, 0.64f, 1.00f), Vec3(0f, 0.32f, 0f), torsoMaterial("R15_LowerTorso"))
+        addPart("LowerTorso", lowerTorsoId, Vec3(1.90f, 0.64f, 1.00f), Vec3(0f, 0.32f, 0f), MaterialData(name = "R15_LowerTorso", baseColor = floatArrayOf(0.80f, 0.80f, 0.82f, 1.0f), roughness = 0.6f, metallic = 0.0f))
 
-        val upperTorsoId = addBone("UpperTorso_Bone", lowerTorsoId, Vec3(0f, 0.64f, 0f), 1.40f, Vec3(0f, 1f, 0f), "Waist")
-        addPart("UpperTorso", upperTorsoId, Vec3(2.00f, 1.40f, 1.05f), Vec3(0f, 0.70f, 0f), torsoMaterial("R15_UpperTorso"))
+        val upperTorsoId = addBone("UpperTorso_Bone", lowerTorsoId, Vec3(0f, 0.45f, 0f), 1.40f, Vec3(0f, 1f, 0f), "Waist")
+        addPart("UpperTorso", upperTorsoId, Vec3(2.00f, 1.40f, 1.05f), Vec3(0f, 0.70f, 0f), MaterialData(name = "R15_UpperTorso", baseColor = floatArrayOf(0.80f, 0.80f, 0.82f, 1.0f), roughness = 0.6f, metallic = 0.0f))
 
-        val headId = addBone("Head_Bone", upperTorsoId, Vec3(0f, 1.40f, 0f), 1.20f, Vec3(0f, 1f, 0f), "Neck")
-        addPart("Head", headId, Vec3(1.25f, 1.20f, 1.25f), Vec3(0f, 0.60f, 0f), skinMaterial("R15_Head"), useR6Head = true)
+        val headId = addBone("Head_Bone", upperTorsoId, Vec3(0f, 1.50f, 0f), 1.20f, Vec3(0f, 1f, 0f), "Neck")
+        addPart("Head", headId, Vec3(1.25f, 1.20f, 1.25f), Vec3(0f, 0.60f, 0f), MaterialData(name = "R15_Head", baseColor = floatArrayOf(0.80f, 0.80f, 0.82f, 1.0f), roughness = 0.6f, metallic = 0.0f), useR6Head = true)
 
         // Left Arm chain (Shoulder at top of UpperTorso, flush elbow & wrist)
-        val lUpperArmId = addBone("LeftUpperArm_Bone", upperTorsoId, Vec3(-1.44f, 1.40f, 0f), 0.94f, Vec3(0f, -1f, 0f), "LeftShoulder")
-        addPart("LeftUpperArm", lUpperArmId, Vec3(0.88f, 0.94f, 0.88f), Vec3(0f, -0.47f, 0f), torsoMaterial("R15_LeftUpperArm"))
+        val lUpperArmId = addBone("LeftUpperArm_Bone", upperTorsoId, Vec3(-1.5f, 1.05f, 0f), 0.94f, Vec3(0f, -1f, 0f), "LeftShoulder")
+        addPart("LeftUpperArm", lUpperArmId, Vec3(0.88f, 0.94f, 0.88f), Vec3(0f, -0.47f, 0f), MaterialData(name = "R15_LeftUpperArm", baseColor = floatArrayOf(0.80f, 0.80f, 0.82f, 1.0f), roughness = 0.6f, metallic = 0.0f))
 
-        val lLowerArmId = addBone("LeftLowerArm_Bone", lUpperArmId, Vec3(0f, -0.94f, 0f), 0.84f, Vec3(0f, -1f, 0f), "LeftElbow")
-        addPart("LeftLowerArm", lLowerArmId, Vec3(0.82f, 0.84f, 0.82f), Vec3(0f, -0.42f, 0f), skinMaterial("R15_LeftLowerArm"))
+        val lLowerArmId = addBone("LeftLowerArm_Bone", lUpperArmId, Vec3(0f, -0.47f, 0f), 0.84f, Vec3(0f, -1f, 0f), "LeftElbow")
+        addPart("LeftLowerArm", lLowerArmId, Vec3(0.82f, 0.84f, 0.82f), Vec3(0f, -0.42f, 0f), MaterialData(name = "R15_LeftLowerArm", baseColor = floatArrayOf(0.80f, 0.80f, 0.82f, 1.0f), roughness = 0.6f, metallic = 0.0f))
 
-        val lHandId = addBone("LeftHand_Bone", lLowerArmId, Vec3(0f, -0.84f, 0f), 0.34f, Vec3(0f, -1f, 0f), "LeftWrist")
-        addPart("LeftHand", lHandId, Vec3(0.76f, 0.34f, 0.76f), Vec3(0f, -0.17f, 0f), skinMaterial("R15_LeftHand"))
+        val lHandId = addBone("LeftHand_Bone", lLowerArmId, Vec3(0f, -0.75f, 0f), 0.34f, Vec3(0f, -1f, 0f), "LeftWrist")
+        addPart("LeftHand", lHandId, Vec3(0.76f, 0.34f, 0.76f), Vec3(0f, -0.17f, 0f), MaterialData(name = "R15_LeftHand", baseColor = floatArrayOf(0.80f, 0.80f, 0.82f, 1.0f), roughness = 0.6f, metallic = 0.0f))
 
         // Right Arm chain
-        val rUpperArmId = addBone("RightUpperArm_Bone", upperTorsoId, Vec3(1.44f, 1.40f, 0f), 0.94f, Vec3(0f, -1f, 0f), "RightShoulder")
-        addPart("RightUpperArm", rUpperArmId, Vec3(0.88f, 0.94f, 0.88f), Vec3(0f, -0.47f, 0f), torsoMaterial("R15_RightUpperArm"))
+        val rUpperArmId = addBone("RightUpperArm_Bone", upperTorsoId, Vec3(1.5f, 1.05f, 0f), 0.94f, Vec3(0f, -1f, 0f), "RightShoulder")
+        addPart("RightUpperArm", rUpperArmId, Vec3(0.88f, 0.94f, 0.88f), Vec3(0f, -0.47f, 0f), MaterialData(name = "R15_RightUpperArm", baseColor = floatArrayOf(0.80f, 0.80f, 0.82f, 1.0f), roughness = 0.6f, metallic = 0.0f))
 
-        val rLowerArmId = addBone("RightLowerArm_Bone", rUpperArmId, Vec3(0f, -0.94f, 0f), 0.84f, Vec3(0f, -1f, 0f), "RightElbow")
-        addPart("RightLowerArm", rLowerArmId, Vec3(0.82f, 0.84f, 0.82f), Vec3(0f, -0.42f, 0f), skinMaterial("R15_RightLowerArm"))
+        val rLowerArmId = addBone("RightLowerArm_Bone", rUpperArmId, Vec3(0f, -0.47f, 0f), 0.84f, Vec3(0f, -1f, 0f), "RightElbow")
+        addPart("RightLowerArm", rLowerArmId, Vec3(0.82f, 0.84f, 0.82f), Vec3(0f, -0.42f, 0f), MaterialData(name = "R15_RightLowerArm", baseColor = floatArrayOf(0.80f, 0.80f, 0.82f, 1.0f), roughness = 0.6f, metallic = 0.0f))
 
-        val rHandId = addBone("RightHand_Bone", rLowerArmId, Vec3(0f, -0.84f, 0f), 0.34f, Vec3(0f, -1f, 0f), "RightWrist")
-        addPart("RightHand", rHandId, Vec3(0.76f, 0.34f, 0.76f), Vec3(0f, -0.17f, 0f), skinMaterial("R15_RightHand"))
+        val rHandId = addBone("RightHand_Bone", rLowerArmId, Vec3(0f, -0.75f, 0f), 0.34f, Vec3(0f, -1f, 0f), "RightWrist")
+        addPart("RightHand", rHandId, Vec3(0.76f, 0.34f, 0.76f), Vec3(0f, -0.17f, 0f), MaterialData(name = "R15_RightHand", baseColor = floatArrayOf(0.80f, 0.80f, 0.82f, 1.0f), roughness = 0.6f, metallic = 0.0f))
 
         // Left Leg chain (1.04 + 0.98 + 0.34 = 2.36 -> feet at y = 0.0)
         val lUpperLegId = addBone("LeftUpperLeg_Bone", lowerTorsoId, Vec3(-0.50f, 0f, 0f), 1.04f, Vec3(0f, -1f, 0f), "LeftHip")
-        addPart("LeftUpperLeg", lUpperLegId, Vec3(0.92f, 1.04f, 0.92f), Vec3(0f, -0.52f, 0f), legMaterial("R15_LeftUpperLeg"))
+        addPart("LeftUpperLeg", lUpperLegId, Vec3(0.92f, 1.04f, 0.92f), Vec3(0f, -0.52f, 0f), MaterialData(name = "R15_LeftUpperLeg", baseColor = floatArrayOf(0.80f, 0.80f, 0.82f, 1.0f), roughness = 0.6f, metallic = 0.0f))
 
-        val lLowerLegId = addBone("LeftLowerLeg_Bone", lUpperLegId, Vec3(0f, -1.04f, 0f), 0.98f, Vec3(0f, -1f, 0f), "LeftKnee")
-        addPart("LeftLowerLeg", lLowerLegId, Vec3(0.86f, 0.98f, 0.86f), Vec3(0f, -0.49f, 0f), legMaterial("R15_LeftLowerLeg"))
+        val lLowerLegId = addBone("LeftLowerLeg_Bone", lUpperLegId, Vec3(0f, -0.82f, 0f), 0.98f, Vec3(0f, -1f, 0f), "LeftKnee")
+        addPart("LeftLowerLeg", lLowerLegId, Vec3(0.86f, 0.98f, 0.86f), Vec3(0f, -0.49f, 0f), MaterialData(name = "R15_LeftLowerLeg", baseColor = floatArrayOf(0.80f, 0.80f, 0.82f, 1.0f), roughness = 0.6f, metallic = 0.0f))
 
-        val lFootId = addBone("LeftFoot_Bone", lLowerLegId, Vec3(0f, -0.98f, 0f), 0.34f, Vec3(0f, -1f, 0f), "LeftAnkle")
-        addPart("LeftFoot", lFootId, Vec3(0.88f, 0.34f, 1.05f), Vec3(0f, -0.17f, 0.08f), legMaterial("R15_LeftFoot"))
+        val lFootId = addBone("LeftFoot_Bone", lLowerLegId, Vec3(0f, -0.93f, 0f), 0.34f, Vec3(0f, -1f, 0f), "LeftAnkle")
+        addPart("LeftFoot", lFootId, Vec3(0.88f, 0.34f, 1.05f), Vec3(0f, -0.17f, 0.08f), MaterialData(name = "R15_LeftFoot", baseColor = floatArrayOf(0.80f, 0.80f, 0.82f, 1.0f), roughness = 0.6f, metallic = 0.0f))
 
         // Right Leg chain
         val rUpperLegId = addBone("RightUpperLeg_Bone", lowerTorsoId, Vec3(0.50f, 0f, 0f), 1.04f, Vec3(0f, -1f, 0f), "RightHip")
-        addPart("RightUpperLeg", rUpperLegId, Vec3(0.92f, 1.04f, 0.92f), Vec3(0f, -0.52f, 0f), legMaterial("R15_RightUpperLeg"))
+        addPart("RightUpperLeg", rUpperLegId, Vec3(0.92f, 1.04f, 0.92f), Vec3(0f, -0.52f, 0f), MaterialData(name = "R15_RightUpperLeg", baseColor = floatArrayOf(0.80f, 0.80f, 0.82f, 1.0f), roughness = 0.6f, metallic = 0.0f))
 
-        val rLowerLegId = addBone("RightLowerLeg_Bone", rUpperLegId, Vec3(0f, -1.04f, 0f), 0.98f, Vec3(0f, -1f, 0f), "RightKnee")
-        addPart("RightLowerLeg", rLowerLegId, Vec3(0.86f, 0.98f, 0.86f), Vec3(0f, -0.49f, 0f), legMaterial("R15_RightLowerLeg"))
+        val rLowerLegId = addBone("RightLowerLeg_Bone", rUpperLegId, Vec3(0f, -0.82f, 0f), 0.98f, Vec3(0f, -1f, 0f), "RightKnee")
+        addPart("RightLowerLeg", rLowerLegId, Vec3(0.86f, 0.98f, 0.86f), Vec3(0f, -0.49f, 0f), MaterialData(name = "R15_RightLowerLeg", baseColor = floatArrayOf(0.80f, 0.80f, 0.82f, 1.0f), roughness = 0.6f, metallic = 0.0f))
 
-        val rFootId = addBone("RightFoot_Bone", rLowerLegId, Vec3(0f, -0.98f, 0f), 0.34f, Vec3(0f, -1f, 0f), "RightAnkle")
-        addPart("RightFoot", rFootId, Vec3(0.88f, 0.34f, 1.05f), Vec3(0f, -0.17f, 0.08f), legMaterial("R15_RightFoot"))
+        val rFootId = addBone("RightFoot_Bone", rLowerLegId, Vec3(0f, -0.93f, 0f), 0.34f, Vec3(0f, -1f, 0f), "RightAnkle")
+        addPart("RightFoot", rFootId, Vec3(0.88f, 0.34f, 1.05f), Vec3(0f, -0.17f, 0.08f), MaterialData(name = "R15_RightFoot", baseColor = floatArrayOf(0.80f, 0.80f, 0.82f, 1.0f), roughness = 0.6f, metallic = 0.0f))
 
         return nodes
     }

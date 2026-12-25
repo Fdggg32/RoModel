@@ -318,7 +318,7 @@ fun HierarchyExplorerPanel(
                         modifier = Modifier.size(15.dp)
                     )
                     Text(
-                        text = "Hierarchy",
+                        text = "العناصر",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -368,7 +368,7 @@ fun HierarchyExplorerPanel(
                 if (postProcessExpanded || searchQuery.isNotBlank()) {
                     if (flattened.isEmpty()) {
                         Text(
-                            text = if (nodes.isEmpty()) "No objects in scene" else "No matches",
+                            text = if (nodes.isEmpty()) "لا توجد مجسمات" else "لا نتائج",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(start = 24.dp, top = 8.dp, bottom = 4.dp)
@@ -376,7 +376,7 @@ fun HierarchyExplorerPanel(
                     } else {
                         flattened.forEach { entry ->
                             val node = entry.node
-                            val isSelected = node.id == state.selectedNodeId && !state.postProcessSelected
+                            val isSelected = (node.id == state.selectedNodeId || node.id in state.extraSelectedIds) && !state.postProcessSelected
                             val isExpanded = expandedMap[node.id] ?: true
                             CompactHierarchyNodeRow(
                                 node = node,
@@ -458,7 +458,7 @@ private fun CompactSearchBar(
         ) {
             Icon(
                 imageVector = Icons.Rounded.Search,
-                contentDescription = "Search",
+                contentDescription = "بحث",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(14.dp)
             )
@@ -468,7 +468,7 @@ private fun CompactSearchBar(
             ) {
                 if (query.isEmpty()) {
                     Text(
-                        text = "Filter...",
+                        text = "تصفية...",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                         maxLines = 1
@@ -488,7 +488,7 @@ private fun CompactSearchBar(
             if (query.isNotEmpty()) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
-                    contentDescription = "Clear",
+                    contentDescription = "مسح",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .size(14.dp)
@@ -504,7 +504,7 @@ private fun CompactTickCheckbox(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     accentColor: Color = MaterialTheme.colorScheme.primary,
-    contentDescription: String = "Toggle"
+    contentDescription: String = "تبديل"
 ) {
     Box(
         modifier = Modifier
@@ -583,7 +583,7 @@ private fun PostProcessRootRow(
             ) {
                 Icon(
                     imageVector = if (expanded) Icons.Rounded.ExpandMore else Icons.Rounded.ChevronRight,
-                    contentDescription = if (expanded) "Collapse" else "Expand",
+                    contentDescription = if (expanded) "طي" else "توسيع",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(16.dp)
                 )
@@ -591,7 +591,7 @@ private fun PostProcessRootRow(
 
             Icon(
                 imageVector = Icons.Rounded.AutoAwesome,
-                contentDescription = "Post-Processing",
+                contentDescription = "المؤثرات",
                 tint = if (enabled) {
                     MaterialTheme.colorScheme.tertiary
                 } else {
@@ -601,7 +601,7 @@ private fun PostProcessRootRow(
             )
 
             Text(
-                text = "Post-Processing",
+                text = "المؤثرات",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
                 color = if (selected) {
@@ -620,7 +620,7 @@ private fun PostProcessRootRow(
                 checked = enabled,
                 onCheckedChange = onToggleEnabled,
                 accentColor = MaterialTheme.colorScheme.tertiary,
-                contentDescription = "Toggle Post-Processing"
+                contentDescription = "تبديل المؤثرات"
             )
         }
     }
@@ -688,7 +688,7 @@ private fun CompactHierarchyNodeRow(
                     ) {
                         Icon(
                             imageVector = if (isExpanded) Icons.Rounded.ExpandMore else Icons.Rounded.ChevronRight,
-                            contentDescription = if (isExpanded) "Collapse" else "Expand",
+                            contentDescription = if (isExpanded) "طي" else "توسيع",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(15.dp)
                         )
@@ -727,7 +727,7 @@ private fun CompactHierarchyNodeRow(
                 if (node.locked) {
                     Icon(
                         imageVector = Icons.Rounded.Lock,
-                        contentDescription = "Locked",
+                        contentDescription = "مقفل",
                         tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
                         modifier = Modifier.size(12.dp)
                     )
@@ -737,7 +737,7 @@ private fun CompactHierarchyNodeRow(
                     checked = node.visible,
                     onCheckedChange = { onToggleVisibility() },
                     accentColor = MaterialTheme.colorScheme.primary,
-                    contentDescription = if (node.visible) "Hide ${node.name}" else "Show ${node.name}"
+                    contentDescription = if (node.visible) "إخفاء ${node.name}" else "إظهار ${node.name}"
                 )
             }
         }
@@ -761,7 +761,7 @@ private fun CompactHierarchyNodeRow(
                         onDismissRequest = { addChildMenuExpanded = false }
                     ) {
                         DropdownMenuItem(
-                            text = { Text("Cube", style = MaterialTheme.typography.labelMedium) },
+                            text = { Text("مكعب", style = MaterialTheme.typography.labelMedium) },
                             leadingIcon = {
                                 Icon(Icons.Rounded.ViewInAr, contentDescription = null, modifier = Modifier.size(16.dp))
                             },
@@ -771,7 +771,7 @@ private fun CompactHierarchyNodeRow(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Wedge", style = MaterialTheme.typography.labelMedium) },
+                            text = { Text("إسفين", style = MaterialTheme.typography.labelMedium) },
                             leadingIcon = {
                                 Icon(Icons.Rounded.Category, contentDescription = null, modifier = Modifier.size(16.dp))
                             },
@@ -781,7 +781,7 @@ private fun CompactHierarchyNodeRow(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Point Light", style = MaterialTheme.typography.labelMedium) },
+                            text = { Text("ضوء نقطي", style = MaterialTheme.typography.labelMedium) },
                             leadingIcon = {
                                 Icon(Icons.Rounded.Lightbulb, contentDescription = null, modifier = Modifier.size(16.dp))
                             },
@@ -791,7 +791,7 @@ private fun CompactHierarchyNodeRow(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Empty Group", style = MaterialTheme.typography.labelMedium) },
+                            text = { Text("مجموعة فارغة", style = MaterialTheme.typography.labelMedium) },
                             leadingIcon = {
                                 Icon(Icons.Rounded.Folder, contentDescription = null, modifier = Modifier.size(16.dp))
                             },
@@ -805,28 +805,28 @@ private fun CompactHierarchyNodeRow(
 
                 MiniActionIconPill(
                     icon = Icons.Rounded.Edit,
-                    label = "Rename",
+                    label = "إعادة تسمية",
                     onClick = onOpenRename,
                     onShowTooltip = onShowTooltip,
                     modifier = Modifier.weight(1f)
                 )
                 MiniActionIconPill(
                     icon = Icons.Rounded.AccountTree,
-                    label = "Reparent",
+                    label = "نقل",
                     onClick = onOpenReparent,
                     onShowTooltip = onShowTooltip,
                     modifier = Modifier.weight(1f)
                 )
                 MiniActionIconPill(
                     icon = Icons.Rounded.ContentCopy,
-                    label = "Duplicate",
+                    label = "نسخ",
                     onClick = onDuplicate,
                     onShowTooltip = onShowTooltip,
                     modifier = Modifier.weight(1f)
                 )
                 MiniActionIconPill(
                     icon = Icons.Rounded.Delete,
-                    label = "Delete",
+                    label = "حذف",
                     destructive = true,
                     onClick = onDelete,
                     onShowTooltip = onShowTooltip,
@@ -934,9 +934,9 @@ fun InspectorPanel(
     var reparentingNode by remember { mutableStateOf<SceneNode?>(null) }
 
     val subtitleLabel = when {
-        state.postProcessSelected -> "Post-Processing"
+        state.postProcessSelected -> "المؤثرات"
         selectedNode != null -> selectedNode.name
-        else -> "No Selection"
+        else -> "لا يوجد تحديد"
     }
 
     Surface(
@@ -970,7 +970,7 @@ fun InspectorPanel(
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Properties",
+                            text = "الخصائص",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -1018,7 +1018,7 @@ fun InspectorPanel(
 
                     state.interactionMode == InteractionMode.SCULPT -> {
                         CollapsibleSection(
-                            title = "Sculpt Studio",
+                            title = "النحت",
                             icon = Icons.Rounded.Brush,
                             initiallyExpanded = true,
                             autoExpandTrigger = true
@@ -1046,7 +1046,7 @@ fun InspectorPanel(
                         }
                         if (selectedNode != null && selectedNode.type == NodeType.MESH) {
                             CollapsibleSection(
-                                title = "Material (StandardMaterial3D)",
+                                title = "المادة",
                                 icon = Icons.Rounded.Palette,
                                 initiallyExpanded = false
                             ) {
@@ -1067,7 +1067,7 @@ fun InspectorPanel(
                     selectedNode != null -> {
                         // 1. Transform
                         CollapsibleSection(
-                            title = "Transform",
+                            title = "الموضع والحجم",
                             icon = Icons.Rounded.Tune,
                             initiallyExpanded = true
                         ) {
@@ -1099,7 +1099,7 @@ fun InspectorPanel(
                             NodeType.LIGHT -> {
                                 selectedNode.light?.let { lightData ->
                                     CollapsibleSection(
-                                        title = "Light & Shadows",
+                                        title = "الإضاءة والظلال",
                                         icon = Icons.Rounded.Lightbulb,
                                         initiallyExpanded = true
                                     ) {
@@ -1113,7 +1113,7 @@ fun InspectorPanel(
                             }
                             NodeType.MESH -> {
                                 CollapsibleSection(
-                                    title = "Material (StandardMaterial3D)",
+                                    title = "المادة",
                                     icon = Icons.Rounded.Palette,
                                     initiallyExpanded = true
                                 ) {
@@ -1131,7 +1131,7 @@ fun InspectorPanel(
                                 val hasBones = state.scene.nodes.any { it.type == NodeType.BONE }
                                 if (state.interactionMode == InteractionMode.POSE || (hasBones && selectedNode.mesh?.weights?.isNotEmpty() == true)) {
                                     CollapsibleSection(
-                                        title = "Rigging & Skinning",
+                                        title = "الهيكل والربط",
                                         icon = Icons.Rounded.AccessibilityNew,
                                         initiallyExpanded = state.interactionMode == InteractionMode.POSE
                                     ) {
@@ -1149,7 +1149,7 @@ fun InspectorPanel(
                             }
                             NodeType.BONE -> {
                                 CollapsibleSection(
-                                    title = "Rigging & Bones",
+                                    title = "الهيكل والعظام",
                                     icon = Icons.Rounded.AccessibilityNew,
                                     initiallyExpanded = true
                                 ) {
@@ -1166,12 +1166,12 @@ fun InspectorPanel(
                             }
                             NodeType.CAMERA -> {
                                 CollapsibleSection(
-                                    title = "Camera",
+                                    title = "الكاميرا",
                                     icon = Icons.Rounded.Videocam,
                                     initiallyExpanded = true
                                 ) {
                                     Text(
-                                        text = "Scene camera anchor. Position and rotate this node to frame shots, or use the right viewport strip to center and reset the active view.",
+                                        text = "كاميرا المشهد. حركها ودورها لضبط اللقطة.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -1183,7 +1183,7 @@ fun InspectorPanel(
                                 }
                                 if (hasChildBones || state.interactionMode == InteractionMode.POSE) {
                                     CollapsibleSection(
-                                        title = "Rigging & Bones",
+                                        title = "الهيكل والعظام",
                                         icon = Icons.Rounded.AccessibilityNew,
                                         initiallyExpanded = true
                                     ) {
@@ -1203,7 +1203,7 @@ fun InspectorPanel(
 
                         // 3. Node Actions
                         CollapsibleSection(
-                            title = "Node Actions",
+                            title = "إجراءات العنصر",
                             icon = Icons.Rounded.Build,
                             initiallyExpanded = false
                         ) {
@@ -1220,7 +1220,7 @@ fun InspectorPanel(
 
                     else -> {
                         EmptyInspectorCard(
-                            "Select an object in the viewport or Hierarchy, or tap Post-Processing to edit global render effects."
+                            "حدد مجسمًا من المشهد أو القائمة، أو افتح المؤثرات."
                         )
                     }
                 }
@@ -1309,7 +1309,7 @@ private fun CollapsibleSection(
                 )
                 Icon(
                     imageVector = Icons.Rounded.ExpandMore,
-                    contentDescription = if (expanded) "Collapse $title" else "Expand $title",
+                    contentDescription = if (expanded) "طي $title" else "توسيع $title",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
                         .size(18.dp)
@@ -1401,11 +1401,11 @@ private fun PostProcessAccordionContent(
 ) {
     val envPresets = remember {
         listOf(
-            EnvironmentPreset.STUDIO_NEUTRAL to "Studio Neutral",
-            EnvironmentPreset.SUNSET_WARM to "Sunset Warm",
-            EnvironmentPreset.CYBERPUNK_NEON to "Cyberpunk Neon",
-            EnvironmentPreset.NIGHT_MOON to "Night Moon",
-            EnvironmentPreset.OVERCAST_SOFT to "Overcast Soft"
+            EnvironmentPreset.STUDIO_NEUTRAL to "استوديو محايد",
+            EnvironmentPreset.SUNSET_WARM to "غروب دافئ",
+            EnvironmentPreset.CYBERPUNK_NEON to "نيون",
+            EnvironmentPreset.NIGHT_MOON to "ليل وقمر",
+            EnvironmentPreset.OVERCAST_SOFT to "غائم"
         )
     }
     val toneMappers = remember {
@@ -1421,10 +1421,10 @@ private fun PostProcessAccordionContent(
     }
     val qualityLevels = remember {
         listOf(
-            FilamentQuality.LOW to "Low",
-            FilamentQuality.MEDIUM to "Medium",
-            FilamentQuality.HIGH to "High",
-            FilamentQuality.ULTRA to "Ultra"
+            FilamentQuality.LOW to "منخفض",
+            FilamentQuality.MEDIUM to "متوسط",
+            FilamentQuality.HIGH to "عالي",
+            FilamentQuality.ULTRA to "فائق"
         )
     }
     val bloomBlendModes = remember {
@@ -1462,26 +1462,26 @@ private fun PostProcessAccordionContent(
 
     // 1. Environment & Sky (expanded by default)
     CollapsibleSection(
-        title = "Environment & Sky",
+        title = "البيئة والسماء",
         icon = Icons.Rounded.Public,
         initiallyExpanded = true
     ) {
         CompactChoiceChips(
-            label = "Environment Preset",
+            label = "نوع البيئة",
             options = envPresets,
             selectedValue = postProcess.environmentPreset,
             useSecondaryContainer = false,
             onSelect = onApplyEnvironmentPreset
         )
         LabeledCompactSlider(
-            label = "Ambient IBL Intensity",
+            label = "شدة الإضاءة المحيطة",
             value = postProcess.ambientIntensity.coerceIn(0f, 3.0f),
             valueRange = 0f..3.0f,
             valueText = String.format(Locale.US, "%.2f", postProcess.ambientIntensity),
             onValueChange = { v -> onUpdatePostProcess { it.copy(ambientIntensity = v) } }
         )
         CompactSwitchRow(
-            label = "Show Skybox",
+            label = "إظهار السماء",
             checked = postProcess.showSkybox,
             enabled = true,
             onCheckedChange = { checked -> onUpdatePostProcess { it.copy(showSkybox = checked) } }
@@ -1490,26 +1490,26 @@ private fun PostProcessAccordionContent(
 
     // 2. Tone Mapping & Color Grading (expanded by default)
     CollapsibleSection(
-        title = "Tone Mapping & Color Grading",
+        title = "معالجة الألوان",
         icon = Icons.Rounded.ColorLens,
         initiallyExpanded = true
     ) {
         CompactChoiceChips(
-            label = "Tone Mapper",
+            label = "نمط الألوان",
             options = toneMappers,
             selectedValue = postProcess.toneMapping,
             enabled = postProcess.enabled,
             onSelect = { mode -> onUpdatePostProcess { it.copy(toneMapping = mode) } }
         )
         CompactChoiceChips(
-            label = "Color Grading Quality",
+            label = "جودة الألوان",
             options = qualityLevels,
             selectedValue = postProcess.colorGradingQuality,
             enabled = postProcess.enabled,
             onSelect = { q -> onUpdatePostProcess { it.copy(colorGradingQuality = q) } }
         )
         LabeledCompactSlider(
-            label = "Exposure",
+            label = "التعريض",
             value = postProcess.exposure.coerceIn(0.2f, 3.0f),
             valueRange = 0.2f..3.0f,
             valueText = String.format(Locale.US, "%.2f EV", postProcess.exposure),
@@ -1517,7 +1517,7 @@ private fun PostProcessAccordionContent(
             onValueChange = { v -> onUpdatePostProcess { it.copy(exposure = v) } }
         )
         LabeledCompactSlider(
-            label = "Contrast",
+            label = "التباين",
             value = postProcess.contrast.coerceIn(0.5f, 1.8f),
             valueRange = 0.5f..1.8f,
             valueText = String.format(Locale.US, "%.2f", postProcess.contrast),
@@ -1525,7 +1525,7 @@ private fun PostProcessAccordionContent(
             onValueChange = { v -> onUpdatePostProcess { it.copy(contrast = v) } }
         )
         LabeledCompactSlider(
-            label = "Saturation",
+            label = "التشبع",
             value = postProcess.saturation.coerceIn(0.0f, 2.0f),
             valueRange = 0.0f..2.0f,
             valueText = "${(postProcess.saturation * 100).roundToInt()}%",
@@ -1533,7 +1533,7 @@ private fun PostProcessAccordionContent(
             onValueChange = { v -> onUpdatePostProcess { it.copy(saturation = v) } }
         )
         LabeledCompactSlider(
-            label = "Vibrance",
+            label = "الحيوية",
             value = postProcess.vibrance.coerceIn(0.0f, 2.0f),
             valueRange = 0.0f..2.0f,
             valueText = "${(postProcess.vibrance * 100).roundToInt()}%",
@@ -1541,7 +1541,7 @@ private fun PostProcessAccordionContent(
             onValueChange = { v -> onUpdatePostProcess { it.copy(vibrance = v) } }
         )
         LabeledCompactSlider(
-            label = "White Balance Temperature",
+            label = "حرارة اللون",
             value = postProcess.temperature.coerceIn(-1.0f, 1.0f),
             valueRange = -1.0f..1.0f,
             valueText = String.format(Locale.US, "%+.2f", postProcess.temperature),
@@ -1549,7 +1549,7 @@ private fun PostProcessAccordionContent(
             onValueChange = { v -> onUpdatePostProcess { it.copy(temperature = v) } }
         )
         LabeledCompactSlider(
-            label = "White Balance Tint",
+            label = "صبغة اللون",
             value = postProcess.tint.coerceIn(-1.0f, 1.0f),
             valueRange = -1.0f..1.0f,
             valueText = String.format(Locale.US, "%+.2f", postProcess.tint),
@@ -1557,7 +1557,7 @@ private fun PostProcessAccordionContent(
             onValueChange = { v -> onUpdatePostProcess { it.copy(tint = v) } }
         )
         LabeledCompactSlider(
-            label = "Night Adaptation",
+            label = "التكيف الليلي",
             value = postProcess.nightAdaptation.coerceIn(0.0f, 1.0f),
             valueRange = 0.0f..1.0f,
             valueText = "${(postProcess.nightAdaptation * 100).roundToInt()}%",
@@ -1565,13 +1565,13 @@ private fun PostProcessAccordionContent(
             onValueChange = { v -> onUpdatePostProcess { it.copy(nightAdaptation = v) } }
         )
         CompactSwitchRow(
-            label = "Luminance Scaling",
+            label = "تحجيم السطوع",
             checked = postProcess.luminanceScaling,
             enabled = postProcess.enabled,
             onCheckedChange = { checked -> onUpdatePostProcess { it.copy(luminanceScaling = checked) } }
         )
         CompactSwitchRow(
-            label = "Gamut Mapping",
+            label = "ضبط نطاق الألوان",
             checked = postProcess.gamutMapping,
             enabled = postProcess.enabled,
             onCheckedChange = { checked -> onUpdatePostProcess { it.copy(gamutMapping = checked) } }
@@ -1580,7 +1580,7 @@ private fun PostProcessAccordionContent(
 
     // 3. Bloom & Lens Flare (collapsed by default)
     CollapsibleSection(
-        title = "Bloom & Lens Flare",
+        title = "التوهج ووهج العدسة",
         icon = Icons.Rounded.AutoAwesome,
         initiallyExpanded = false
     ) {
@@ -1588,13 +1588,13 @@ private fun PostProcessAccordionContent(
         val flareActive = bloomActive && postProcess.bloomLensFlare
 
         CompactSwitchRow(
-            label = "Bloom Enabled",
+            label = "تفعيل التوهج",
             checked = postProcess.bloomEnabled,
             enabled = postProcess.enabled,
             onCheckedChange = { checked -> onUpdatePostProcess { it.copy(bloomEnabled = checked) } }
         )
         LabeledCompactSlider(
-            label = "Strength",
+            label = "القوة",
             value = postProcess.bloomStrength.coerceIn(0f, 1.2f),
             valueRange = 0f..1.2f,
             valueText = String.format(Locale.US, "%.2f", postProcess.bloomStrength),
@@ -1602,13 +1602,13 @@ private fun PostProcessAccordionContent(
             onValueChange = { v -> onUpdatePostProcess { it.copy(bloomStrength = v) } }
         )
         CompactSwitchRow(
-            label = "Highlight Threshold",
+            label = "حد الإضاءة",
             checked = postProcess.bloomThreshold,
             enabled = bloomActive,
             onCheckedChange = { checked -> onUpdatePostProcess { it.copy(bloomThreshold = checked) } }
         )
         LabeledCompactSlider(
-            label = "Highlight",
+            label = "الإضاءة",
             value = postProcess.bloomHighlight.coerceIn(10f, 2000f),
             valueRange = 10f..2000f,
             valueText = String.format(Locale.US, "%.0f", postProcess.bloomHighlight),
@@ -1616,7 +1616,7 @@ private fun PostProcessAccordionContent(
             onValueChange = { v -> onUpdatePostProcess { it.copy(bloomHighlight = v) } }
         )
         LabeledCompactSlider(
-            label = "Levels",
+            label = "المستويات",
             value = postProcess.bloomLevels.coerceIn(3, 11).toFloat(),
             valueRange = 3f..11f,
             valueText = "${postProcess.bloomLevels}",
@@ -1635,14 +1635,14 @@ private fun PostProcessAccordionContent(
             }
         )
         CompactChoiceChips(
-            label = "Bloom Quality",
+            label = "جودة التوهج",
             options = qualityLevels,
             selectedValue = postProcess.bloomQuality,
             enabled = bloomActive,
             onSelect = { q -> onUpdatePostProcess { it.copy(bloomQuality = q) } }
         )
         CompactChoiceChips(
-            label = "Blend Mode",
+            label = "نمط الدمج",
             options = bloomBlendModes,
             selectedValue = postProcess.bloomBlendMode,
             enabled = bloomActive,
@@ -1650,19 +1650,19 @@ private fun PostProcessAccordionContent(
         )
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
         CompactSwitchRow(
-            label = "Lens Flare",
+            label = "وهج العدسة",
             checked = postProcess.bloomLensFlare,
             enabled = bloomActive,
             onCheckedChange = { checked -> onUpdatePostProcess { it.copy(bloomLensFlare = checked) } }
         )
         CompactSwitchRow(
-            label = "Starburst",
+            label = "شعاع نجمي",
             checked = postProcess.bloomStarburst,
             enabled = flareActive,
             onCheckedChange = { checked -> onUpdatePostProcess { it.copy(bloomStarburst = checked) } }
         )
         LabeledCompactSlider(
-            label = "Chromatic Aberration",
+            label = "انحراف الألوان",
             value = postProcess.bloomChromaticAberration.coerceIn(0f, 0.05f),
             valueRange = 0f..0.05f,
             valueText = String.format(Locale.US, "%.3f", postProcess.bloomChromaticAberration),
@@ -1670,7 +1670,7 @@ private fun PostProcessAccordionContent(
             onValueChange = { v -> onUpdatePostProcess { it.copy(bloomChromaticAberration = v) } }
         )
         LabeledCompactSlider(
-            label = "Ghost Count",
+            label = "عدد الأشباح الضوئية",
             value = postProcess.bloomGhostCount.coerceIn(0, 8).toFloat(),
             valueRange = 0f..8f,
             valueText = "${postProcess.bloomGhostCount}",
@@ -1678,7 +1678,7 @@ private fun PostProcessAccordionContent(
             onValueChange = { v -> onUpdatePostProcess { it.copy(bloomGhostCount = v.roundToInt().coerceIn(0, 8)) } }
         )
         LabeledCompactSlider(
-            label = "Halo Radius",
+            label = "نصف قطر الهالة",
             value = postProcess.bloomHaloRadius.coerceIn(0.05f, 1.0f),
             valueRange = 0.05f..1.0f,
             valueText = String.format(Locale.US, "%.2f", postProcess.bloomHaloRadius),
@@ -1686,7 +1686,7 @@ private fun PostProcessAccordionContent(
             onValueChange = { v -> onUpdatePostProcess { it.copy(bloomHaloRadius = v) } }
         )
         LabeledCompactSlider(
-            label = "Halo Thickness",
+            label = "سماكة الهالة",
             value = postProcess.bloomHaloThickness.coerceIn(0.01f, 0.5f),
             valueRange = 0.01f..0.5f,
             valueText = String.format(Locale.US, "%.2f", postProcess.bloomHaloThickness),
@@ -1697,7 +1697,7 @@ private fun PostProcessAccordionContent(
 
     // 4. Ambient Occlusion (SSAO / GTAO) (collapsed by default)
     CollapsibleSection(
-        title = "Ambient Occlusion (SSAO / GTAO)",
+        title = "ظلال الزوايا",
         icon = Icons.Rounded.BlurOn,
         initiallyExpanded = false
     ) {
@@ -1705,41 +1705,41 @@ private fun PostProcessAccordionContent(
         val selectedAoRes = if (postProcess.ssaoResolution >= 0.75f) 1.0f else 0.5f
 
         CompactSwitchRow(
-            label = "Ambient Occlusion Enabled",
+            label = "تفعيل ظلال الزوايا",
             checked = postProcess.ssaoEnabled,
             enabled = postProcess.enabled,
             onCheckedChange = { checked -> onUpdatePostProcess { it.copy(ssaoEnabled = checked) } }
         )
         CompactChoiceChips(
-            label = "AO Type",
+            label = "النوع",
             options = aoTypes,
             selectedValue = postProcess.aoType,
             enabled = aoActive,
             onSelect = { type -> onUpdatePostProcess { it.copy(aoType = type) } }
         )
         CompactChoiceChips(
-            label = "Quality",
+            label = "الجودة",
             options = qualityLevels,
             selectedValue = postProcess.ssaoQuality,
             enabled = aoActive,
             onSelect = { q -> onUpdatePostProcess { it.copy(ssaoQuality = q) } }
         )
         CompactChoiceChips(
-            label = "Low-Pass Filter",
+            label = "مرشح التنعيم",
             options = qualityLevels,
             selectedValue = postProcess.ssaoLowPassFilter,
             enabled = aoActive,
             onSelect = { q -> onUpdatePostProcess { it.copy(ssaoLowPassFilter = q) } }
         )
         CompactChoiceChips(
-            label = "Upsampling",
+            label = "رفع الدقة",
             options = qualityLevels,
             selectedValue = postProcess.ssaoUpsampling,
             enabled = aoActive,
             onSelect = { q -> onUpdatePostProcess { it.copy(ssaoUpsampling = q) } }
         )
         LabeledCompactSlider(
-            label = "Radius",
+            label = "نصف القطر",
             value = postProcess.ssaoRadius.coerceIn(0.05f, 1.5f),
             valueRange = 0.05f..1.5f,
             valueText = String.format(Locale.US, "%.2f m", postProcess.ssaoRadius),
@@ -1747,7 +1747,7 @@ private fun PostProcessAccordionContent(
             onValueChange = { v -> onUpdatePostProcess { it.copy(ssaoRadius = v) } }
         )
         LabeledCompactSlider(
-            label = "Intensity",
+            label = "الشدة",
             value = postProcess.ssaoIntensity.coerceIn(0f, 2.0f),
             valueRange = 0f..2.0f,
             valueText = String.format(Locale.US, "%.2f", postProcess.ssaoIntensity),
@@ -1755,7 +1755,7 @@ private fun PostProcessAccordionContent(
             onValueChange = { v -> onUpdatePostProcess { it.copy(ssaoIntensity = v) } }
         )
         LabeledCompactSlider(
-            label = "Power",
+            label = "القوة",
             value = postProcess.ssaoPower.coerceIn(0.2f, 4.0f),
             valueRange = 0.2f..4.0f,
             valueText = String.format(Locale.US, "%.2f", postProcess.ssaoPower),
@@ -1763,7 +1763,7 @@ private fun PostProcessAccordionContent(
             onValueChange = { v -> onUpdatePostProcess { it.copy(ssaoPower = v) } }
         )
         LabeledCompactSlider(
-            label = "Bias",
+            label = "الإزاحة",
             value = postProcess.ssaoBias.coerceIn(0.001f, 0.08f),
             valueRange = 0.001f..0.08f,
             valueText = String.format(Locale.US, "%.3f", postProcess.ssaoBias),
@@ -1771,7 +1771,7 @@ private fun PostProcessAccordionContent(
             onValueChange = { v -> onUpdatePostProcess { it.copy(ssaoBias = v) } }
         )
         LabeledCompactSlider(
-            label = "Bilateral Threshold",
+            label = "حد الترشيح",
             value = postProcess.ssaoBilateralThreshold.coerceIn(0.01f, 0.5f),
             valueRange = 0.01f..0.5f,
             valueText = String.format(Locale.US, "%.2f", postProcess.ssaoBilateralThreshold),
@@ -1779,7 +1779,7 @@ private fun PostProcessAccordionContent(
             onValueChange = { v -> onUpdatePostProcess { it.copy(ssaoBilateralThreshold = v) } }
         )
         LabeledCompactSlider(
-            label = "Min Horizon Angle",
+            label = "أدنى زاوية أفق",
             value = postProcess.ssaoMinHorizonAngleRad.coerceIn(0.0f, 0.5f),
             valueRange = 0.0f..0.5f,
             valueText = String.format(Locale.US, "%.2f rad", postProcess.ssaoMinHorizonAngleRad),
@@ -1794,20 +1794,20 @@ private fun PostProcessAccordionContent(
             onSelect = { res -> onUpdatePostProcess { it.copy(ssaoResolution = res) } }
         )
         CompactSwitchRow(
-            label = "Bent Normals",
+            label = "اتجاهات منحنية",
             checked = postProcess.ssaoBentNormals,
             enabled = aoActive,
             onCheckedChange = { checked -> onUpdatePostProcess { it.copy(ssaoBentNormals = checked) } }
         )
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
         CompactSwitchRow(
-            label = "SSCT Contact Shadows",
+            label = "ظلال التلامس",
             checked = postProcess.ssctEnabled,
             enabled = aoActive,
             onCheckedChange = { checked -> onUpdatePostProcess { it.copy(ssctEnabled = checked) } }
         )
         LabeledCompactSlider(
-            label = "SSCT Intensity",
+            label = "شدة ظلال التلامس",
             value = postProcess.ssctIntensity.coerceIn(0f, 2.0f),
             valueRange = 0f..2.0f,
             valueText = String.format(Locale.US, "%.2f", postProcess.ssctIntensity),
@@ -1818,20 +1818,20 @@ private fun PostProcessAccordionContent(
 
     // 5. Depth of Field (DOF) (collapsed by default)
     CollapsibleSection(
-        title = "Depth of Field (DOF)",
+        title = "عمق الميدان",
         icon = Icons.Rounded.Videocam,
         initiallyExpanded = false
     ) {
         val dofActive = postProcess.enabled && postProcess.dofEnabled
 
         CompactSwitchRow(
-            label = "DOF Enabled",
+            label = "تفعيل عمق الميدان",
             checked = postProcess.dofEnabled,
             enabled = postProcess.enabled,
             onCheckedChange = { checked -> onUpdatePostProcess { it.copy(dofEnabled = checked) } }
         )
         LabeledCompactSlider(
-            label = "CoC Scale",
+            label = "مقياس الضبابية",
             value = postProcess.dofCocScale.coerceIn(0.1f, 4.0f),
             valueRange = 0.1f..4.0f,
             valueText = String.format(Locale.US, "%.2f", postProcess.dofCocScale),
@@ -1839,7 +1839,7 @@ private fun PostProcessAccordionContent(
             onValueChange = { v -> onUpdatePostProcess { it.copy(dofCocScale = v) } }
         )
         LabeledCompactSlider(
-            label = "Max Aperture Diameter",
+            label = "أقصى فتحة عدسة",
             value = postProcess.dofMaxApertureDiameter.coerceIn(0.001f, 0.05f),
             valueRange = 0.001f..0.05f,
             valueText = String.format(Locale.US, "%.3f m", postProcess.dofMaxApertureDiameter),
@@ -1847,7 +1847,7 @@ private fun PostProcessAccordionContent(
             onValueChange = { v -> onUpdatePostProcess { it.copy(dofMaxApertureDiameter = v) } }
         )
         CompactSwitchRow(
-            label = "Native Resolution",
+            label = "الدقة الأصلية",
             checked = postProcess.dofNativeResolution,
             enabled = dofActive,
             onCheckedChange = { checked -> onUpdatePostProcess { it.copy(dofNativeResolution = checked) } }
@@ -1856,20 +1856,20 @@ private fun PostProcessAccordionContent(
 
     // 6. Screen-Space Reflections (SSR) (collapsed by default)
     CollapsibleSection(
-        title = "Screen-Space Reflections (SSR)",
+        title = "الانعكاسات (SSR)",
         icon = Icons.Rounded.AutoFixHigh,
         initiallyExpanded = false
     ) {
         val ssrActive = postProcess.enabled && postProcess.ssrEnabled
 
         CompactSwitchRow(
-            label = "SSR Enabled",
+            label = "تفعيل الانعكاسات",
             checked = postProcess.ssrEnabled,
             enabled = postProcess.enabled,
             onCheckedChange = { checked -> onUpdatePostProcess { it.copy(ssrEnabled = checked) } }
         )
         LabeledCompactSlider(
-            label = "Thickness",
+            label = "السماكة",
             value = postProcess.ssrThickness.coerceIn(0.01f, 1.0f),
             valueRange = 0.01f..1.0f,
             valueText = String.format(Locale.US, "%.2f m", postProcess.ssrThickness),
@@ -1877,7 +1877,7 @@ private fun PostProcessAccordionContent(
             onValueChange = { v -> onUpdatePostProcess { it.copy(ssrThickness = v) } }
         )
         LabeledCompactSlider(
-            label = "Bias",
+            label = "الإزاحة",
             value = postProcess.ssrBias.coerceIn(0.001f, 0.1f),
             valueRange = 0.001f..0.1f,
             valueText = String.format(Locale.US, "%.3f", postProcess.ssrBias),
@@ -1885,7 +1885,7 @@ private fun PostProcessAccordionContent(
             onValueChange = { v -> onUpdatePostProcess { it.copy(ssrBias = v) } }
         )
         LabeledCompactSlider(
-            label = "Max Distance",
+            label = "أقصى مسافة",
             value = postProcess.ssrMaxDistance.coerceIn(1.0f, 30.0f),
             valueRange = 1.0f..30.0f,
             valueText = String.format(Locale.US, "%.1f m", postProcess.ssrMaxDistance),
@@ -1893,7 +1893,7 @@ private fun PostProcessAccordionContent(
             onValueChange = { v -> onUpdatePostProcess { it.copy(ssrMaxDistance = v) } }
         )
         LabeledCompactSlider(
-            label = "Stride",
+            label = "طول الخطوة",
             value = postProcess.ssrStride.coerceIn(1.0f, 8.0f),
             valueRange = 1.0f..8.0f,
             valueText = String.format(Locale.US, "%.1f px", postProcess.ssrStride),
@@ -1902,7 +1902,7 @@ private fun PostProcessAccordionContent(
         )
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
         CompactSwitchRow(
-            label = "Screen-Space Refraction",
+            label = "الانكسار",
             checked = postProcess.screenSpaceRefraction,
             enabled = postProcess.enabled,
             onCheckedChange = { checked -> onUpdatePostProcess { it.copy(screenSpaceRefraction = checked) } }
@@ -1911,27 +1911,27 @@ private fun PostProcessAccordionContent(
 
     // 7. Shadows (Filament) (collapsed by default)
     CollapsibleSection(
-        title = "Shadows (Filament)",
+        title = "الظلال",
         icon = RoModelIcons.ShadowMap,
         initiallyExpanded = false
     ) {
         val shadowsActive = postProcess.shadowingEnabled
 
         CompactSwitchRow(
-            label = "Shadowing Enabled",
+            label = "تفعيل الظلال",
             checked = postProcess.shadowingEnabled,
             enabled = true,
             onCheckedChange = { checked -> onUpdatePostProcess { it.copy(shadowingEnabled = checked) } }
         )
         CompactChoiceChips(
-            label = "Shadow Type",
+            label = "نوع الظل",
             options = shadowTypes,
             selectedValue = postProcess.shadowType,
             enabled = shadowsActive,
             onSelect = { type -> onUpdatePostProcess { it.copy(shadowType = type) } }
         )
         LabeledCompactSlider(
-            label = "Soft Shadow Penumbra Scale",
+            label = "نعومة حافة الظل",
             value = postProcess.softShadowPenumbraScale.coerceIn(0.1f, 5.0f),
             valueRange = 0.1f..5.0f,
             valueText = String.format(Locale.US, "%.2f", postProcess.softShadowPenumbraScale),
@@ -1939,7 +1939,7 @@ private fun PostProcessAccordionContent(
             onValueChange = { v -> onUpdatePostProcess { it.copy(softShadowPenumbraScale = v) } }
         )
         LabeledCompactSlider(
-            label = "Penumbra Ratio Scale",
+            label = "نسبة شبه الظل",
             value = postProcess.softShadowPenumbraRatioScale.coerceIn(0.1f, 5.0f),
             valueRange = 0.1f..5.0f,
             valueText = String.format(Locale.US, "%.2f", postProcess.softShadowPenumbraRatioScale),
@@ -1948,7 +1948,7 @@ private fun PostProcessAccordionContent(
         )
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
         LabeledCompactSlider(
-            label = "VSM Light Bleed Reduction",
+            label = "تقليل تسرب الضوء",
             value = postProcess.vsmLightBleedReduction.coerceIn(0.0f, 1.0f),
             valueRange = 0.0f..1.0f,
             valueText = String.format(Locale.US, "%.2f", postProcess.vsmLightBleedReduction),
@@ -1956,7 +1956,7 @@ private fun PostProcessAccordionContent(
             onValueChange = { v -> onUpdatePostProcess { it.copy(vsmLightBleedReduction = v) } }
         )
         LabeledCompactSlider(
-            label = "VSM Anisotropy",
+            label = "تباين VSM",
             value = postProcess.vsmAnisotropy.coerceIn(0, 8).toFloat(),
             valueRange = 0f..8f,
             valueText = "${postProcess.vsmAnisotropy}x",
@@ -1970,7 +1970,7 @@ private fun PostProcessAccordionContent(
             onCheckedChange = { checked -> onUpdatePostProcess { it.copy(vsmMipmapping = checked) } }
         )
         CompactSwitchRow(
-            label = "VSM High Precision",
+            label = "دقة VSM عالية",
             checked = postProcess.vsmHighPrecision,
             enabled = shadowsActive,
             onCheckedChange = { checked -> onUpdatePostProcess { it.copy(vsmHighPrecision = checked) } }
@@ -1979,7 +1979,7 @@ private fun PostProcessAccordionContent(
 
     // 8. Vignette & Fog (collapsed by default)
     CollapsibleSection(
-        title = "Vignette & Fog",
+        title = "تعتيم الأطراف والضباب",
         icon = Icons.Rounded.Vignette,
         initiallyExpanded = false
     ) {
@@ -1987,13 +1987,13 @@ private fun PostProcessAccordionContent(
         val fogActive = postProcess.enabled && postProcess.fogEnabled
 
         CompactSwitchRow(
-            label = "Vignette Enabled",
+            label = "تفعيل تعتيم الأطراف",
             checked = postProcess.vignetteEnabled,
             enabled = postProcess.enabled,
             onCheckedChange = { checked -> onUpdatePostProcess { it.copy(vignetteEnabled = checked) } }
         )
         LabeledCompactSlider(
-            label = "Strength",
+            label = "القوة",
             value = postProcess.vignetteStrength.coerceIn(0f, 1.0f),
             valueRange = 0f..1.0f,
             valueText = "${(postProcess.vignetteStrength * 100).roundToInt()}%",
@@ -2001,7 +2001,7 @@ private fun PostProcessAccordionContent(
             onValueChange = { v -> onUpdatePostProcess { it.copy(vignetteStrength = v) } }
         )
         LabeledCompactSlider(
-            label = "MidPoint",
+            label = "نقطة الوسط",
             value = postProcess.vignetteMidPoint.coerceIn(0f, 1.0f),
             valueRange = 0f..1.0f,
             valueText = String.format(Locale.US, "%.2f", postProcess.vignetteMidPoint),
@@ -2009,7 +2009,7 @@ private fun PostProcessAccordionContent(
             onValueChange = { v -> onUpdatePostProcess { it.copy(vignetteMidPoint = v) } }
         )
         LabeledCompactSlider(
-            label = "Roundness",
+            label = "الاستدارة",
             value = postProcess.vignetteRoundness.coerceIn(0f, 1.0f),
             valueRange = 0f..1.0f,
             valueText = String.format(Locale.US, "%.2f", postProcess.vignetteRoundness),
@@ -2017,7 +2017,7 @@ private fun PostProcessAccordionContent(
             onValueChange = { v -> onUpdatePostProcess { it.copy(vignetteRoundness = v) } }
         )
         LabeledCompactSlider(
-            label = "Feather",
+            label = "النعومة",
             value = postProcess.vignetteFeather.coerceIn(0.05f, 1.0f),
             valueRange = 0.05f..1.0f,
             valueText = String.format(Locale.US, "%.2f", postProcess.vignetteFeather),
@@ -2026,13 +2026,13 @@ private fun PostProcessAccordionContent(
         )
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
         CompactSwitchRow(
-            label = "Fog Enabled",
+            label = "تفعيل الضباب",
             checked = postProcess.fogEnabled,
             enabled = postProcess.enabled,
             onCheckedChange = { checked -> onUpdatePostProcess { it.copy(fogEnabled = checked) } }
         )
         LabeledCompactSlider(
-            label = "Density",
+            label = "الكثافة",
             value = postProcess.fogDensity.coerceIn(0f, 0.3f),
             valueRange = 0f..0.3f,
             valueText = String.format(Locale.US, "%.3f", postProcess.fogDensity),
@@ -2040,7 +2040,7 @@ private fun PostProcessAccordionContent(
             onValueChange = { v -> onUpdatePostProcess { it.copy(fogDensity = v) } }
         )
         LabeledCompactSlider(
-            label = "Start Distance",
+            label = "مسافة البداية",
             value = postProcess.fogDistance.coerceIn(0f, 30f),
             valueRange = 0f..30f,
             valueText = String.format(Locale.US, "%.1f m", postProcess.fogDistance),
@@ -2048,7 +2048,7 @@ private fun PostProcessAccordionContent(
             onValueChange = { v -> onUpdatePostProcess { it.copy(fogDistance = v) } }
         )
         LabeledCompactSlider(
-            label = "CutOff Distance",
+            label = "مسافة النهاية",
             value = postProcess.fogCutOffDistance.coerceIn(10f, 2000f),
             valueRange = 10f..2000f,
             valueText = String.format(Locale.US, "%.0f m", postProcess.fogCutOffDistance),
@@ -2056,7 +2056,7 @@ private fun PostProcessAccordionContent(
             onValueChange = { v -> onUpdatePostProcess { it.copy(fogCutOffDistance = v) } }
         )
         LabeledCompactSlider(
-            label = "Height",
+            label = "الارتفاع",
             value = postProcess.fogHeight.coerceIn(-10f, 20f),
             valueRange = -10f..20f,
             valueText = String.format(Locale.US, "%.1f m", postProcess.fogHeight),
@@ -2064,7 +2064,7 @@ private fun PostProcessAccordionContent(
             onValueChange = { v -> onUpdatePostProcess { it.copy(fogHeight = v) } }
         )
         LabeledCompactSlider(
-            label = "Height Falloff",
+            label = "تلاشي الارتفاع",
             value = postProcess.fogHeightFalloff.coerceIn(0.05f, 5.0f),
             valueRange = 0.05f..5.0f,
             valueText = String.format(Locale.US, "%.2f", postProcess.fogHeightFalloff),
@@ -2072,7 +2072,7 @@ private fun PostProcessAccordionContent(
             onValueChange = { v -> onUpdatePostProcess { it.copy(fogHeightFalloff = v) } }
         )
         LabeledCompactSlider(
-            label = "Max Opacity",
+            label = "أقصى عتمة",
             value = postProcess.fogMaxOpacity.coerceIn(0f, 1.0f),
             valueRange = 0f..1.0f,
             valueText = "${(postProcess.fogMaxOpacity * 100).roundToInt()}%",
@@ -2080,13 +2080,13 @@ private fun PostProcessAccordionContent(
             onValueChange = { v -> onUpdatePostProcess { it.copy(fogMaxOpacity = v) } }
         )
         CompactSwitchRow(
-            label = "Fog Color From IBL",
+            label = "لون الضباب من البيئة",
             checked = postProcess.fogColorFromIbl,
             enabled = fogActive,
             onCheckedChange = { checked -> onUpdatePostProcess { it.copy(fogColorFromIbl = checked) } }
         )
         LabeledCompactSlider(
-            label = "In-Scattering Start",
+            label = "بداية تشتت الضوء",
             value = postProcess.fogInScatteringStart.coerceIn(0f, 50f),
             valueRange = 0f..50f,
             valueText = String.format(Locale.US, "%.1f m", postProcess.fogInScatteringStart),
@@ -2094,7 +2094,7 @@ private fun PostProcessAccordionContent(
             onValueChange = { v -> onUpdatePostProcess { it.copy(fogInScatteringStart = v) } }
         )
         LabeledCompactSlider(
-            label = "In-Scattering Size",
+            label = "حجم تشتت الضوء",
             value = postProcess.fogInScatteringSize.coerceIn(-1.0f, 5.0f),
             valueRange = -1.0f..5.0f,
             valueText = String.format(Locale.US, "%.2f", postProcess.fogInScatteringSize),
@@ -2105,7 +2105,7 @@ private fun PostProcessAccordionContent(
 
     // 9. Anti-Aliasing & Pipeline (collapsed by default)
     CollapsibleSection(
-        title = "Anti-Aliasing & Pipeline",
+        title = "تنعيم الحواف",
         icon = Icons.Rounded.HighQuality,
         initiallyExpanded = false
     ) {
@@ -2114,7 +2114,7 @@ private fun PostProcessAccordionContent(
         val selectedMsaa = if (postProcess.msaaSampleCount <= 2) 2 else 4
 
         CompactChoiceChips(
-            label = "HDR Buffer Quality",
+            label = "جودة HDR",
             options = qualityLevels,
             selectedValue = postProcess.hdrQuality,
             enabled = true,
@@ -2122,7 +2122,7 @@ private fun PostProcessAccordionContent(
         )
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
         CompactSwitchRow(
-            label = "FXAA Anti-Aliasing",
+            label = "تنعيم FXAA",
             checked = postProcess.fxaaEnabled,
             enabled = postProcess.enabled,
             onCheckedChange = { checked -> onUpdatePostProcess { it.copy(fxaaEnabled = checked) } }
@@ -2134,27 +2134,27 @@ private fun PostProcessAccordionContent(
             onCheckedChange = { checked -> onUpdatePostProcess { it.copy(msaaEnabled = checked) } }
         )
         CompactChoiceChips(
-            label = "MSAA Sample Count",
+            label = "عينات MSAA",
             options = msaaCounts,
             selectedValue = selectedMsaa,
             enabled = msaaActive,
             onSelect = { count -> onUpdatePostProcess { it.copy(msaaSampleCount = count) } }
         )
         CompactSwitchRow(
-            label = "MSAA Custom Resolve",
+            label = "معالجة MSAA مخصصة",
             checked = postProcess.msaaCustomResolve,
             enabled = msaaActive,
             onCheckedChange = { checked -> onUpdatePostProcess { it.copy(msaaCustomResolve = checked) } }
         )
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
         CompactSwitchRow(
-            label = "TAA (Temporal AA)",
+            label = "تنعيم زمني (TAA)",
             checked = postProcess.taaEnabled,
             enabled = postProcess.enabled,
             onCheckedChange = { checked -> onUpdatePostProcess { it.copy(taaEnabled = checked) } }
         )
         LabeledCompactSlider(
-            label = "TAA Feedback",
+            label = "تأثير TAA",
             value = postProcess.taaFeedback.coerceIn(0.01f, 0.5f),
             valueRange = 0.01f..0.5f,
             valueText = String.format(Locale.US, "%.2f", postProcess.taaFeedback),
@@ -2162,7 +2162,7 @@ private fun PostProcessAccordionContent(
             onValueChange = { v -> onUpdatePostProcess { it.copy(taaFeedback = v) } }
         )
         LabeledCompactSlider(
-            label = "TAA Sharpness",
+            label = "حدة TAA",
             value = postProcess.taaSharpness.coerceIn(0.0f, 1.0f),
             valueRange = 0.0f..1.0f,
             valueText = String.format(Locale.US, "%.2f", postProcess.taaSharpness),
@@ -2170,32 +2170,32 @@ private fun PostProcessAccordionContent(
             onValueChange = { v -> onUpdatePostProcess { it.copy(taaSharpness = v) } }
         )
         CompactSwitchRow(
-            label = "Prevent Flickering",
+            label = "منع الوميض",
             checked = postProcess.taaPreventFlickering,
             enabled = taaActive,
             onCheckedChange = { checked -> onUpdatePostProcess { it.copy(taaPreventFlickering = checked) } }
         )
         CompactSwitchRow(
-            label = "History Reprojection",
+            label = "إسقاط الإطارات السابقة",
             checked = postProcess.taaHistoryReprojection,
             enabled = taaActive,
             onCheckedChange = { checked -> onUpdatePostProcess { it.copy(taaHistoryReprojection = checked) } }
         )
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
         CompactSwitchRow(
-            label = "Temporal Dithering",
+            label = "التمويه الزمني",
             checked = postProcess.ditheringEnabled,
             enabled = postProcess.enabled,
             onCheckedChange = { checked -> onUpdatePostProcess { it.copy(ditheringEnabled = checked) } }
         )
         CompactSwitchRow(
-            label = "Guard Band",
+            label = "هامش الحواف",
             checked = postProcess.guardBandEnabled,
             enabled = true,
             onCheckedChange = { checked -> onUpdatePostProcess { it.copy(guardBandEnabled = checked) } }
         )
         CompactSwitchRow(
-            label = "Frustum Culling",
+            label = "إخفاء ما خارج الكاميرا",
             checked = postProcess.frustumCullingEnabled,
             enabled = true,
             onCheckedChange = { checked -> onUpdatePostProcess { it.copy(frustumCullingEnabled = checked) } }
@@ -2213,14 +2213,14 @@ private data class QuickMeshOp(
 )
 
 private val QUICK_MESH_OPS = listOf(
-    QuickMeshOp("extrude", "Extrude"),
-    QuickMeshOp("inset", "Inset"),
-    QuickMeshOp("subdivide", "Subdivide"),
-    QuickMeshOp("bevel", "Bevel"),
-    QuickMeshOp("flipnormals", "Flip"),
-    QuickMeshOp("mirrorx", "Mirror X"),
-    QuickMeshOp("arrayx", "Array X"),
-    QuickMeshOp("uvbox", "UV Box")
+    QuickMeshOp("extrude", "سحب الوجه"),
+    QuickMeshOp("inset", "تصغير"),
+    QuickMeshOp("subdivide", "تقسيم"),
+    QuickMeshOp("bevel", "تنعيم الحافة"),
+    QuickMeshOp("flipnormals", "قلب"),
+    QuickMeshOp("mirrorx", "عكس X"),
+    QuickMeshOp("arrayx", "تكرار X"),
+    QuickMeshOp("uvbox", "UV صندوقي")
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -2270,7 +2270,7 @@ private fun TransformSectionContent(
             ) {
                 Icon(
                     imageVector = if (uniformScale) Icons.Rounded.Link else Icons.Rounded.LinkOff,
-                    contentDescription = "Uniform Scale Lock",
+                    contentDescription = "قفل التناسب",
                     tint = if (uniformScale) {
                         MaterialTheme.colorScheme.onPrimaryContainer
                     } else {
@@ -2280,7 +2280,7 @@ private fun TransformSectionContent(
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = if (uniformScale) "Uniform Lock" else "Free Scale",
+                    text = if (uniformScale) "متناسب" else "حجم حر",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = if (uniformScale) {
@@ -2301,17 +2301,17 @@ private fun TransformSectionContent(
         ) {
             Icon(
                 imageVector = Icons.Rounded.RestartAlt,
-                contentDescription = "Reset Transform",
+                contentDescription = "إعادة الضبط",
                 modifier = Modifier.size(14.dp)
             )
             Spacer(modifier = Modifier.width(3.dp))
-            Text("Reset", style = MaterialTheme.typography.labelSmall)
+            Text("إعادة ضبط", style = MaterialTheme.typography.labelSmall)
         }
     }
 
     // Position (Unlimited numeric + offset scrub)
     UnlimitedTransformGroup(
-        title = "Position",
+        title = "الموقع",
         vec = t.position,
         nudgeStep = 0.25f,
         baseScrubDelta = 2.0f,
@@ -2322,7 +2322,7 @@ private fun TransformSectionContent(
 
     // Rotation (Unlimited degrees + offset scrub)
     UnlimitedTransformGroup(
-        title = "Rotation (°)",
+        title = "الدوران (°)",
         vec = t.rotationDeg,
         nudgeStep = 5.0f,
         baseScrubDelta = 45.0f,
@@ -2333,7 +2333,7 @@ private fun TransformSectionContent(
 
     // Scale (Unlimited upper bound! Relative offset scrub + uniform lock)
     UnlimitedTransformGroup(
-        title = if (uniformScale) "Scale (Uniform)" else "Scale",
+        title = if (uniformScale) "الحجم (متناسب)" else "الحجم",
         vec = t.scale,
         nudgeStep = 0.1f,
         baseScrubDelta = 1.0f,
@@ -2364,7 +2364,7 @@ private fun TransformSectionContent(
     if (selectedNode.mesh != null) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
         Text(
-            text = "Mesh Modeling",
+            text = "تعديل المجسم",
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary
@@ -2551,7 +2551,7 @@ private fun UnlimitedAxisRow(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Rounded.Remove,
-                        contentDescription = "Decrease $axis",
+                        contentDescription = "تقليل $axis",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(13.dp)
                     )
@@ -2623,7 +2623,7 @@ private fun UnlimitedAxisRow(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Rounded.Add,
-                        contentDescription = "Increase $axis",
+                        contentDescription = "زيادة $axis",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(13.dp)
                     )
@@ -2753,17 +2753,17 @@ private fun MaterialSectionContent(
     }
 
     Text(
-        text = "Material Presets",
+        text = "مواد جاهزة",
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
     val presets = listOf(
-        "Plastic" to { m: MaterialData -> m.copy(metallic = 0.0f, roughness = 0.35f, opacity = 1f, alphaMode = MaterialAlphaMode.OPAQUE, unshaded = false) },
-        "Metal" to { m: MaterialData -> m.copy(metallic = 0.92f, roughness = 0.24f, opacity = 1f, alphaMode = MaterialAlphaMode.OPAQUE, unshaded = false) },
-        "Glass" to { m: MaterialData -> m.copy(metallic = 0.0f, roughness = 0.08f, opacity = 0.28f, alphaMode = MaterialAlphaMode.BLEND, doubleSided = true, unshaded = false) },
-        "Clay" to { m: MaterialData -> m.copy(metallic = 0.0f, roughness = 0.88f, opacity = 1f, alphaMode = MaterialAlphaMode.OPAQUE, unshaded = false) },
-        "Neon" to { m: MaterialData -> m.copy(emissiveColor = floatArrayOf(0.25f, 0.72f, 1.0f), emissiveStrength = 2.2f, roughness = 0.2f) }
+        "بلاستيك" to { m: MaterialData -> m.copy(metallic = 0.0f, roughness = 0.35f, opacity = 1f, alphaMode = MaterialAlphaMode.OPAQUE, unshaded = false) },
+        "معدن" to { m: MaterialData -> m.copy(metallic = 0.92f, roughness = 0.24f, opacity = 1f, alphaMode = MaterialAlphaMode.OPAQUE, unshaded = false) },
+        "زجاج" to { m: MaterialData -> m.copy(metallic = 0.0f, roughness = 0.08f, opacity = 0.28f, alphaMode = MaterialAlphaMode.BLEND, doubleSided = true, unshaded = false) },
+        "طين" to { m: MaterialData -> m.copy(metallic = 0.0f, roughness = 0.88f, opacity = 1f, alphaMode = MaterialAlphaMode.OPAQUE, unshaded = false) },
+        "نيون" to { m: MaterialData -> m.copy(emissiveColor = floatArrayOf(0.25f, 0.72f, 1.0f), emissiveStrength = 2.2f, roughness = 0.2f) }
     )
     Row(
         modifier = Modifier
@@ -2792,11 +2792,11 @@ private fun MaterialSectionContent(
 
     // 1. Transparency & Shading (Godot StandardMaterial3D)
     CompactChoiceChips(
-        label = "Transparency / Alpha Mode",
+        label = "الشفافية",
         options = listOf(
-            MaterialAlphaMode.OPAQUE to "Opaque",
-            MaterialAlphaMode.MASK to "Scissor",
-            MaterialAlphaMode.BLEND to "Blend"
+            MaterialAlphaMode.OPAQUE to "معتم",
+            MaterialAlphaMode.MASK to "قص",
+            MaterialAlphaMode.BLEND to "دمج"
         ),
         selectedValue = mat.alphaMode,
         onSelect = { mode ->
@@ -2810,7 +2810,7 @@ private fun MaterialSectionContent(
     )
     if (mat.alphaMode == MaterialAlphaMode.BLEND || mat.opacity < 0.999f) {
         LabeledCompactSlider(
-            label = "Alpha / Opacity",
+            label = "العتامة",
             value = mat.opacity,
             valueRange = 0f..1f,
             valueText = "${(mat.opacity * 100).roundToInt()}%",
@@ -2826,7 +2826,7 @@ private fun MaterialSectionContent(
     }
     if (mat.alphaMode == MaterialAlphaMode.MASK) {
         LabeledCompactSlider(
-            label = "Alpha Scissor Threshold",
+            label = "حد القص",
             value = mat.alphaCutoff,
             valueRange = 0.01f..0.99f,
             valueText = String.format("%.2f", mat.alphaCutoff),
@@ -2834,22 +2834,22 @@ private fun MaterialSectionContent(
         )
     }
     CompactSwitchRow(
-        label = "Double-Sided (No Cull)",
+        label = "وجهان",
         checked = mat.doubleSided,
         onCheckedChange = { ds -> onUpdateMaterial { it.copy(doubleSided = ds) } }
     )
     CompactSwitchRow(
-        label = "Unshaded (Shadeless)",
+        label = "بدون تظليل",
         checked = mat.unshaded,
         onCheckedChange = { u -> onUpdateMaterial { it.copy(unshaded = u) } }
     )
     CompactSwitchRow(
-        label = "Cast Shadows",
+        label = "يلقي ظلًا",
         checked = mat.castShadows,
         onCheckedChange = { cs -> onUpdateMaterial { it.copy(castShadows = cs) } }
     )
     CompactSwitchRow(
-        label = "Receive Shadows",
+        label = "يستقبل الظلال",
         checked = mat.receiveShadows,
         onCheckedChange = { rs -> onUpdateMaterial { it.copy(receiveShadows = rs) } }
     )
@@ -2858,7 +2858,7 @@ private fun MaterialSectionContent(
 
     // 2. Albedo (Color + Custom Image Texture)
     Text(
-        text = "Albedo",
+        text = "اللون الأساسي",
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.primary
@@ -2876,7 +2876,7 @@ private fun MaterialSectionContent(
                 .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(6.dp))
         )
         Text(
-            text = "Base Color",
+            text = "اللون",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f)
@@ -2918,7 +2918,7 @@ private fun MaterialSectionContent(
         rgbToHue(mat.baseColor.getOrElse(0) { 0.8f }, mat.baseColor.getOrElse(1) { 0.8f }, mat.baseColor.getOrElse(2) { 0.8f })
     }
     LabeledCompactSlider(
-        label = "Hue",
+        label = "درجة اللون",
         value = curHue,
         valueRange = 0f..360f,
         valueText = "${curHue.roundToInt()}°",
@@ -2932,7 +2932,7 @@ private fun MaterialSectionContent(
         }
     )
     TextureSlotRow(
-        label = "Albedo Texture",
+        label = "صورة الخامة",
         uri = mat.albedoTextureUri,
         onPick = { pickTexture("albedo") },
         onClear = { onUpdateMaterial { it.copy(albedoTextureUri = null) } }
@@ -2942,33 +2942,33 @@ private fun MaterialSectionContent(
 
     // 3. Metallic & Roughness
     Text(
-        text = "Metallic & Roughness",
+        text = "المعدنية والخشونة",
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.primary
     )
     LabeledCompactSlider(
-        label = "Metallic",
+        label = "المعدنية",
         value = mat.metallic,
         valueRange = 0f..1f,
         valueText = "${(mat.metallic * 100).roundToInt()}%",
         onValueChange = { m -> onUpdateMaterial { it.copy(metallic = m) } }
     )
     TextureSlotRow(
-        label = "Metallic Map",
+        label = "خريطة المعدنية",
         uri = mat.metallicTextureUri,
         onPick = { pickTexture("metallic") },
         onClear = { onUpdateMaterial { it.copy(metallicTextureUri = null) } }
     )
     LabeledCompactSlider(
-        label = "Roughness",
+        label = "الخشونة",
         value = mat.roughness,
         valueRange = 0.02f..1f,
         valueText = "${(mat.roughness * 100).roundToInt()}%",
         onValueChange = { r -> onUpdateMaterial { it.copy(roughness = r) } }
     )
     TextureSlotRow(
-        label = "Roughness Map",
+        label = "خريطة الخشونة",
         uri = mat.roughnessTextureUri,
         onPick = { pickTexture("roughness") },
         onClear = { onUpdateMaterial { it.copy(roughnessTextureUri = null) } }
@@ -2978,20 +2978,20 @@ private fun MaterialSectionContent(
 
     // 4. Normal Map & Ambient Occlusion (AO)
     Text(
-        text = "Normal & Ambient Occlusion",
+        text = "التضاريس وظلال الزوايا",
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.primary
     )
     TextureSlotRow(
-        label = "Normal Map",
+        label = "خريطة التضاريس",
         uri = mat.normalTextureUri,
         onPick = { pickTexture("normal") },
         onClear = { onUpdateMaterial { it.copy(normalTextureUri = null) } }
     )
     if (!mat.normalTextureUri.isNullOrBlank()) {
         LabeledCompactSlider(
-            label = "Normal Scale",
+            label = "قوة التضاريس",
             value = mat.normalScale,
             valueRange = 0f..3f,
             valueText = String.format("%.2f", mat.normalScale),
@@ -2999,14 +2999,14 @@ private fun MaterialSectionContent(
         )
     }
     TextureSlotRow(
-        label = "AO Texture",
+        label = "صورة ظلال الزوايا",
         uri = mat.aoTextureUri,
         onPick = { pickTexture("ao") },
         onClear = { onUpdateMaterial { it.copy(aoTextureUri = null) } }
     )
     if (!mat.aoTextureUri.isNullOrBlank()) {
         LabeledCompactSlider(
-            label = "AO Strength",
+            label = "قوة ظلال الزوايا",
             value = mat.aoStrength,
             valueRange = 0f..1f,
             valueText = "${(mat.aoStrength * 100).roundToInt()}%",
@@ -3018,13 +3018,13 @@ private fun MaterialSectionContent(
 
     // 5. Emission
     Text(
-        text = "Emission",
+        text = "التوهج الذاتي",
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.primary
     )
     LabeledCompactSlider(
-        label = "Emission Energy",
+        label = "قوة التوهج",
         value = mat.emissiveStrength,
         valueRange = 0f..8f,
         valueText = String.format("%.2f", mat.emissiveStrength),
@@ -3041,7 +3041,7 @@ private fun MaterialSectionContent(
         }
     )
     TextureSlotRow(
-        label = "Emission Texture",
+        label = "صورة التوهج",
         uri = mat.emissiveTextureUri,
         onPick = { pickTexture("emissive") },
         onClear = { onUpdateMaterial { it.copy(emissiveTextureUri = null) } }
@@ -3051,34 +3051,34 @@ private fun MaterialSectionContent(
 
     // 6. UV1 Tiling & Offset
     Text(
-        text = "UV1 Scale & Offset",
+        text = "حجم وإزاحة UV1",
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.primary
     )
     LabeledCompactSlider(
-        label = "UV Scale X",
+        label = "حجم UV X",
         value = mat.uvScaleX,
         valueRange = 0.1f..12f,
         valueText = String.format("%.1fx", mat.uvScaleX),
         onValueChange = { sx -> onUpdateMaterial { it.copy(uvScaleX = sx) } }
     )
     LabeledCompactSlider(
-        label = "UV Scale Y",
+        label = "حجم UV Y",
         value = mat.uvScaleY,
         valueRange = 0.1f..12f,
         valueText = String.format("%.1fx", mat.uvScaleY),
         onValueChange = { sy -> onUpdateMaterial { it.copy(uvScaleY = sy) } }
     )
     LabeledCompactSlider(
-        label = "UV Offset X",
+        label = "إزاحة UV X",
         value = mat.uvOffsetX,
         valueRange = -2f..2f,
         valueText = String.format("%.2f", mat.uvOffsetX),
         onValueChange = { ox -> onUpdateMaterial { it.copy(uvOffsetX = ox) } }
     )
     LabeledCompactSlider(
-        label = "UV Offset Y",
+        label = "إزاحة UV Y",
         value = mat.uvOffsetY,
         valueRange = -2f..2f,
         valueText = String.format("%.2f", mat.uvOffsetY),
@@ -3086,7 +3086,7 @@ private fun MaterialSectionContent(
     )
 
     CompactSwitchRow(
-        label = "Wireframe Shading",
+        label = "عرض سلكي",
         checked = isWireframeMode,
         onCheckedChange = onToggleWireframeOverlay
     )
@@ -3101,7 +3101,7 @@ private fun TextureSlotRow(
 ) {
     val hasImage = !uri.isNullOrBlank()
     val shortName = remember(uri) {
-        if (uri.isNullOrBlank()) "None"
+        if (uri.isNullOrBlank()) "لا شيء"
         else uri.substringAfterLast('/').substringAfterLast(':').take(16)
     }
     Surface(
@@ -3145,7 +3145,7 @@ private fun TextureSlotRow(
                     maxLines = 1
                 )
                 Text(
-                    text = if (hasImage) shortName else "Tap to load image...",
+                    text = if (hasImage) shortName else "اضغط لتحميل صورة...",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                     color = if (hasImage) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -3162,7 +3162,7 @@ private fun TextureSlotRow(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
-                            contentDescription = "Clear $label",
+                            contentDescription = "مسح $label",
                             tint = MaterialTheme.colorScheme.onErrorContainer,
                             modifier = Modifier.size(13.dp)
                         )
@@ -3185,11 +3185,11 @@ private fun LightSectionContent(
     val lb = light.color.getOrElse(2) { 0.94f }.coerceIn(0f, 1f)
     val lightKinds = remember {
         listOf(
-            LightKind.DIRECTIONAL to "Directional",
-            LightKind.POINT to "Point",
-            LightKind.SPOT to "Spot",
-            LightKind.AREA to "Area",
-            LightKind.HEMISPHERE to "Hemisphere"
+            LightKind.DIRECTIONAL to "موجّه",
+            LightKind.POINT to "نقطي",
+            LightKind.SPOT to "كشاف",
+            LightKind.AREA to "مساحي",
+            LightKind.HEMISPHERE to "قبة"
         )
     }
 
@@ -3246,7 +3246,7 @@ private fun LightSectionContent(
     }
 
     LabeledCompactSlider(
-        label = "Red",
+        label = "أحمر",
         value = lr,
         valueRange = 0f..1f,
         valueText = "${(lr * 255).roundToInt()}",
@@ -3255,7 +3255,7 @@ private fun LightSectionContent(
         onValueChange = { nr -> onUpdateLight { cur -> cur.copy(color = floatArrayOf(nr, lg, lb)) } }
     )
     LabeledCompactSlider(
-        label = "Green",
+        label = "أخضر",
         value = lg,
         valueRange = 0f..1f,
         valueText = "${(lg * 255).roundToInt()}",
@@ -3264,7 +3264,7 @@ private fun LightSectionContent(
         onValueChange = { ng -> onUpdateLight { cur -> cur.copy(color = floatArrayOf(lr, ng, lb)) } }
     )
     LabeledCompactSlider(
-        label = "Blue",
+        label = "أزرق",
         value = lb,
         valueRange = 0f..1f,
         valueText = "${(lb * 255).roundToInt()}",
@@ -3276,7 +3276,7 @@ private fun LightSectionContent(
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
 
     LabeledCompactSlider(
-        label = "Intensity",
+        label = "الشدة",
         value = light.intensity.coerceIn(0.1f, 20.0f),
         valueRange = 0.1f..20.0f,
         valueText = String.format(Locale.US, "%.2f", light.intensity),
@@ -3284,7 +3284,7 @@ private fun LightSectionContent(
         onValueChange = { v -> onUpdateLight { it.copy(intensity = v) } }
     )
     LabeledCompactSlider(
-        label = "Range",
+        label = "المدى",
         value = light.range.coerceIn(1.0f, 100.0f),
         valueRange = 1.0f..100.0f,
         valueText = String.format(Locale.US, "%.1f m", light.range),
@@ -3294,7 +3294,7 @@ private fun LightSectionContent(
 
     if (light.kind == LightKind.SPOT || light.kind == LightKind.AREA) {
         LabeledCompactSlider(
-            label = "Inner Cone",
+            label = "المخروط الداخلي",
             value = light.spotInnerAngleDeg.coerceIn(1f, 85f),
             valueRange = 1f..85f,
             valueText = "${light.spotInnerAngleDeg.roundToInt()}°",
@@ -3309,7 +3309,7 @@ private fun LightSectionContent(
             }
         )
         LabeledCompactSlider(
-            label = "Outer Cone",
+            label = "المخروط الخارجي",
             value = light.spotOuterAngleDeg.coerceIn(5f, 90f),
             valueRange = 5f..90f,
             valueText = "${light.spotOuterAngleDeg.roundToInt()}°",
@@ -3326,14 +3326,14 @@ private fun LightSectionContent(
     }
 
     CompactSwitchRow(
-        label = "Cast Shadows",
+        label = "يلقي ظلًا",
         checked = light.castShadows,
         enabled = !node.locked,
         onCheckedChange = { cast -> onUpdateLight { it.copy(castShadows = cast) } }
     )
     if (light.castShadows && light.kind != LightKind.HEMISPHERE && light.kind != LightKind.POINT) {
         LabeledCompactSlider(
-            label = "Shadow Bias",
+            label = "إزاحة الظل",
             value = light.shadowBias,
             valueRange = 0.0001f..0.01f,
             valueText = String.format("%.4f", light.shadowBias),
@@ -3341,7 +3341,7 @@ private fun LightSectionContent(
             onValueChange = { b -> onUpdateLight { it.copy(shadowBias = b) } }
         )
         LabeledCompactSlider(
-            label = "Shadow Normal Bias",
+            label = "إزاحة الظل العمودية",
             value = light.shadowNormalBias,
             valueRange = 0.0f..2.0f,
             valueText = String.format("%.2f", light.shadowNormalBias),
@@ -3350,7 +3350,7 @@ private fun LightSectionContent(
         )
         if (light.kind == LightKind.DIRECTIONAL) {
             LabeledCompactSlider(
-                label = "Shadow Distance",
+                label = "مسافة الظل",
                 value = light.shadowFar,
                 valueRange = 8f..100f,
                 valueText = "${light.shadowFar.roundToInt()} m",
@@ -3390,7 +3390,7 @@ private fun SculptSectionContent(
     val mesh = selectedNode?.mesh
     if (selectedNode == null || mesh == null) {
         Text(
-            text = "Tap any mesh in the viewport or Hierarchy to sculpt. Tip: use Subdivide below to add detail to low-poly shapes.",
+            text = "اضغط على مجسم لنحته. استخدم التقسيم لإضافة تفاصيل.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -3415,7 +3415,7 @@ private fun SculptSectionContent(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "${mesh.vertexCount} verts • ${mesh.triangleCount} tris",
+                        text = "النقاط: ${mesh.vertexCount} • المثلثات: ${mesh.triangleCount}",
                         style = MaterialTheme.typography.labelSmall,
                         color = if (mesh.vertexCount < 150) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -3425,37 +3425,37 @@ private fun SculptSectionContent(
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                     modifier = Modifier.height(30.dp)
                 ) {
-                    Text("Subdivide", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    Text("تقسيم", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                 }
             }
         }
     }
 
     CompactChoiceChips(
-        label = "Brushes",
+        label = "الفرش",
         options = listOf(
-            SculptBrush.DRAW to "Draw",
-            SculptBrush.CLAY to "Clay",
-            SculptBrush.GRAB to "Grab",
-            SculptBrush.INFLATE to "Inflate",
-            SculptBrush.PINCH to "Pinch",
-            SculptBrush.SMOOTH to "Smooth",
-            SculptBrush.CREASE to "Crease",
-            SculptBrush.FLATTEN to "Flatten"
+            SculptBrush.DRAW to "رسم",
+            SculptBrush.CLAY to "طين",
+            SculptBrush.GRAB to "سحب",
+            SculptBrush.INFLATE to "نفخ",
+            SculptBrush.PINCH to "قرص",
+            SculptBrush.SMOOTH to "تنعيم",
+            SculptBrush.CREASE to "تجعيد",
+            SculptBrush.FLATTEN to "تسطيح"
         ),
         selectedValue = activeBrush,
         onSelect = onSelectBrush
     )
 
     LabeledCompactSlider(
-        label = "Brush Radius",
+        label = "حجم الفرشاة",
         value = brushRadius,
         valueRange = 0.05f..3.5f,
         valueText = String.format("%.2f m", brushRadius),
         onValueChange = onChangeRadius
     )
     LabeledCompactSlider(
-        label = "Brush Strength",
+        label = "قوة الفرشاة",
         value = brushStrength,
         valueRange = 0.02f..1.5f,
         valueText = "${(brushStrength * 100).roundToInt()}%",
@@ -3463,24 +3463,24 @@ private fun SculptSectionContent(
     )
 
     CompactSwitchRow(
-        label = "Invert / Subtract (-)",
+        label = "عكس / طرح (-)",
         checked = invert,
         onCheckedChange = onToggleInvert
     )
 
     CompactChoiceChips(
-        label = "Falloff Curve",
+        label = "منحنى التلاشي",
         options = listOf(
-            SculptFalloff.SMOOTH to "Smooth",
-            SculptFalloff.SHARP to "Sharp",
-            SculptFalloff.CONSTANT to "Constant"
+            SculptFalloff.SMOOTH to "تنعيم",
+            SculptFalloff.SHARP to "حاد",
+            SculptFalloff.CONSTANT to "ثابت"
         ),
         selectedValue = falloff,
         onSelect = onSelectFalloff
     )
 
     Text(
-        text = "Mirror Symmetry",
+        text = "التناظر",
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.primary
@@ -3544,7 +3544,7 @@ private fun RigSectionContent(
         ) {
             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(14.dp))
             Spacer(modifier = Modifier.width(2.dp))
-            Text("Bone", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            Text("عظمة", style = MaterialTheme.typography.labelSmall, maxLines = 1)
         }
         FilledTonalButton(
             onClick = onAddR6Rig,
@@ -3580,12 +3580,12 @@ private fun RigSectionContent(
     ) {
         Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(15.dp))
         Spacer(modifier = Modifier.width(5.dp))
-        Text("Auto-Bind Weights", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+        Text("ربط تلقائي", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
     }
 
     if (bones.isEmpty()) {
         Text(
-            text = "No bones yet. Add a Bone or R6/R15 preset.",
+            text = "لا توجد عظام. أضف عظمة أو هيكل R6/R15.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -3657,7 +3657,7 @@ private fun ObjectActionsSectionContent(
         ) {
             Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(14.dp))
             Spacer(modifier = Modifier.width(4.dp))
-            Text("Rename", style = MaterialTheme.typography.labelSmall)
+            Text("إعادة تسمية", style = MaterialTheme.typography.labelSmall)
         }
         FilledTonalButton(
             onClick = onReparent,
@@ -3668,7 +3668,7 @@ private fun ObjectActionsSectionContent(
         ) {
             Icon(Icons.Rounded.DriveFileMove, contentDescription = null, modifier = Modifier.size(14.dp))
             Spacer(modifier = Modifier.width(4.dp))
-            Text("Reparent", style = MaterialTheme.typography.labelSmall)
+            Text("نقل", style = MaterialTheme.typography.labelSmall)
         }
     }
     Row(
@@ -3684,7 +3684,7 @@ private fun ObjectActionsSectionContent(
         ) {
             Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
             Spacer(modifier = Modifier.width(4.dp))
-            Text("Duplicate", style = MaterialTheme.typography.labelSmall)
+            Text("نسخ", style = MaterialTheme.typography.labelSmall)
         }
         FilledTonalButton(
             onClick = onToggleLock,
@@ -3699,7 +3699,7 @@ private fun ObjectActionsSectionContent(
                 modifier = Modifier.size(14.dp)
             )
             Spacer(modifier = Modifier.width(4.dp))
-            Text(if (node.locked) "Unlock" else "Lock", style = MaterialTheme.typography.labelSmall)
+            Text(if (node.locked) "فتح القفل" else "قفل", style = MaterialTheme.typography.labelSmall)
         }
     }
     Button(
@@ -3716,7 +3716,7 @@ private fun ObjectActionsSectionContent(
     ) {
         Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(15.dp))
         Spacer(modifier = Modifier.width(5.dp))
-        Text("Delete Object", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+        Text("حذف المجسم", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -3735,7 +3735,7 @@ private fun RenameNodeDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "Rename Object",
+                text = "تسمية المجسم",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
@@ -3745,7 +3745,7 @@ private fun RenameNodeDialog(
                 value = draft,
                 onValueChange = { draft = it },
                 singleLine = true,
-                label = { Text("Object Name") },
+                label = { Text("اسم المجسم") },
                 modifier = Modifier.fillMaxWidth()
             )
         },
@@ -3754,12 +3754,12 @@ private fun RenameNodeDialog(
                 onClick = { onConfirm(draft.trim()) },
                 enabled = draft.isNotBlank()
             ) {
-                Text("Rename")
+                Text("إعادة تسمية")
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text("إلغاء")
             }
         }
     )
@@ -3776,7 +3776,7 @@ private fun ReparentNodeDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "Reparent \"${node.name}\"",
+                text = "نقل \"${node.name}\"",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -3815,14 +3815,14 @@ private fun ReparentNodeDialog(
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = "Scene Root",
+                            text = "جذر المشهد",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f)
                         )
                         if (isAtRoot) {
                             Text(
-                                text = "Current",
+                                text = "الحالي",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -3863,7 +3863,7 @@ private fun ReparentNodeDialog(
                             )
                             if (isCurrentParent) {
                                 Text(
-                                    text = "Current",
+                                    text = "الحالي",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary
                                 )
@@ -3875,7 +3875,7 @@ private fun ReparentNodeDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Close")
+                Text("إغلاق")
             }
         }
     )

@@ -149,7 +149,7 @@ fun TimelinePanel(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.SkipPrevious,
-                        contentDescription = "Jump to Start",
+                        contentDescription = "للبداية",
                         tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(18.dp)
                     )
@@ -174,7 +174,7 @@ fun TimelinePanel(
                 ) {
                     Icon(
                         imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (state.isPlaying) "Pause" else "Play",
+                        contentDescription = if (state.isPlaying) "إيقاف مؤقت" else "تشغيل",
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -186,7 +186,7 @@ fun TimelinePanel(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.SkipNext,
-                        contentDescription = "Jump to End",
+                        contentDescription = "للنهاية",
                         tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(18.dp)
                     )
@@ -228,7 +228,7 @@ fun TimelinePanel(
                             )
                             Icon(
                                 imageVector = Icons.Rounded.ArrowDropDown,
-                                contentDescription = "Select FPS",
+                                contentDescription = "عدد الإطارات",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -278,7 +278,7 @@ fun TimelinePanel(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "Keyframe",
+                        text = "إطار مفتاحي",
                         style = MaterialTheme.typography.labelSmall
                     )
                 }
@@ -299,7 +299,7 @@ fun TimelinePanel(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "Keyframe",
+                        text = "إطار مفتاحي",
                         style = MaterialTheme.typography.labelSmall
                     )
                 }
@@ -310,7 +310,7 @@ fun TimelinePanel(
                     onClick = { viewModel.toggleAutoKey() },
                     label = {
                         Text(
-                            text = "Auto-Key",
+                            text = "تسجيل تلقائي",
                             style = MaterialTheme.typography.labelSmall
                         )
                     },

@@ -46,7 +46,8 @@ fun ViewportView(
     onGizmoDrag: (axis: Int, delta: Float, tool: GizmoTool) -> Unit = { _, _, _ -> },
     onGizmoDragEnd: () -> Unit = {},
     onSculptStroke: (nodeId: String, worldHitPos: Vec3) -> Unit = { _, _ -> },
-    onSculptStrokeEnd: () -> Unit = {}
+    onSculptStrokeEnd: () -> Unit = {},
+    extraSelectedIds: Set<String> = emptySet()
 ) {
     val context = LocalContext.current
 
@@ -114,6 +115,7 @@ fun ViewportView(
         FilamentViewportHost(
             scene = scene,
             selectedNodeId = selectedNodeId,
+            extraSelectedIds = extraSelectedIds,
             shadingMode = shadingMode,
             interactionMode = interactionMode,
             gizmoTool = gizmoTool,

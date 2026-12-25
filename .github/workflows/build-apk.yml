@@ -12,30 +12,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - run: python3 .github/features.py
-      - run: python3 .github/arabic.py
-
-      - name: Bigger 3D view
-        run: |
-          python3 - <<'PY'
-          base = "app/src/main/java/com/logosforgestudios/romodel/ui/studio/"
-          def edit(name, old, new):
-              text = open(base + name).read()
-              assert text.count(old) == 1, "not found: " + old
-              open(base + name, "w").write(text.replace(old, new))
-          s = "StudioScreen.kt"
-          edit(s, "var showHierarchy by remember { mutableStateOf(true) }",
-                  "var showHierarchy by remember { mutableStateOf(false) }")
-          edit(s, "onToggleHierarchy = { showHierarchy = !showHierarchy },",
-                  "onToggleHierarchy = { if (!showHierarchy && state.inspectorExpanded) viewModel.toggleInspector(); showHierarchy = !showHierarchy },")
-          edit(s, "onToggleInspector = { viewModel.toggleInspector() },",
-                  "onToggleInspector = { if (!state.inspectorExpanded) showHierarchy = false; viewModel.toggleInspector() },")
-          edit(s, ".width(220.dp)", ".width(180.dp)")
-          edit(s, ".width(280.dp)", ".width(250.dp)")
-          edit("StudioViewModel.kt", "val inspectorExpanded: Boolean = true,",
-                                     "val inspectorExpanded: Boolean = false,")
-          PY
-
       - name: Fixed signing key
         env:
           KEY: ${{ secrets.DEBUG_KEYSTORE }}
@@ -55,57 +31,6 @@ jobs:
               }
           }
           KTS
-
-      - name: Filament 1.80.0 and new build tools
-        run: |
-          python3 - <<'PY'
-          def edit(path, old, new, count=1):
-              text = open(path).read()
-              assert text.count(old) == count, "not found: " + old
-              open(path, "w").write(text.replace(old, new))
-
-          root = "build.gradle.kts"
-          edit(root, 'version "8.7.3"', 'version "9.4.1"')
-          edit(root, 'version "2.0.21"', 'version "2.4.0"', 2)
-
-          # AGP 9: keep the Kotlin plugin and the DSL this project already uses
-          with open("gradle.properties", "a") as f:
-              f.write("\nandroid.builtInKotlin=false\nandroid.newDsl=false\n")
-
-          app = "app/build.gradle.kts"
-          edit(app, 'filamentVersion = "1.69.5"', 'filamentVersion = "1.80.0"')
-          edit(app, "compileSdk = 35", "compileSdk = 37")
-          edit(app, '    kotlinOptions {\n        jvmTarget = "17"\n    }\n', "")
-          with open(app, "a") as f:
-              f.write("""
-          kotlin {
-              compilerOptions {
-                  jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
-              }
-          }
-
-          android {
-              buildTypes {
-                  getByName("release") {
-                      isMinifyEnabled = false
-                      isShrinkResources = false
-                      signingConfig = signingConfigs.getByName("debug")
-                  }
-              }
-              lint {
-                  checkReleaseBuilds = false
-              }
-          }
-          """)
-
-          # APIs that changed in Filament 1.80.0
-          host = "app/src/main/java/com/logosforgestudios/romodel/engine/render/FilamentViewportHost.kt"
-          edit(host, "ToneMapper.PBRNeutralToneMapper()", "ToneMapper.PBRNeutral()")
-          edit(host, "ToneMapper.GT7ToneMapper()", "ToneMapper.GT7()")
-          edit(host, "filamentScene.removeEntity(entity)", "filamentScene.remove(entity)", 2)
-          edit(host, "tex.setImage(engine, 0, pbd, faceOffsets)",
-                     "tex.setImage(engine, 0, 0, 0, 0, CUBEMAP_SIZE, CUBEMAP_SIZE, 6, pbd)")
-          PY
 
       - uses: actions/setup-java@v4
         with:

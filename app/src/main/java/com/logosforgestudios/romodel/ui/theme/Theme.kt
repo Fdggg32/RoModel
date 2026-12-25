@@ -117,6 +117,33 @@ val AmoledDarkColorScheme: ColorScheme = darkColorScheme(
     surfaceContainerHighest = Color(0xFF1F2430)
 )
 
+private val RuStudioColorScheme: ColorScheme = StudioDarkColorScheme.copy(
+    primary = Color(0xFF335FFF),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFF335FFF),
+    onPrimaryContainer = Color.White,
+    secondary = Color(0xFF8FA6FF),
+    onSecondary = Color(0xFF101A45),
+    secondaryContainer = Color(0xFF232F55),
+    onSecondaryContainer = Color(0xFFDDE3FF),
+    tertiary = Color(0xFF8FA6FF),
+    onTertiary = Color(0xFF101A45),
+    tertiaryContainer = Color(0xFF232F55),
+    onTertiaryContainer = Color(0xFFDDE3FF),
+    surfaceTint = Color(0xFF335FFF),
+    background = Color(0xFF1A1B20),
+    surface = Color(0xFF1A1B20),
+    surfaceVariant = Color(0xFF2B2D33),
+    onSurfaceVariant = Color(0xFFB9BBC2),
+    outline = Color(0xFF4A4D55),
+    outlineVariant = Color(0xFF34363D),
+    surfaceContainerLowest = Color(0xFF141519),
+    surfaceContainerLow = Color(0xFF212327),
+    surfaceContainer = Color(0xFF26292F),
+    surfaceContainerHigh = Color(0xFF2A2F36),
+    surfaceContainerHighest = Color(0xFF32373F)
+)
+
 val RoModelTypography: Typography = Typography(
     displaySmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
@@ -219,13 +246,7 @@ fun RoModelTheme(
 ) {
     val context = LocalContext.current
     val colorScheme = when (preset) {
-        ThemePreset.DYNAMIC_MATERIAL_YOU -> {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                dynamicDarkColorScheme(context)
-            } else {
-                StudioDarkColorScheme
-            }
-        }
+        ThemePreset.DYNAMIC_MATERIAL_YOU -> RuStudioColorScheme
         ThemePreset.STUDIO_DARK -> StudioDarkColorScheme
         ThemePreset.AMOLED_DARK -> AmoledDarkColorScheme
     }

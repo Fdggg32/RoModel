@@ -1,5 +1,13 @@
 package com.logosforgestudios.romodel.ui.studio
 
+import com.logosforgestudios.romodel.engine.scene.Keyframe
+import com.logosforgestudios.romodel.engine.scene.AnimationTrack
+import android.content.ContentValues
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.app.Application
 import android.graphics.Bitmap
 import androidx.lifecycle.AndroidViewModel
@@ -55,17 +63,19 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 enum class InspectorTab(val label: String) {
-    OUTLINER("Hierarchy"),
-    POST_FX("Post-FX"),
-    TRANSFORM("Transform"),
-    MATERIAL("Material"),
-    SCULPT("Sculpt"),
-    RIG("Rig")
+    OUTLINER("العناصر"),
+    POST_FX("المؤثرات"),
+    TRANSFORM("الموضع والحجم"),
+    MATERIAL("المادة"),
+    SCULPT("نحت"),
+    RIG("الهيكل")
 }
 
 data class StudioUiState(
     val scene: StudioScene,
     val selectedNodeId: String? = null,
+    val multiSelect: Boolean = false,
+    val extraSelectedIds: Set<String> = emptySet(),
     val shadingMode: ShadingMode = ShadingMode.PBR,
     val interactionMode: InteractionMode = InteractionMode.OBJECT,
     val gizmoTool: GizmoTool = GizmoTool.MOVE,
@@ -78,7 +88,7 @@ data class StudioUiState(
     val sculptSymmetryZ: Boolean = false,
     val sculptFalloff: SculptFalloff = SculptFalloff.SMOOTH,
     val activeTab: InspectorTab = InspectorTab.OUTLINER,
-    val inspectorExpanded: Boolean = true,
+    val inspectorExpanded: Boolean = false,
     val timelineExpanded: Boolean = false,
     val currentFrame: Float = 0f,
     val isPlaying: Boolean = false,
@@ -143,6 +153,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     // Project Persistence
     // -------------------------------------------------------------------------
 
+    var pendingImport: List<Uri> = emptyList()
+
     fun loadProject(projectId: String) {
         stopPlayback()
         gizmoDragUndoCaptured = false
@@ -167,23 +179,27 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 state.copy(
                     scene = resolvedScene,
                     selectedNodeId = firstSelectable,
+                    extraSelectedIds = emptySet(),
                     currentFrame = 0f,
                     isPlaying = false,
                     fps = clipFps,
                     canUndo = undoManager.canUndo,
                     canRedo = undoManager.canRedo,
                     statusMessage = if (loaded != null) {
-                        "Loaded \"${resolvedScene.metadata.name}\""
+                        "تم فتح \"${resolvedScene.metadata.name}\""
                     } else {
-                        "Created new studio scene"
+                        "تم إنشاء مشهد جديد"
                     },
                     sceneVersion = state.sceneVersion + 1
                 )
             }
+            val queued = pendingImport
+            pendingImport = emptyList()
+            if (queued.isNotEmpty()) importModel(queued)
         }
     }
 
-    fun saveProject() {
+    fun saveProject(silent: Boolean = false) {
         val snapshot = _uiState.value.scene.let { current ->
             current.copy(
                 metadata = current.metadata.copy(
@@ -201,8 +217,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             }
             _uiState.update { state ->
                 state.copy(
-                    statusMessage = if (result.isSuccess) {
-                        "Saved \"${snapshot.metadata.name}\""
+                    statusMessage = if (silent && result.isSuccess) {
+                        state.statusMessage
+                    } else if (result.isSuccess) {
+                        "تم حفظ \"${snapshot.metadata.name}\""
                     } else {
                         "Save failed: ${result.exceptionOrNull()?.message ?: "unknown error"}"
                     }
@@ -220,7 +238,104 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         sculptStrokeUndoCaptured = false
         _uiState.update { state ->
             val validId = id?.takeIf { targetId -> state.scene.findNode(targetId) != null }
-            state.copy(selectedNodeId = validId, postProcessSelected = false)
+            val primary = state.selectedNodeId
+            val extras = state.extraSelectedIds
+            when {
+                !state.multiSelect || validId == null -> state.copy(
+                    selectedNodeId = validId, extraSelectedIds = emptySet(), postProcessSelected = false
+                )
+                validId == primary -> state.copy(
+                    selectedNodeId = extras.lastOrNull(),
+                    extraSelectedIds = extras - setOfNotNull(extras.lastOrNull()),
+                    postProcessSelected = false
+                )
+                validId in extras -> state.copy(extraSelectedIds = extras - validId, postProcessSelected = false)
+                else -> state.copy(
+                    selectedNodeId = validId,
+                    extraSelectedIds = extras + setOfNotNull(primary),
+                    postProcessSelected = false
+                )
+            }
+        }
+    }
+
+    fun toggleMultiSelect() {
+        _uiState.update { state ->
+            val on = !state.multiSelect
+            state.copy(
+                multiSelect = on,
+                extraSelectedIds = if (on) state.extraSelectedIds else emptySet(),
+                statusMessage = if (on) "تحديد متعدد: اضغط على المجسمات" else "تم إيقاف التحديد المتعدد"
+            )
+        }
+    }
+
+    /** Every selected node, without the ones already inside another selected node. */
+    private fun selectedTargets(state: StudioUiState): List<SceneNode> {
+        val ids = LinkedHashSet<String>()
+        state.selectedNodeId?.let { ids.add(it) }
+        ids.addAll(state.extraSelectedIds)
+        return ids.mapNotNull { state.scene.findNode(it) }.filter { node ->
+            var parent = node.parentId
+            var steps = 0
+            while (parent != null && parent !in ids && steps < 64) {
+                parent = state.scene.findNode(parent)?.parentId
+                steps++
+            }
+            parent == null || parent !in ids
+        }
+    }
+
+    private fun deleteMany(targets: List<SceneNode>) {
+        val state = _uiState.value
+        val idsToRemove = targets.filter { !it.locked }
+            .flatMap { collectSubtreeIds(state.scene, it.id) }.toSet()
+        if (idsToRemove.isEmpty()) return
+        mutateScene(
+            undoLabel = "حذف المحدد",
+            newSelectedId = null,
+            updateSelection = true,
+            status = "تم الحذف: ${idsToRemove.size}"
+        ) { scene ->
+            scene.copy(
+                nodes = scene.nodes.filterNot { it.id in idsToRemove },
+                clips = scene.clips.map { clip ->
+                    clip.copy(tracks = clip.tracks.filterNot { it.nodeId in idsToRemove })
+                }
+            )
+        }
+    }
+
+    private fun duplicateMany(targets: List<SceneNode>) {
+        val state = _uiState.value
+        var scene = state.scene
+        val newRoots = ArrayList<String>()
+        for (root in targets) {
+            val ids = collectSubtreeIds(state.scene, root.id)
+            val originals = state.scene.nodes.filter { it.id in ids }
+            val remap = originals.associate { it.id to UUID.randomUUID().toString() }
+            val copies = originals.map { original ->
+                val copy = original.deepCopy(newId = remap.getValue(original.id))
+                if (original.id == root.id) {
+                    copy.copy(
+                        name = generateUniqueName(scene, "${original.name}_Copy"),
+                        parentId = original.parentId,
+                        transform = copy.transform.copy(
+                            position = copy.transform.position + Vec3(0.5f, 0f, 0.5f)
+                        )
+                    )
+                } else {
+                    copy.copy(parentId = original.parentId?.let { remap[it] ?: it })
+                }
+            }
+            scene = scene.copy(nodes = scene.nodes + copies)
+            newRoots.add(remap.getValue(root.id))
+        }
+        if (newRoots.isEmpty()) return
+        val result = scene
+        mutateScene(undoLabel = "نسخ المحدد", status = "تم النسخ: ${newRoots.size}") { result }
+        _uiState.update {
+            it.copy(selectedNodeId = newRoots.first(), extraSelectedIds = newRoots.drop(1).toSet())
         }
     }
 
@@ -240,7 +355,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
 
-        mutateScene(undoLabel = "Rename Node", status = "Renamed to \"$trimmed\"") { scene ->
+        mutateScene(undoLabel = "إعادة تسمية", status = "الاسم الجديد \"$trimmed\"") { scene ->
             val updatedNodes = scene.nodes.map { node ->
                 if (node.id == id) node.copy(name = trimmed) else node
             }
@@ -252,7 +367,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val target = _uiState.value.scene.findNode(nodeId) ?: return
         val nextVisible = !target.visible
         mutateScene(
-            undoLabel = if (nextVisible) "Show ${target.name}" else "Hide ${target.name}"
+            undoLabel = if (nextVisible) "إظهار ${target.name}" else "إخفاء ${target.name}"
         ) { scene ->
             val updatedNodes = scene.nodes.map { node ->
                 if (node.id == nodeId) node.copy(visible = !node.visible) else node
@@ -275,6 +390,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun toggleNodeLocked(id: String) = toggleLock(id)
 
     fun deleteSelected() {
+        if (_uiState.value.extraSelectedIds.isNotEmpty()) {
+            deleteMany(selectedTargets(_uiState.value))
+            return
+        }
         val selectedId = _uiState.value.selectedNodeId ?: return
         deleteNode(selectedId)
     }
@@ -283,17 +402,17 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val state = _uiState.value
         val target = state.scene.findNode(nodeId) ?: return
         if (target.locked) {
-            setStatus("\"${target.name}\" is locked")
+            setStatus("\"${target.name}\" مقفل")
             return
         }
 
         val idsToRemove = collectSubtreeIds(state.scene, nodeId)
         val clearSelection = state.selectedNodeId in idsToRemove
         mutateScene(
-            undoLabel = "Delete ${target.name}",
+            undoLabel = "حذف ${target.name}",
             newSelectedId = if (clearSelection) null else state.selectedNodeId,
             updateSelection = clearSelection,
-            status = "Deleted \"${target.name}\""
+            status = "تم حذف \"${target.name}\""
         ) { scene ->
             val remainingNodes = scene.nodes.filterNot { it.id in idsToRemove }
             val cleanedClips = scene.clips.map { clip ->
@@ -304,6 +423,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun duplicateSelected() {
+        if (_uiState.value.extraSelectedIds.isNotEmpty()) {
+            duplicateMany(selectedTargets(_uiState.value))
+            return
+        }
         val selectedId = _uiState.value.selectedNodeId ?: return
         duplicateNode(selectedId)
     }
@@ -340,10 +463,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
         val newRootId = idRemap.getValue(nodeId)
         mutateScene(
-            undoLabel = "Duplicate ${rootNode.name}",
+            undoLabel = "نسخ ${rootNode.name}",
             newSelectedId = newRootId,
             updateSelection = true,
-            status = "Duplicated \"${rootNode.name}\""
+            status = "تم نسخ \"${rootNode.name}\""
         ) { scene ->
             scene.copy(nodes = scene.nodes + duplicatedNodes)
         }
@@ -357,18 +480,18 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             if (state.scene.findNode(newParentId) == null) return
             val subtreeIds = collectSubtreeIds(state.scene, nodeId)
             if (newParentId in subtreeIds) {
-                setStatus("Cannot parent a node inside its own hierarchy")
+                setStatus("لا يمكن نقل العنصر داخل نفسه")
                 return
             }
         }
 
         mutateScene(
-            undoLabel = "Reparent ${node.name}",
+            undoLabel = "نقل ${node.name}",
             status = if (newParentId == null) {
-                "Moved \"${node.name}\" to scene root"
+                "تم نقل \"${node.name}\" إلى جذر المشهد"
             } else {
                 val parentName = state.scene.findNode(newParentId)?.name ?: "parent"
-                "Parented \"${node.name}\" under \"$parentName\""
+                "تم وضع \"${node.name}\" داخل \"$parentName\""
             }
         ) { scene ->
             val updatedNodes = scene.nodes.map { n ->
@@ -435,10 +558,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         )
 
         mutateScene(
-            undoLabel = "Add ${node.name}",
+            undoLabel = "إضافة ${node.name}",
             newSelectedId = node.id,
             updateSelection = true,
-            status = "Added \"${node.name}\""
+            status = "تمت إضافة \"${node.name}\""
         ) { current ->
             current.copy(nodes = current.nodes + node)
         }
@@ -666,7 +789,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
             else -> {
-                setStatus("Unknown object type: $typeId")
+                setStatus("نوع مجسم غير معروف: $typeId")
                 return
             }
         }
@@ -675,10 +798,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val focusNode = addedNodes.first()
 
         mutateScene(
-            undoLabel = "Add ${focusNode.name}",
+            undoLabel = "إضافة ${focusNode.name}",
             newSelectedId = focusNode.id,
             updateSelection = true,
-            status = "Added \"${focusNode.name}\""
+            status = "تمت إضافة \"${focusNode.name}\""
         ) { current ->
             current.copy(nodes = current.nodes + addedNodes)
         }
@@ -733,8 +856,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             scale = Vec3.ONE,
             pushUndo = true
         )
-        setStatus("Reset transform to origin")
+        setStatus("تمت إعادة الضبط")
     }
+
+    private var snapRest = 0f
+    private var snapAxis = -1
 
     fun applyGizmoDelta(axis: Int, delta: Float) {
         if (!delta.isFinite() || abs(delta) < 1e-6f) return
@@ -743,18 +869,38 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val target = state.scene.findNode(selectedId) ?: return
         if (target.locked || state.gizmoTool == GizmoTool.SELECT) return
 
+        // With snapping on, collect the drag until a whole step is reached
+        val snapStep = when {
+            !state.snapToGrid -> 0f
+            state.gizmoTool == GizmoTool.MOVE -> state.gridStep
+            state.gizmoTool == GizmoTool.ROTATE -> state.angleSnapDeg
+            else -> 0f
+        }
+        var amount = delta
+        if (snapStep > 0f) {
+            if (axis != snapAxis) {
+                snapAxis = axis
+                snapRest = 0f
+            }
+            snapRest += delta
+            val count = (snapRest / snapStep).toInt()
+            if (count == 0) return
+            amount = count * snapStep
+            snapRest -= amount
+        }
+        val snapped = snapStep > 0f
+
         val shouldPushUndo = !gizmoDragUndoCaptured
         gizmoDragUndoCaptured = true
 
-        val current = target.transform
-        val nextTransform = when (state.gizmoTool) {
+        fun moved(current: Transform): Transform = when (state.gizmoTool) {
             GizmoTool.MOVE -> {
-                val step = delta.coerceIn(-0.4f, 0.4f)
+                val step = if (snapped) amount else delta.coerceIn(-0.4f, 0.4f)
                 val offset = axisVector(axis) * step
                 current.copy(position = current.position + offset)
             }
             GizmoTool.ROTATE -> {
-                val angleDelta = delta.coerceIn(-12f, 12f)
+                val angleDelta = if (snapped) amount else delta.coerceIn(-12f, 12f)
                 val rotOffset = axisVector(axis) * angleDelta
                 current.copy(rotationDeg = current.rotationDeg + rotOffset)
             }
@@ -771,19 +917,21 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             GizmoTool.SELECT -> current
         }
 
+        val ids = selectedTargets(state).filter { !it.locked }.map { it.id }.toSet()
         mutateScene(undoLabel = if (shouldPushUndo) "${state.gizmoTool.name} ${target.name}" else null) { scene ->
             val updatedNodes = scene.nodes.map { node ->
-                if (node.id == selectedId) node.copy(transform = nextTransform) else node
+                if (node.id in ids) node.copy(transform = moved(node.transform)) else node
             }
             var updatedScene = scene.copy(nodes = updatedNodes)
             if (state.autoKey) {
-                updatedScene = recordAutoKeyframe(updatedScene, selectedId, state.currentFrame)
+                for (id in ids) updatedScene = recordAutoKeyframe(updatedScene, id, state.currentFrame)
             }
             updatedScene
         }
     }
 
     fun commitGizmoDrag() {
+        snapRest = 0f
         gizmoDragUndoCaptured = false
     }
 
@@ -796,12 +944,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val selectedId = state.selectedNodeId ?: return
         val target = state.scene.findNode(selectedId) ?: return
         if (target.locked) {
-            setStatus("\"${target.name}\" is locked")
+            setStatus("\"${target.name}\" مقفل")
             return
         }
 
         val updatedMaterial = transform(target.material.deepCopy())
-        mutateScene(undoLabel = "Edit Material") { scene ->
+        mutateScene(undoLabel = "تعديل المادة") { scene ->
             val updatedNodes = scene.nodes.map { node ->
                 if (node.id == selectedId) node.copy(material = updatedMaterial) else node
             }
@@ -823,7 +971,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val target = state.scene.findNode(selectedId) ?: return
         if (target.type != NodeType.LIGHT) return
         if (target.locked) {
-            setStatus("\"${target.name}\" is locked")
+            setStatus("\"${target.name}\" مقفل")
             return
         }
 
@@ -838,7 +986,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun updatePostProcess(transform: (PostProcessSettings) -> PostProcessSettings) {
-        mutateScene(undoLabel = "Edit Post-FX") { scene ->
+        mutateScene(undoLabel = "تعديل المؤثرات") { scene ->
             val updated = transform(scene.postProcess.deepCopy())
             scene.copy(postProcess = updated)
         }
@@ -847,8 +995,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun togglePostProcessEnabled() {
         val willEnable = !_uiState.value.scene.postProcess.enabled
         mutateScene(
-            undoLabel = if (willEnable) "Enable Post-Processing" else "Disable Post-Processing",
-            status = if (willEnable) "Post-Processing enabled" else "Post-Processing bypassed"
+            undoLabel = if (willEnable) "تفعيل المؤثرات" else "إيقاف المؤثرات",
+            status = if (willEnable) "المؤثرات مفعلة" else "المؤثرات متوقفة"
         ) { scene ->
             val updated = scene.postProcess.deepCopy().copy(enabled = !scene.postProcess.enabled)
             scene.copy(postProcess = updated)
@@ -884,7 +1032,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     ambientIntensity = 1.0f,
                     environmentPreset = EnvironmentPreset.STUDIO_NEUTRAL
                 ),
-                label = "Studio Neutral"
+                label = "استوديو محايد"
             )
             EnvironmentPreset.SUNSET_WARM -> EnvironmentConfig(
                 ambientColor = floatArrayOf(0.28f, 0.19f, 0.15f),
@@ -913,7 +1061,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     ambientIntensity = 1.05f,
                     environmentPreset = EnvironmentPreset.SUNSET_WARM
                 ),
-                label = "Sunset Warm"
+                label = "غروب دافئ"
             )
             EnvironmentPreset.CYBERPUNK_NEON -> EnvironmentConfig(
                 ambientColor = floatArrayOf(0.12f, 0.16f, 0.28f),
@@ -942,7 +1090,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     ambientIntensity = 0.95f,
                     environmentPreset = EnvironmentPreset.CYBERPUNK_NEON
                 ),
-                label = "Cyberpunk Neon"
+                label = "نيون"
             )
             EnvironmentPreset.NIGHT_MOON -> EnvironmentConfig(
                 ambientColor = floatArrayOf(0.08f, 0.11f, 0.19f),
@@ -971,7 +1119,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     ambientIntensity = 0.72f,
                     environmentPreset = EnvironmentPreset.NIGHT_MOON
                 ),
-                label = "Night Moon"
+                label = "ليل وقمر"
             )
             EnvironmentPreset.OVERCAST_SOFT -> EnvironmentConfig(
                 ambientColor = floatArrayOf(0.24f, 0.26f, 0.29f),
@@ -1000,13 +1148,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     ambientIntensity = 1.18f,
                     environmentPreset = EnvironmentPreset.OVERCAST_SOFT
                 ),
-                label = "Overcast Soft"
+                label = "غائم"
             )
         }
 
         mutateScene(
             undoLabel = "Apply $label Preset",
-            status = "Applied $label environment"
+            status = "تم تطبيق البيئة: $label"
         ) { scene ->
             scene.copy(
                 ambientColor = ambient.copyOf(),
@@ -1036,40 +1184,40 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun runMeshOp(op: String) {
         val state = _uiState.value
         val selectedId = state.selectedNodeId ?: run {
-            setStatus("Select a mesh first")
+            setStatus("حدد مجسمًا أولًا")
             return
         }
         val target = state.scene.findNode(selectedId) ?: return
         if (target.locked) {
-            setStatus("\"${target.name}\" is locked")
+            setStatus("\"${target.name}\" مقفل")
             return
         }
         val mesh = target.mesh ?: run {
-            setStatus("\"${target.name}\" has no editable mesh")
+            setStatus("\"${target.name}\" لا يمكن تعديله")
             return
         }
 
         val allFaces = (0 until mesh.triangleCount).toSet()
         val (label, newMesh) = when (op.trim().lowercase(Locale.US)) {
-            "extrude" -> "Extrude" to MeshOperations.extrudeFaces(mesh, allFaces, 0.25f)
-            "inset" -> "Inset" to MeshOperations.insetFaces(mesh, allFaces, 0.2f)
-            "subdivide" -> "Subdivide" to MeshOperations.subdivideSimple(mesh, smooth = false)
-            "bevel" -> "Bevel" to MeshOperations.bevelMesh(mesh, 0.15f)
-            "smooth" -> "Smooth" to MeshOperations.subdivideSimple(mesh, smooth = true)
-            "flipnormals" -> "Flip Normals" to MeshOperations.flipNormals(mesh)
-            "mirrorx" -> "Mirror X" to MeshOperations.mirrorMesh(mesh, Axis.X, mergeOriginal = true)
-            "arrayx" -> "Array X" to MeshOperations.arrayDuplicate(mesh, count = 3, offset = Vec3(1.5f, 0f, 0f))
-            "uvbox" -> "UV Box Project" to MeshOperations.applyUvProjection(mesh, UvProjectionMode.BOX)
-            "uvspherical" -> "UV Spherical Project" to MeshOperations.applyUvProjection(mesh, UvProjectionMode.SPHERICAL)
+            "extrude" -> "سحب الوجه" to MeshOperations.extrudeFaces(mesh, allFaces, 0.25f)
+            "inset" -> "تصغير" to MeshOperations.insetFaces(mesh, allFaces, 0.2f)
+            "subdivide" -> "تقسيم" to MeshOperations.subdivideSimple(mesh, smooth = false)
+            "bevel" -> "تنعيم الحافة" to MeshOperations.bevelMesh(mesh, 0.15f)
+            "smooth" -> "تنعيم" to MeshOperations.subdivideSimple(mesh, smooth = true)
+            "flipnormals" -> "قلب الأوجه" to MeshOperations.flipNormals(mesh)
+            "mirrorx" -> "عكس X" to MeshOperations.mirrorMesh(mesh, Axis.X, mergeOriginal = true)
+            "arrayx" -> "تكرار X" to MeshOperations.arrayDuplicate(mesh, count = 3, offset = Vec3(1.5f, 0f, 0f))
+            "uvbox" -> "إسقاط UV صندوقي" to MeshOperations.applyUvProjection(mesh, UvProjectionMode.BOX)
+            "uvspherical" -> "إسقاط UV كروي" to MeshOperations.applyUvProjection(mesh, UvProjectionMode.SPHERICAL)
             else -> {
-                setStatus("Unsupported mesh operation: $op")
+                setStatus("عملية غير مدعومة: $op")
                 return
             }
         }
 
         mutateScene(
             undoLabel = "$label ${target.name}",
-            status = "$label applied (${newMesh.triangleCount} tris)"
+            status = "تم تطبيق $label (المثلثات: ${newMesh.triangleCount})"
         ) { scene ->
             val updatedNodes = scene.nodes.map { node ->
                 if (node.id == selectedId) node.copy(mesh = newMesh) else node
@@ -1138,7 +1286,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val scene = state.scene
         val allBones = scene.nodes.filter { it.type == NodeType.BONE }
         if (allBones.isEmpty()) {
-            setStatus("Add at least one Bone or Rig before auto-binding")
+            setStatus("أضف عظمة أو هيكلًا قبل الربط")
             return
         }
 
@@ -1156,7 +1304,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         if (targetMeshes.isEmpty()) {
-            setStatus("No mesh available to bind to rig")
+            setStatus("لا يوجد مجسم لربطه")
             return
         }
 
@@ -1264,7 +1412,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun frameCamera() {
         onFrameCameraRequest?.invoke()
-        setStatus("Framed active viewport camera")
+        setStatus("تم توسيط الكاميرا")
     }
 
     fun clearStatusMessage() {
@@ -1301,12 +1449,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val maxFrame = computeTotalFrames(clip, state.fps)
         val clamped = frame.coerceIn(0f, maxFrame)
 
-        if (clip != null) {
-            AnimationEngine.applyClipAtFrame(state.scene, clip, clamped)
-        }
-
         _uiState.update { current ->
+            val active = getActiveClip(current.scene)
             current.copy(
+                scene = if (active != null) AnimationEngine.applyClipAtFrame(current.scene, active, clamped) else current.scene,
                 currentFrame = clamped,
                 sceneVersion = current.sceneVersion + 1
             )
@@ -1328,7 +1474,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             val enabled = !state.autoKey
             state.copy(
                 autoKey = enabled,
-                statusMessage = if (enabled) "Auto-Key enabled" else "Auto-Key disabled"
+                statusMessage = if (enabled) "التسجيل التلقائي مفعل" else "التسجيل التلقائي متوقف"
             )
         }
     }
@@ -1336,44 +1482,143 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun insertKeyframe() {
         val state = _uiState.value
         val selectedId = state.selectedNodeId ?: run {
-            setStatus("Select a node to insert a keyframe")
+            setStatus("حدد عنصرًا لإضافة إطار")
             return
         }
         val target = state.scene.findNode(selectedId) ?: return
         val frameInt = state.currentFrame.roundToInt().coerceAtLeast(0)
 
         mutateScene(
-            undoLabel = "Insert Keyframe",
-            status = "Keyframed \"${target.name}\" at frame $frameInt"
+            undoLabel = "إضافة إطار",
+            status = "تمت إضافة إطار لـ \"${target.name}\" عند $frameInt"
         ) { scene ->
             val ensured = ensureActiveClip(scene)
             val activeClip = getActiveClip(ensured) ?: return@mutateScene ensured
             val targetNode = ensured.findNode(selectedId) ?: return@mutateScene ensured
-            AnimationEngine.insertKeyframe(activeClip, targetNode, frameInt, EasingType.EASE_IN_OUT)
-            ensured
+            val updated = AnimationEngine.insertKeyframe(activeClip, targetNode, frameInt, EasingType.EASE_IN_OUT)
+            ensured.copy(clips = ensured.clips.map { if (it.id == updated.id) updated else it })
         }
     }
 
     fun deleteKeyframe() {
         val state = _uiState.value
         val selectedId = state.selectedNodeId ?: run {
-            setStatus("Select a node to delete a keyframe")
+            setStatus("حدد عنصرًا لحذف إطار")
             return
         }
         val target = state.scene.findNode(selectedId) ?: return
         val frameInt = state.currentFrame.roundToInt().coerceAtLeast(0)
 
         mutateScene(
-            undoLabel = "Delete Keyframe",
-            status = "Removed keyframe for \"${target.name}\" at frame $frameInt"
+            undoLabel = "حذف إطار",
+            status = "تم حذف إطار \"${target.name}\" عند $frameInt"
         ) { scene ->
             val activeClip = getActiveClip(scene) ?: return@mutateScene scene
-            AnimationEngine.deleteKeyframe(activeClip, selectedId, frameInt)
-            scene
+            val updated = AnimationEngine.deleteKeyframe(activeClip, selectedId, frameInt)
+            scene.copy(clips = scene.clips.map { if (it.id == updated.id) updated else it })
         }
     }
 
     fun setFps(fps: Int) = setClipFps(fps)
+
+    private var keyClipboard: List<Pair<String, Keyframe>> = emptyList()
+
+    private fun editClip(label: String, change: (AnimationClip) -> AnimationClip) {
+        mutateScene(undoLabel = label, status = label) { scene ->
+            val ensured = ensureActiveClip(scene)
+            val clip = getActiveClip(ensured) ?: return@mutateScene ensured
+            val updated = change(clip)
+            ensured.copy(clips = ensured.clips.map { if (it.id == updated.id) updated else it })
+        }
+        setFrame(_uiState.value.currentFrame)
+    }
+
+    private fun isAtFrame(key: Keyframe, clip: AnimationClip): Boolean =
+        (key.timeSec * clip.fps.coerceAtLeast(1)).roundToInt() == _uiState.value.currentFrame.roundToInt()
+
+    fun toggleClipLoop() = editClip("تغيير التكرار") { it.copy(loop = !it.loop) }
+
+    fun setClipDuration(seconds: Float) = editClip("تغيير المدة") { clip ->
+        val duration = seconds.coerceIn(0.1f, 120f)
+        clip.copy(
+            durationSec = duration,
+            tracks = clip.tracks.mapNotNull { track ->
+                val kept = track.keyframes.filter { it.timeSec <= duration + 1e-4f }
+                if (kept.isEmpty()) null else track.copy(keyframes = kept)
+            }
+        )
+    }
+
+    fun scaleClipTime(factor: Float) = editClip("تغيير السرعة") { clip ->
+        clip.copy(
+            durationSec = (clip.durationSec * factor).coerceIn(0.1f, 120f),
+            tracks = clip.tracks.map { track ->
+                track.copy(keyframes = track.keyframes.map { it.copy(timeSec = it.timeSec * factor) })
+            }
+        )
+    }
+
+    fun reverseClip() = editClip("عكس الحركة") { clip ->
+        clip.copy(tracks = clip.tracks.map { track ->
+            val keys = track.keyframes.sortedBy { it.timeSec }
+            val reversed = keys.asReversed().mapIndexed { index, key ->
+                val source = keys.getOrNull(keys.size - 2 - index)?.easing ?: key.easing
+                val easing = when (source) {
+                    EasingType.EASE_IN -> EasingType.EASE_OUT
+                    EasingType.EASE_OUT -> EasingType.EASE_IN
+                    else -> source
+                }
+                key.copy(timeSec = (clip.durationSec - key.timeSec).coerceAtLeast(0f), easing = easing)
+            }
+            track.copy(keyframes = reversed)
+        })
+    }
+
+    fun clearNodeKeys() {
+        val id = _uiState.value.selectedNodeId ?: return setStatus("حدد مجسمًا أولًا")
+        editClip("حذف كل مفاتيح المجسم") { clip -> clip.copy(tracks = clip.tracks.filterNot { it.nodeId == id }) }
+    }
+
+    fun setKeyEasing(easing: EasingType) {
+        val id = _uiState.value.selectedNodeId
+        editClip("تغيير نوع الحركة") { clip ->
+            clip.copy(tracks = clip.tracks.map { track ->
+                if (id != null && track.nodeId != id) track
+                else track.copy(keyframes = track.keyframes.map { if (isAtFrame(it, clip)) it.copy(easing = easing) else it })
+            })
+        }
+    }
+
+    fun copyKeyframe() {
+        val state = _uiState.value
+        val clip = getActiveClip(state.scene) ?: return
+        val copied = clip.tracks.filter { it.nodeId == state.selectedNodeId }.flatMap { track ->
+            track.keyframes.filter { isAtFrame(it, clip) }.map { track.property to it }
+        }
+        if (copied.isEmpty()) return setStatus("لا يوجد مفتاح هنا لنسخه")
+        keyClipboard = copied
+        setStatus("تم نسخ المفتاح")
+    }
+
+    fun pasteKeyframe() {
+        val id = _uiState.value.selectedNodeId ?: return setStatus("حدد مجسمًا أولًا")
+        if (keyClipboard.isEmpty()) return setStatus("انسخ مفتاحًا أولًا")
+        editClip("لصق مفتاح") { clip ->
+            val time = _uiState.value.currentFrame.roundToInt().toFloat() / clip.fps.coerceAtLeast(1)
+            val tracks = clip.tracks.toMutableList()
+            for ((property, key) in keyClipboard) {
+                val pasted = key.copy(timeSec = time)
+                val index = tracks.indexOfFirst { it.nodeId == id && it.property == property }
+                if (index < 0) {
+                    tracks.add(AnimationTrack(nodeId = id, property = property, keyframes = listOf(pasted)))
+                } else {
+                    val keys = tracks[index].keyframes.filterNot { isAtFrame(it, clip) } + pasted
+                    tracks[index] = tracks[index].copy(keyframes = keys.sortedBy { it.timeSec })
+                }
+            }
+            clip.copy(tracks = tracks)
+        }
+    }
 
     fun setClipFps(fps: Int) {
         val clampedFps = fps.coerceIn(1, 120)
@@ -1386,7 +1631,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             state.copy(
                 scene = ensured.copy(clips = updatedClips),
                 fps = clampedFps,
-                statusMessage = "Timeline FPS set to $clampedFps"
+                statusMessage = "عدد الإطارات: $clampedFps"
             )
         }
     }
@@ -1417,19 +1662,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     } else {
                         nextFrame = totalFrames
                         _uiState.update { it.copy(currentFrame = nextFrame, isPlaying = false) }
-                        if (clip != null) {
-                            AnimationEngine.applyClipAtFrame(state.scene, clip, nextFrame)
-                        }
+                        setFrame(nextFrame)
                         break
                     }
                 }
 
-                if (clip != null) {
-                    AnimationEngine.applyClipAtFrame(state.scene, clip, nextFrame)
-                }
-
                 _uiState.update { current ->
+                    val active = getActiveClip(current.scene)
                     current.copy(
+                        scene = if (active != null) AnimationEngine.applyClipAtFrame(current.scene, active, nextFrame) else current.scene,
                         currentFrame = nextFrame,
                         sceneVersion = current.sceneVersion + 1
                     )
@@ -1461,7 +1702,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 selectedNodeId = validSelection,
                 canUndo = undoManager.canUndo,
                 canRedo = undoManager.canRedo,
-                statusMessage = "Undid $undoName",
+                statusMessage = "تم التراجع: $undoName",
                 sceneVersion = current.sceneVersion + 1
             )
         }
@@ -1480,7 +1721,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 selectedNodeId = validSelection,
                 canUndo = undoManager.canUndo,
                 canRedo = undoManager.canRedo,
-                statusMessage = "Redid $redoName",
+                statusMessage = "تمت الإعادة: $redoName",
                 sceneVersion = current.sceneVersion + 1
             )
         }
@@ -1490,38 +1731,231 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     // 3D Export & Viewport PNG Render
     // -------------------------------------------------------------------------
 
-    fun exportScene(format: String): File? {
-        val normalized = format.trim().uppercase(Locale.US)
-        val ext = when (normalized) {
-            "OBJ" -> "obj"
-            "STL" -> "stl"
-            "GLB" -> "glb"
-            "RBXMX" -> "rbxmx"
-            else -> {
-                setStatus("Unsupported export format: $format")
-                return null
+    private fun publishToDownloads(file: File, mime: String): String {
+        val app = getApplication<Application>()
+        if (Build.VERSION.SDK_INT >= 29) {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
+                put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/RoModel")
             }
+            val uri = app.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: error("تعذر إنشاء الملف")
+            val out = app.contentResolver.openOutputStream(uri) ?: error("تعذر كتابة الملف")
+            out.use { stream -> file.inputStream().use { it.copyTo(stream) } }
+            return "Download/RoModel/${file.name}"
+        }
+        val dir = app.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: error("التخزين غير متاح")
+        val target = File(dir, file.name)
+        file.copyTo(target, overwrite = true)
+        return target.absolutePath
+    }
+
+    private class ImportedPart(
+        val name: String,
+        val mesh: MeshData,
+        val color: FloatArray = floatArrayOf(0.78f, 0.80f, 0.84f, 1.0f),
+        val opacity: Float = 1.0f,
+        val transform: Transform? = null
+    )
+
+    private fun childElements(parent: org.w3c.dom.Element): List<org.w3c.dom.Element> {
+        val nodes = parent.childNodes
+        return (0 until nodes.length).mapNotNull { nodes.item(it) as? org.w3c.dom.Element }
+    }
+
+    private fun readNumber(element: org.w3c.dom.Element?, tag: String, fallback: Float): Float =
+        element?.getElementsByTagName(tag)?.item(0)?.textContent?.trim()?.toFloatOrNull() ?: fallback
+
+    private fun parseRbxmx(stream: java.io.InputStream): List<ImportedPart> {
+        val doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(stream)
+        val items = doc.getElementsByTagName("Item")
+        val parts = ArrayList<ImportedPart>()
+        for (i in 0 until items.length) {
+            val item = items.item(i) as org.w3c.dom.Element
+            val itemClass = item.getAttribute("class")
+            if (itemClass != "Part" && itemClass != "WedgePart" && itemClass != "CornerWedgePart") continue
+            val props = childElements(item).firstOrNull { it.tagName == "Properties" } ?: continue
+            val byName = childElements(props).associateBy { it.getAttribute("name") }
+            val transparency = byName["Transparency"]?.textContent?.trim()?.toFloatOrNull() ?: 0f
+            if (transparency >= 1f) continue
+            val size = byName["size"] ?: byName["Size"]
+            val cf = byName["CFrame"]
+            val argb = byName["Color3uint8"]?.textContent?.trim()?.toLongOrNull() ?: 0xFFA3A2A5L
+            val sphereMesh = childElements(item).any { child ->
+                child.getAttribute("class") == "SpecialMesh" &&
+                    child.getElementsByTagName("token").let { tokens ->
+                        tokens.length > 0 && tokens.item(0).textContent.trim() == "3"
+                    }
+            }
+            val shapeToken = byName["shape"]?.textContent?.trim()
+            val shape = when {
+                itemClass == "WedgePart" -> "wedge"
+                itemClass == "CornerWedgePart" -> "corner"
+                shapeToken == "2" -> "cylinder"
+                shapeToken == "0" || sphereMesh -> "ball"
+                else -> "block"
+            }
+            val sx = readNumber(size, "X", 1f)
+            val sy = readNumber(size, "Y", 1f)
+            val sz = readNumber(size, "Z", 1f)
+            val r = floatArrayOf(
+                readNumber(cf, "R00", 1f), readNumber(cf, "R01", 0f), readNumber(cf, "R02", 0f),
+                readNumber(cf, "R10", 0f), readNumber(cf, "R11", 1f), readNumber(cf, "R12", 0f),
+                readNumber(cf, "R20", 0f), readNumber(cf, "R21", 0f), readNumber(cf, "R22", 1f)
+            )
+            if (shape == "cylinder") {
+                for (row in 0..2) {
+                    val first = r[row * 3]
+                    r[row * 3] = -r[row * 3 + 1]
+                    r[row * 3 + 1] = first
+                }
+            } else if (shape == "wedge") {
+                for (row in 0..2) {
+                    r[row * 3] = -r[row * 3]
+                    r[row * 3 + 2] = -r[row * 3 + 2]
+                }
+            }
+            val pitch = kotlin.math.atan2(r[7], r[8])
+            val yaw = kotlin.math.asin((-r[6]).coerceIn(-1f, 1f))
+            val roll = kotlin.math.atan2(r[3], r[0])
+            val toDeg = (180.0 / Math.PI).toFloat()
+            parts.add(
+                ImportedPart(
+                    name = byName["Name"]?.textContent ?: "Part",
+                    mesh = when (shape) {
+                        "ball" -> PrimitiveGenerator.createUVSphere()
+                        "cylinder" -> PrimitiveGenerator.createCylinder()
+                        "wedge" -> PrimitiveGenerator.createWedge(sx, sy, sz)
+                        "corner" -> PrimitiveGenerator.createCornerWedge(sx, sy, sz)
+                        else -> PrimitiveGenerator.createBox(sx, sy, sz)
+                    },
+                    color = floatArrayOf(
+                        ((argb shr 16) and 0xFFL) / 255f,
+                        ((argb shr 8) and 0xFFL) / 255f,
+                        (argb and 0xFFL) / 255f,
+                        1.0f
+                    ),
+                    opacity = 1f - transparency.coerceIn(0f, 1f),
+                    transform = Transform(
+                        position = Vec3(
+                            readNumber(cf, "X", 0f),
+                            readNumber(cf, "Y", 0f),
+                            readNumber(cf, "Z", 0f)
+                        ),
+                        rotationDeg = Vec3(pitch * toDeg, yaw * toDeg, roll * toDeg),
+                        scale = when (shape) {
+                            "ball" -> Vec3(sx, sy, sz)
+                            "cylinder" -> Vec3(sy, sx, sz)
+                            else -> Vec3.ONE
+                        }
+                    )
+                )
+            )
+        }
+        return parts
+    }
+
+    private fun readImport(uris: List<Uri>): List<ImportedPart> {
+        val resolver = getApplication<Application>().contentResolver
+        val files = uris.map { uri ->
+            val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "model"
+            name to uri
+        }
+        val model = files.firstOrNull { (name, _) ->
+            listOf(".obj", ".stl", ".rbxmx").any { name.endsWith(it, ignoreCase = true) }
+        } ?: error("الصيغ المدعومة: OBJ و STL و RBXMX")
+        val fileName = model.first
+        val baseName = fileName.substringBeforeLast('.')
+        val input = resolver.openInputStream(model.second) ?: error("تعذر فتح الملف")
+
+        var color = floatArrayOf(0.78f, 0.80f, 0.84f, 1.0f)
+        val mtl = files.firstOrNull { it.first.endsWith(".mtl", ignoreCase = true) }
+        if (mtl != null) {
+            val text = resolver.openInputStream(mtl.second)?.bufferedReader()?.use { it.readText() } ?: ""
+            val kd = text.lineSequence()
+                .map { it.trim() }
+                .firstOrNull { it.startsWith("Kd ") }
+                ?.split(' ')
+                ?.mapNotNull { it.toFloatOrNull() }
+            if (kd != null && kd.size >= 3) color = floatArrayOf(kd[0], kd[1], kd[2], 1.0f)
         }
 
-        return runCatching {
-            val scene = _uiState.value.scene
-            val exportsDir = ensureExportsDir()
-            val safeName = sanitizeFilename(scene.metadata.name)
-            val stamp = timestampSuffix()
-            val outFile = File(exportsDir, "${safeName}_$stamp.$ext")
-
-            when (normalized) {
-                "OBJ" -> ModelExchange.exportObj(scene, outFile)
-                "STL" -> ModelExchange.exportStl(scene, outFile)
-                "GLB" -> ModelExchange.exportGlb(scene, outFile)
-                "RBXMX" -> ModelExchange.exportRbxmx(scene, outFile)
+        val parts = input.use { stream ->
+            when {
+                fileName.endsWith(".rbxmx", ignoreCase = true) -> parseRbxmx(stream)
+                fileName.endsWith(".obj", ignoreCase = true) ->
+                    listOf(ImportedPart(baseName, ModelExchange.importObj(stream, fileName), color))
+                else -> listOf(ImportedPart(baseName, ModelExchange.importStl(stream.readBytes())))
             }
+        }
+        if (parts.isEmpty() || parts.all { it.mesh.vertexCount == 0 }) error("الملف لا يحتوي على مجسم")
+        return parts
+    }
 
-            setStatus("Exported $normalized to exports/${outFile.name}")
-            outFile
-        }.onFailure { err ->
-            setStatus("Export failed: ${err.message ?: "unknown error"}")
-        }.getOrNull()
+    fun importModel(uris: List<Uri>) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { readImport(uris) } }
+            result.onSuccess { parts ->
+                var scene = _uiState.value.scene
+                val added = parts.map { part ->
+                    val base = createMeshNode(scene, part.name, part.mesh)
+                    val node = base.copy(
+                        material = MaterialData(
+                            name = "${base.name}_Mat",
+                            baseColor = part.color,
+                            opacity = part.opacity
+                        ),
+                        transform = part.transform ?: base.transform
+                    )
+                    scene = scene.copy(nodes = scene.nodes + node)
+                    node
+                }
+                mutateScene(
+                    undoLabel = "استيراد",
+                    newSelectedId = added.first().id,
+                    updateSelection = true,
+                    status = "تم استيراد المجسمات: ${added.size}"
+                ) { current ->
+                    current.copy(nodes = current.nodes + added)
+                }
+            }.onFailure { err ->
+                setStatus("فشل الاستيراد: ${err.message ?: ""}")
+            }
+        }
+    }
+
+    fun exportScene(format: String) {
+        val normalized = format.trim().uppercase(Locale.US)
+        if (normalized !in listOf("OBJ", "STL", "GLB", "RBXMX")) {
+            setStatus("صيغة غير مدعومة: $format")
+            return
+        }
+        val scene = _uiState.value.scene
+        setStatus("جارٍ التصدير...")
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val exportsDir = ensureExportsDir()
+                val safeName = sanitizeFilename(scene.metadata.name)
+                val ext = normalized.lowercase(Locale.US)
+                val outFile = File(exportsDir, "${safeName}_${timestampSuffix()}.$ext")
+
+                when (normalized) {
+                    "OBJ" -> ModelExchange.exportObj(scene, outFile)
+                    "STL" -> ModelExchange.exportStl(scene, outFile)
+                    "GLB" -> ModelExchange.exportGlb(scene, outFile)
+                    else -> ModelExchange.exportRbxmx(scene, outFile)
+                }
+
+                val place = publishToDownloads(outFile, "application/octet-stream")
+                val mtl = File(outFile.parentFile, "${outFile.nameWithoutExtension}.mtl")
+                if (normalized == "OBJ" && mtl.exists()) publishToDownloads(mtl, "application/octet-stream")
+                setStatus("تم التصدير إلى $place")
+            }.onFailure { err ->
+                setStatus("فشل التصدير: ${err.message ?: ""}")
+            }
+        }
     }
 
     fun renderViewportPng() {
@@ -1531,7 +1965,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 saveRenderedBitmap(bitmap)
             }
         } else {
-            setStatus("Viewport capture requested")
+            setStatus("جارٍ التقاط الصورة")
         }
     }
 
@@ -1545,7 +1979,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 if (!ok) error("PNG compression failed")
                 stream.flush()
             }
-            setStatus("Saved render PNG to exports/${outFile.name}")
+            val place = publishToDownloads(outFile, "image/png")
+            setStatus("تم حفظ الصورة في $place")
             outFile
         }.onFailure { err ->
             setStatus("Render save failed: ${err.message ?: "unknown error"}")
@@ -1578,6 +2013,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             state.copy(
                 scene = nextScene,
                 selectedNodeId = if (updateSelection) newSelectedId else state.selectedNodeId,
+                extraSelectedIds = if (updateSelection) emptySet() else state.extraSelectedIds,
                 postProcessSelected = if (updateSelection) false else state.postProcessSelected,
                 canUndo = undoManager.canUndo,
                 canRedo = undoManager.canRedo,
@@ -1595,13 +2031,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val ensured = ensureActiveClip(scene)
         val clip = getActiveClip(ensured) ?: return ensured
         val node = ensured.findNode(nodeId) ?: return ensured
-        AnimationEngine.insertKeyframe(
+        val updated = AnimationEngine.insertKeyframe(
             clip = clip,
             node = node,
             frame = frame.roundToInt().coerceAtLeast(0),
             easing = EasingType.EASE_IN_OUT
         )
-        return ensured
+        return ensured.copy(clips = ensured.clips.map { if (it.id == updated.id) updated else it })
     }
 
     private fun ensureActiveClip(scene: StudioScene): StudioScene {

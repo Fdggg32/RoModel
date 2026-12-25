@@ -990,6 +990,65 @@ object ModelExchange {
      * bounding Sizes, PBR-mapped colors/transparency/materials), Lights, and
      * KeyframeSequence animation clips ready for direct import into RuStudio / Roblox Studio.
      */
+    private fun detectRobloxShape(mesh: MeshData): String {
+        val box = mesh.computeAABB()
+        val c = box.center
+        val hx = (box.size.x * 0.5f).coerceAtLeast(1e-4f)
+        val hy = (box.size.y * 0.5f).coerceAtLeast(1e-4f)
+        val hz = (box.size.z * 0.5f).coerceAtLeast(1e-4f)
+        val v = mesh.vertices
+        val points = Array(mesh.vertexCount) { i ->
+            floatArrayOf((v[i * 3] - c.x) / hx, (v[i * 3 + 1] - c.y) / hy, (v[i * 3 + 2] - c.z) / hz)
+        }
+        val unique = points.map { p ->
+            Triple((p[0] * 100f).roundToInt(), (p[1] * 100f).roundToInt(), (p[2] * 100f).roundToInt())
+        }.toSet()
+
+        if (unique.size == 6) {
+            val wedge = setOf(
+                Triple(-100, -100, 100), Triple(100, -100, 100), Triple(-100, -100, -100),
+                Triple(100, -100, -100), Triple(-100, 100, -100), Triple(100, 100, -100)
+            )
+            if (unique == wedge) return "wedge"
+        }
+        if (unique.size == 5) {
+            val corner = setOf(
+                Triple(-100, -100, -100), Triple(100, -100, -100), Triple(100, -100, 100),
+                Triple(-100, -100, 100), Triple(100, 100, -100)
+            )
+            if (unique == corner) return "corner"
+        }
+        if (unique.size < 20) return "block"
+
+        val onSphere = points.all { p -> abs(sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]) - 1f) < 0.03f }
+        if (onSphere) {
+            val idx = mesh.indices
+            val round = (0 until mesh.triangleCount).all { t ->
+                val a = points[idx[t * 3]]
+                val b = points[idx[t * 3 + 1]]
+                val d = points[idx[t * 3 + 2]]
+                val x = (a[0] + b[0] + d[0]) / 3f
+                val y = (a[1] + b[1] + d[1]) / 3f
+                val z = (a[2] + b[2] + d[2]) / 3f
+                sqrt(x * x + y * y + z * z) > 0.88f
+            }
+            if (round) return "ball"
+        }
+
+        var top = 0
+        var bottom = 0
+        for (p in points) {
+            if (abs(abs(p[1]) - 1f) > 0.02f) return "block"
+            val r = sqrt(p[0] * p[0] + p[2] * p[2])
+            if (abs(r - 1f) < 0.03f) {
+                if (p[1] > 0f) top++ else bottom++
+            } else if (r > 0.03f) {
+                return "block"
+            }
+        }
+        return if (top >= 12 && bottom >= 12) "cylinder" else "block"
+    }
+
     fun exportRbxmx(scene: StudioScene, outFile: File): File {
         ensureParentDir(outFile)
         val worldMatrices = computeAllWorldMatrices(scene)
@@ -1038,8 +1097,38 @@ object ModelExchange {
                     val reflectance = (node.material.metallic * 0.5f).coerceIn(0f, 1f)
                     val materialEnum = mapMaterialToRobloxEnum(node.material)
 
-                    sb.append("    <Item class=\"Part\" referent=\"").append(nextRef()).append("\">\n")
+                    val shape = detectRobloxShape(mesh)
+                    val round = max(sizeX, max(sizeY, sizeZ)) - min(sizeX, min(sizeY, sizeZ)) <= 0.02f * max(sizeX, max(sizeY, sizeZ))
+                    var outX = sizeX
+                    var outY = sizeY
+                    var outRot = rotOnly
+                    if (shape == "cylinder") {
+                        // Roblox cylinders lie along X, ours stand along Y
+                        outX = sizeY
+                        outY = sizeX
+                        outRot = floatArrayOf(
+                            rotOnly[1], -rotOnly[0], rotOnly[2],
+                            rotOnly[4], -rotOnly[3], rotOnly[5],
+                            rotOnly[7], -rotOnly[6], rotOnly[8]
+                        )
+                    } else if (shape == "wedge") {
+                        // Roblox wedges slope toward -Z, ours toward +Z
+                        outRot = floatArrayOf(
+                            -rotOnly[0], rotOnly[1], -rotOnly[2],
+                            -rotOnly[3], rotOnly[4], -rotOnly[5],
+                            -rotOnly[6], rotOnly[7], -rotOnly[8]
+                        )
+                    }
+                    val itemClass = when (shape) {
+                        "wedge" -> "WedgePart"
+                        "corner" -> "CornerWedgePart"
+                        else -> "Part"
+                    }
+
+                    sb.append("    <Item class=\"").append(itemClass).append("\" referent=\"").append(nextRef()).append("\">\n")
                     sb.append("      <Properties>\n")
+                    if (shape == "cylinder") sb.append("        <token name=\"shape\">2</token>\n")
+                    if (shape == "ball" && round) sb.append("        <token name=\"shape\">0</token>\n")
                     sb.append("        <string name=\"Name\">").append(xmlEscape(node.name)).append("</string>\n")
                     sb.append("        <bool name=\"Anchored\">true</bool>\n")
                     sb.append("        <bool name=\"CanCollide\">true</bool>\n")
@@ -1048,12 +1137,20 @@ object ModelExchange {
                     sb.append("        <float name=\"Reflectance\">").append(fmt(reflectance)).append("</float>\n")
                     sb.append("        <token name=\"Material\">").append(materialEnum).append("</token>\n")
                     sb.append("        <Vector3 name=\"size\">\n")
-                    sb.append("          <X>").append(fmt(sizeX)).append("</X>\n")
-                    sb.append("          <Y>").append(fmt(sizeY)).append("</Y>\n")
+                    sb.append("          <X>").append(fmt(outX)).append("</X>\n")
+                    sb.append("          <Y>").append(fmt(outY)).append("</Y>\n")
                     sb.append("          <Z>").append(fmt(sizeZ)).append("</Z>\n")
                     sb.append("        </Vector3>\n")
-                    appendRbxCFrame(sb, "        ", "CFrame", worldCenter, rotOnly)
+                    appendRbxCFrame(sb, "        ", "CFrame", worldCenter, outRot)
                     sb.append("      </Properties>\n")
+                    if (shape == "ball" && !round) {
+                        // A stretched ball needs a sphere mesh, Roblox balls stay round
+                        sb.append("      <Item class=\"SpecialMesh\" referent=\"").append(nextRef()).append("\">\n")
+                        sb.append("        <Properties>\n")
+                        sb.append("          <token name=\"MeshType\">3</token>\n")
+                        sb.append("        </Properties>\n")
+                        sb.append("      </Item>\n")
+                    }
                     sb.append("    </Item>\n")
                 }
 

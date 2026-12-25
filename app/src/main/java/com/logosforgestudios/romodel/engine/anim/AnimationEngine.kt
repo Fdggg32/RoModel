@@ -131,7 +131,7 @@ object AnimationEngine {
 
         val safeFps = clip.fps.coerceAtLeast(1).toFloat()
         var timeSec = frame / safeFps
-        if (clip.loop && clip.durationSec > 1e-5f) {
+        if (clip.loop && clip.durationSec > 1e-5f && timeSec > clip.durationSec + 1e-4f) {
             timeSec = ((timeSec % clip.durationSec) + clip.durationSec) % clip.durationSec
         } else if (clip.durationSec > 0f) {
             timeSec = timeSec.coerceIn(0f, clip.durationSec)
