@@ -47,6 +47,9 @@ jobs:
             "platforms;android-37.0" "build-tools;36.0.0" \
             "ndk;26.3.11579264" "cmake;3.22.1"
 
+      - name: Unit tests
+        run: gradle testDebugUnitTest --no-daemon
+
       - name: Build release APK
         run: |
           set -o pipefail
