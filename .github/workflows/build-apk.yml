@@ -57,7 +57,7 @@ jobs:
 
       - name: Show test failures
         if: failure()
-        run: grep -rh -A15 '<failure' app/build/test-results/ | cut -c1-600 || true
+        run: grep -rh -A15 '<failure' app/build/test-results/ | cut -c1-900 || true
 
       - name: Test reports
         if: failure()

@@ -42,7 +42,23 @@ class ProjectStorageTest {
         for (template in listOf("Blank", "Studio Turntable", "R6 Character Stage", "Low-Poly Terrain")) {
             val scene = create(template)
             val loaded = ProjectStorage.loadProject(app, scene.metadata.id)!!
-            assertEquals(template, scene.nodes, loaded.nodes)
+            assertEquals(template, scene.nodes.size, loaded.nodes.size)
+            for ((a, b) in scene.nodes.zip(loaded.nodes)) {
+                val at = "$template/${a.name}: "
+                assertEquals(at + "transform", a.transform, b.transform)
+                assertEquals(at + "light", a.light, b.light)
+                assertEquals(at + "bone", a.bone, b.bone)
+                assertEquals(at + "material", a.material.toString(), b.material.copy(
+                    baseColor = a.material.baseColor, emissiveColor = a.material.emissiveColor
+                ).toString())
+                assertArrayEquals(at + "baseColor", a.material.baseColor, b.material.baseColor, 1e-6f)
+                assertArrayEquals(at + "emissive", a.material.emissiveColor, b.material.emissiveColor, 1e-6f)
+                assertArrayEquals(at + "vertices", a.mesh?.vertices ?: FloatArray(0), b.mesh?.vertices ?: FloatArray(0), 0f)
+                assertArrayEquals(at + "normals", a.mesh?.normals ?: FloatArray(0), b.mesh?.normals ?: FloatArray(0), 0f)
+                assertArrayEquals(at + "uvs", a.mesh?.uvs ?: FloatArray(0), b.mesh?.uvs ?: FloatArray(0), 0f)
+                assertEquals(at + "mesh", a.mesh, b.mesh)
+                assertEquals(at + "node", a, b)
+            }
             assertEquals(template, scene.clips, loaded.clips)
         }
     }
