@@ -24,6 +24,7 @@ import com.logosforgestudios.romodel.engine.mesh.MeshElement
 import com.logosforgestudios.romodel.engine.mesh.MergeDissolve
 import com.logosforgestudios.romodel.engine.mesh.HalfEdgeMesh
 import com.logosforgestudios.romodel.engine.mesh.LoopCut
+import com.logosforgestudios.romodel.engine.mesh.Bridge
 import com.logosforgestudios.romodel.engine.mesh.KnifeStroke
 import com.logosforgestudios.romodel.engine.mesh.Knife
 import com.logosforgestudios.romodel.engine.mesh.Axis
@@ -1018,6 +1019,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             LoopCut.cut(mesh, edge.corners[0], edge.corners[1])?.also { loop = it.loop }?.mesh
         }
         if (loop.isNotEmpty()) selectEdges(loop)
+    }
+
+    fun bridgeSelected() {
+        val elements = _uiState.value.activeElements
+        editSelection("جسر", "حدد وجهين متباعدين، أو حافة من كل فتحة من فتحتين") { mesh, _ ->
+            Bridge.bridge(mesh, elements)
+        }
     }
 
     fun toggleKnife() {

@@ -419,7 +419,8 @@ fun StudioScreen(
                     onDissolve = { viewModel.dissolveSelected() },
                     onLoopCut = { viewModel.loopCutSelected() },
                     knifeActive = state.knifeActive,
-                    onKnifeToggle = { viewModel.toggleKnife() }
+                    onKnifeToggle = { viewModel.toggleKnife() },
+                    onBridge = { viewModel.bridgeSelected() }
                 )
             } else if (state.interactionMode == InteractionMode.SCULPT) {
                 SculptQuickActionBar(
@@ -1447,7 +1448,8 @@ private fun EditModeActionBar(
     onDissolve: () -> Unit,
     onLoopCut: () -> Unit,
     knifeActive: Boolean,
-    onKnifeToggle: () -> Unit
+    onKnifeToggle: () -> Unit,
+    onBridge: () -> Unit
 ) {
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -1491,6 +1493,9 @@ private fun EditModeActionBar(
             if (hasSelection) {
                 if (interactionMode == InteractionMode.EDIT_EDGE) {
                     TextButton(onClick = onLoopCut) { Text("قطع حلقي", fontSize = 12.sp) }
+                }
+                if (interactionMode != InteractionMode.EDIT_VERTEX) {
+                    TextButton(onClick = onBridge) { Text("جسر", fontSize = 12.sp) }
                 }
                 TextButton(onClick = onMerge) { Text("دمج", fontSize = 12.sp) }
                 if (interactionMode == InteractionMode.EDIT_VERTEX) {

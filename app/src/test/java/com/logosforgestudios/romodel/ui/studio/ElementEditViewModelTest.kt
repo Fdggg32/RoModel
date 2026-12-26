@@ -206,4 +206,26 @@ class ElementEditViewModelTest {
         vm.setInteractionMode(InteractionMode.OBJECT)
         assertTrue(!state.knifeActive)
     }
+
+    @Test
+    fun bridgeJoinsTwoPickedFacesAndUndoes() {
+        vm.addPrimitive("sphere")
+        vm.setInteractionMode(InteractionMode.EDIT_FACE)
+        val before = mesh
+        fun faceTowards(sign: Float): MeshElement {
+            val best = (0 until before.triangleCount).maxByOrNull { t ->
+                (0 until 3).sumOf { (before.vertices[before.indices[t * 3 + it] * 3] * sign).toDouble() }
+            }!!
+            val corners = (0 until 3).map { before.indices[best * 3 + it] }
+            return MeshElement(ElementKind.FACE, corners, corners.toSet())
+        }
+        vm.tapElement(faceTowards(1f))
+        vm.tapElement(faceTowards(-1f))
+        vm.bridgeSelected()
+        assertNotEquals(before, mesh)
+        assertTrue(HalfEdgeMesh.fromMeshData(mesh).isClosedManifold)
+        assertTrue(state.activeElements.isEmpty())
+        vm.undo()
+        assertEquals(before, mesh)
+    }
 }

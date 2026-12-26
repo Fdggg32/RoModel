@@ -174,7 +174,7 @@ object MergeDissolve {
         return mesh.weights + selected.associateWith { average }
     }
 
-    private fun append(mesh: MeshData, source: List<Int>, normals: List<Vec3>): MeshData {
+    internal fun append(mesh: MeshData, source: List<Int>, normals: List<Vec3>): MeshData {
         val count = mesh.vertexCount
         fun grow(data: FloatArray, stride: Int) = FloatArray((count + source.size) * stride) {
             if (it < data.size) data[it] else {
@@ -202,7 +202,7 @@ object MergeDissolve {
     }
 
     /** Builds the result without unused vertices, or null if it would damage the surface. */
-    private fun finish(before: MeshData, mesh: MeshData, triangles: List<IntArray>, touched: Set<Int>): MeshData? {
+    internal fun finish(before: MeshData, mesh: MeshData, triangles: List<IntArray>, touched: Set<Int>): MeshData? {
         if (triangles.isEmpty()) return null
         val remap = LinkedHashMap<Int, Int>()
         val indices = IntArray(triangles.size * 3)
