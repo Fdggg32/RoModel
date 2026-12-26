@@ -24,6 +24,7 @@ import com.logosforgestudios.romodel.engine.mesh.MeshElement
 import com.logosforgestudios.romodel.engine.mesh.MergeDissolve
 import com.logosforgestudios.romodel.engine.mesh.HalfEdgeMesh
 import com.logosforgestudios.romodel.engine.mesh.LoopCut
+import com.logosforgestudios.romodel.engine.mesh.CatmullClark
 import com.logosforgestudios.romodel.engine.mesh.EdgeBevel
 import com.logosforgestudios.romodel.engine.mesh.Bridge
 import com.logosforgestudios.romodel.engine.mesh.KnifeStroke
@@ -1045,6 +1046,17 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val bevelled = EdgeBevel.bevel(mesh, edges, state.bevelSegments)
             ?: return setStatus("تعذر الشطف: اختر حوافاً بين وجهين دون إتلاف المجسم")
         replaceMesh(node, bevelled, "شطف")
+    }
+
+    /** One Catmull-Clark level over the whole edited mesh. */
+    fun subdivideSurface() {
+        val state = _uiState.value
+        val node = state.selectedNodeId?.let { state.scene.findNode(it) } ?: return
+        val mesh = node.mesh ?: return
+        if (node.locked) return setStatus("\"${node.name}\" مقفل")
+        val smooth = CatmullClark.subdivide(mesh)
+            ?: return setStatus("تعذر تنعيم السطح: المجسم كثيف جداً أو غير سليم")
+        replaceMesh(node, smooth, "تنعيم السطح")
     }
 
     fun toggleKnife() {

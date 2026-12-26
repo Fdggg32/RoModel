@@ -23,6 +23,10 @@ object LoopCut {
     private const val MAX_FLAT_CORNER_COS = 0.75f
     private const val MAX_CURVED_CORNER_COS = 0.25f
 
+    /** A quad stored as (a,b,c)(a,c,d), as primitives and subdivision write them, may be more skewed. */
+    private const val MAX_STORED_CORNER_COS = 0.9f
+    private const val MIN_STORED_NORMAL_DOT = 0.5f
+
     /** Smallest dot of the two triangle normals, about 40 degrees. */
     private const val MIN_NORMAL_DOT = 0.76f
 
@@ -128,8 +132,15 @@ object LoopCut {
             if (!sameAttributes(mesh, corner(t, k), corner(other, j + 1)) ||
                 !sameAttributes(mesh, corner(t, k + 1), corner(other, j))
             ) continue
+            // The shared edge has to be a real diagonal: no shorter than any side.
+            val diagonal = (position(corner(t, k + 1)) - position(corner(t, k))).length()
+            val stored = other == t + 1 && mesh.indices[t * 3] == mesh.indices[other * 3] &&
+                mesh.indices[t * 3 + 2] == mesh.indices[other * 3 + 1] &&
+                listOf(corner(t, k + 1) to corner(t, k + 2), corner(t, k + 2) to corner(t, k),
+                    corner(t, k) to corner(other, j + 2), corner(other, j + 2) to corner(t, k + 1))
+                    .all { (position(it.first) - position(it.second)).length() <= diagonal * 1.001f }
             val bend = normal(t).dot(normal(other))
-            if (bend < MIN_NORMAL_DOT) continue
+            if (bend < if (stored) MIN_STORED_NORMAL_DOT else MIN_NORMAL_DOT) continue
             val quad = intArrayOf(corner(t, k + 1), corner(t, k + 2), corner(t, k), corner(other, j + 2))
             if (quad.map { id(it) }.toSet().size < 4) continue
             var worst = 0f
@@ -142,8 +153,14 @@ object LoopCut {
                 worst = maxOf(worst, cos)
                 total += cos
             }
-            if (worst > if (bend > 0.999f) MAX_FLAT_CORNER_COS else MAX_CURVED_CORNER_COS) continue
-            candidates.add(Candidate(total, Face(quad, intArrayOf(t, other))))
+            val limit = when {
+                stored -> MAX_STORED_CORNER_COS
+                bend > 0.999f -> MAX_FLAT_CORNER_COS
+                else -> MAX_CURVED_CORNER_COS
+            }
+            if (worst > limit) continue
+            // Stored quads come before any guessed one.
+            candidates.add(Candidate(if (stored) total - 10f else total, Face(quad, intArrayOf(t, other))))
         }
 
         val taken = HashSet<Int>()

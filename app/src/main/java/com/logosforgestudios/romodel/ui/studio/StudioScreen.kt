@@ -423,7 +423,8 @@ fun StudioScreen(
                     onBridge = { viewModel.bridgeSelected() },
                     bevelSegments = state.bevelSegments,
                     onBevel = { viewModel.bevelSelectedEdges() },
-                    onBevelSegments = { viewModel.cycleBevelSegments() }
+                    onBevelSegments = { viewModel.cycleBevelSegments() },
+                    onSubdivideSurface = { viewModel.subdivideSurface() }
                 )
             } else if (state.interactionMode == InteractionMode.SCULPT) {
                 SculptQuickActionBar(
@@ -1455,7 +1456,8 @@ private fun EditModeActionBar(
     onBridge: () -> Unit,
     bevelSegments: Int,
     onBevel: () -> Unit,
-    onBevelSegments: () -> Unit
+    onBevelSegments: () -> Unit,
+    onSubdivideSurface: () -> Unit
 ) {
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -1493,6 +1495,7 @@ private fun EditModeActionBar(
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
             )
 
+            TextButton(onClick = onSubdivideSurface) { Text("تنعيم السطح", fontSize = 12.sp) }
             TextButton(onClick = onKnifeToggle) {
                 Text(if (knifeActive) "✓ سكين" else "سكين", fontSize = 12.sp)
             }

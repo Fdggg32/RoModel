@@ -243,4 +243,15 @@ class ElementEditViewModelTest {
         vm.bevelSelectedEdges()
         assertTrue(mesh.triangleCount > two)
     }
+
+    @Test
+    fun subdivisionSurfaceSmoothsTheCubeAndUndoes() {
+        vm.setInteractionMode(InteractionMode.EDIT_FACE)
+        val before = mesh
+        vm.subdivideSurface()
+        assertEquals(48, mesh.triangleCount)
+        assertTrue(HalfEdgeMesh.fromMeshData(mesh).isClosedManifold)
+        vm.undo()
+        assertEquals(before, mesh)
+    }
 }
