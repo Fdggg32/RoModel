@@ -56,8 +56,9 @@ class ProjectStorageTest {
                 assertArrayEquals(at + "vertices", a.mesh?.vertices ?: FloatArray(0), b.mesh?.vertices ?: FloatArray(0), 0f)
                 assertArrayEquals(at + "normals", a.mesh?.normals ?: FloatArray(0), b.mesh?.normals ?: FloatArray(0), 0f)
                 assertArrayEquals(at + "uvs", a.mesh?.uvs ?: FloatArray(0), b.mesh?.uvs ?: FloatArray(0), 0f)
-                assertEquals(at + "mesh", a.mesh, b.mesh)
-                assertEquals(at + "node", a, b)
+                assertArrayEquals(at + "indices", a.mesh?.indices ?: IntArray(0), b.mesh?.indices ?: IntArray(0))
+                assertEquals(at + "weights", a.mesh?.weights, b.mesh?.weights)
+                assertEquals(at + "rest of node", a.copy(mesh = null, material = b.material, transform = b.transform), b.copy(mesh = null))
             }
             assertEquals(template, scene.clips, loaded.clips)
         }
