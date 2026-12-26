@@ -125,4 +125,36 @@ class ElementEditViewModelTest {
         vm.runMeshOp("subdivide")
         assertTrue(state.activeElements.isEmpty())
     }
+
+    @Test
+    fun mergeAndDissolveChangeTheCubeAndUndo() {
+        vm.setInteractionMode(InteractionMode.EDIT_VERTEX)
+        val box = mesh.computeAABB()
+        val corners = listOf(box.max, Vec3(box.max.x, box.min.y, box.max.z))
+        for (merge in listOf(true, false)) {
+            val before = mesh
+            vm.tapElement(pickAt(ElementKind.VERTEX, corners[0]))
+            if (merge) {
+                vm.tapElement(pickAt(ElementKind.VERTEX, corners[1]))
+                vm.mergeSelected()
+            } else {
+                vm.dissolveSelected()
+            }
+            assertEquals(7, HalfEdgeMesh.fromMeshData(mesh).vertexCount)
+            assertTrue(HalfEdgeMesh.fromMeshData(mesh).isClosedManifold)
+            assertTrue(state.activeElements.isEmpty())
+            vm.undo()
+            assertEquals(before, mesh)
+        }
+    }
+
+    @Test
+    fun mergeWithOneVertexChangesNothing() {
+        vm.setInteractionMode(InteractionMode.EDIT_VERTEX)
+        vm.tapElement(pickAt(ElementKind.VERTEX, nearCorner()))
+        val before = mesh
+        vm.mergeSelected()
+        assertEquals(before, mesh)
+        assertEquals(1, state.activeElements.size)
+    }
 }

@@ -411,7 +411,10 @@ fun StudioScreen(
                     interactionMode = state.interactionMode,
                     onSelectSubMode = { viewModel.setInteractionMode(it) },
                     onMeshOp = { op -> viewModel.runMeshOp(op) },
-                    onShowTooltip = { viewModel.showTooltip(it) }
+                    onShowTooltip = { viewModel.showTooltip(it) },
+                    hasSelection = state.activeElements.isNotEmpty(),
+                    onMerge = { viewModel.mergeSelected() },
+                    onDissolve = { viewModel.dissolveSelected() }
                 )
             } else if (state.interactionMode == InteractionMode.SCULPT) {
                 SculptQuickActionBar(
@@ -1433,7 +1436,10 @@ private fun EditModeActionBar(
     interactionMode: InteractionMode,
     onSelectSubMode: (InteractionMode) -> Unit,
     onMeshOp: (String) -> Unit,
-    onShowTooltip: (String) -> Unit
+    onShowTooltip: (String) -> Unit,
+    hasSelection: Boolean,
+    onMerge: () -> Unit,
+    onDissolve: () -> Unit
 ) {
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -1470,6 +1476,13 @@ private fun EditModeActionBar(
                 modifier = Modifier.height(20.dp),
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
             )
+
+            if (hasSelection) {
+                TextButton(onClick = onMerge) { Text("دمج", fontSize = 12.sp) }
+                if (interactionMode == InteractionMode.EDIT_VERTEX) {
+                    TextButton(onClick = onDissolve) { Text("إذابة", fontSize = 12.sp) }
+                }
+            }
 
             EDIT_MODE_ACTIONS.forEach { action ->
                 StudioTooltipIconButton(

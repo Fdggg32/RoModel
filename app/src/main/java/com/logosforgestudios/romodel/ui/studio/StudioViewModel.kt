@@ -21,6 +21,7 @@ import com.logosforgestudios.romodel.engine.math.Vec3
 import com.logosforgestudios.romodel.engine.mesh.ElementEditing
 import com.logosforgestudios.romodel.engine.mesh.ElementKind
 import com.logosforgestudios.romodel.engine.mesh.MeshElement
+import com.logosforgestudios.romodel.engine.mesh.MergeDissolve
 import com.logosforgestudios.romodel.engine.mesh.Axis
 import com.logosforgestudios.romodel.engine.mesh.MeshOperations
 import com.logosforgestudios.romodel.engine.mesh.PrimitiveGenerator
@@ -992,6 +993,30 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         mutateScene(undoLabel = if (pushUndo) "تعديل ${node.name}" else null) { scene ->
             scene.copy(nodes = scene.nodes.map { if (it.id == node.id) it.copy(mesh = edited) else it })
         }
+    }
+
+    fun mergeSelected() = editSelection("دمج", "تعذر الدمج: حدد رأسين على الأقل دون إتلاف المجسم") { mesh, vertices ->
+        MergeDissolve.mergeAtCenter(mesh, vertices)
+    }
+
+    fun dissolveSelected() = editSelection("إذابة", "تعذرت الإذابة دون إتلاف المجسم") { mesh, vertices ->
+        MergeDissolve.dissolveVertices(mesh, vertices)
+    }
+
+    private fun editSelection(label: String, failure: String, change: (MeshData, Set<Int>) -> MeshData?) {
+        val state = _uiState.value
+        val node = state.selectedNodeId?.let { state.scene.findNode(it) } ?: return
+        val mesh = node.mesh ?: return
+        val vertices = state.activeElements.flatMapTo(HashSet()) { it.indices }
+        if (vertices.isEmpty()) return setStatus("حدد عناصر أولًا")
+        if (node.locked) return setStatus("\"${node.name}\" مقفل")
+        val edited = change(mesh, vertices) ?: return setStatus(failure)
+
+        gizmoDragUndoCaptured = false
+        mutateScene(undoLabel = "$label ${node.name}", status = "تم $label (المثلثات: ${edited.triangleCount})") { scene ->
+            scene.copy(nodes = scene.nodes.map { if (it.id == node.id) it.copy(mesh = edited) else it })
+        }
+        _uiState.update { it.copy(elementSelection = null) }
     }
 
     fun applyGizmoDelta(axis: Int, delta: Float) {
