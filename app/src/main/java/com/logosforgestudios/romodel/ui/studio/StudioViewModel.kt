@@ -1509,6 +1509,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val target = state.scene.findNode(selectedId) ?: return
         val frameInt = state.currentFrame.roundToInt().coerceAtLeast(0)
 
+        val clip = getActiveClip(state.scene)
+        if (clip == null || AnimationEngine.deleteKeyframe(clip, selectedId, frameInt).tracks == clip.tracks) {
+            setStatus("لا يوجد إطار هنا لحذفه")
+            return
+        }
+
         mutateScene(
             undoLabel = "حذف إطار",
             status = "تم حذف إطار \"${target.name}\" عند $frameInt"
@@ -1631,6 +1637,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             state.copy(
                 scene = ensured.copy(clips = updatedClips),
                 fps = clampedFps,
+                currentFrame = state.currentFrame / state.fps.coerceAtLeast(1) * clampedFps,
                 statusMessage = "عدد الإطارات: $clampedFps"
             )
         }
@@ -1638,6 +1645,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun startPlayback() {
         playbackJob?.cancel()
+        val start = _uiState.value
+        val startClip = getActiveClip(start.scene)
+        if (startClip != null && !startClip.loop &&
+            start.currentFrame >= computeTotalFrames(startClip, start.fps) - 0.5f
+        ) {
+            setFrame(0f)
+        }
         _uiState.update { it.copy(isPlaying = true) }
 
         playbackJob = viewModelScope.launch {
