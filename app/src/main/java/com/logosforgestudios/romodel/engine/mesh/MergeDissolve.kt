@@ -223,9 +223,11 @@ object MergeDissolve {
             vertexColors = mesh.vertexColors?.let { pick(it, it.size / mesh.vertexCount) },
             weights = weights
         )
-        if (HalfEdgeMesh.fromMeshData(result).nonManifoldEdgeCount >
-            HalfEdgeMesh.fromMeshData(before).nonManifoldEdgeCount
-        ) return null
+        val old = HalfEdgeMesh.fromMeshData(before)
+        val new = HalfEdgeMesh.fromMeshData(result)
+        if (new.nonManifoldEdgeCount > old.nonManifoldEdgeCount) return null
+        // Two faces on the same three points are a flattened, zero-volume surface.
+        if (stackedFaces(result, new) > stackedFaces(before, old)) return null
 
         // Refresh normals only around the edit.
         val moved = touched.mapNotNullTo(HashSet()) { remap[it] }
@@ -234,6 +236,13 @@ object MergeDissolve {
         val normals = result.normals.copyOf()
         for (v in moved) for (c in 0 until 3) normals[v * 3 + c] = recomputed[v * 3 + c]
         return result.copy(normals = normals)
+    }
+
+    private fun stackedFaces(mesh: MeshData, topology: HalfEdgeMesh): Int {
+        val seen = HashSet<List<Int>>()
+        return (0 until mesh.triangleCount).count { t ->
+            !seen.add((0 until 3).map { topology.vertexOf(mesh.indices[t * 3 + it]) }.sorted())
+        }
     }
 
     private fun position(mesh: MeshData, v: Int) = ElementEditing.position(mesh.vertices, v)
