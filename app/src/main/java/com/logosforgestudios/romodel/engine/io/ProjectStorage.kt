@@ -31,6 +31,10 @@ import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 
+enum class OpenSource { SAVED, RECOVERY, BACKUP }
+
+data class OpenedProject(val scene: StudioScene, val source: OpenSource)
+
 /**
  * Snapshot of real device hardware, storage, and graphics capabilities.
  */
@@ -273,24 +277,46 @@ object ProjectStorage {
         val json = serializeScene(sceneToWrite)
         val target = projectFile(context, updatedMeta.id)
         writeTextAtomically(target, json.toString())
+        // The saved file now holds everything; a recovery snapshot would only be stale.
+        recoveryFile(context, updatedMeta.id).let {
+            it.delete()
+            SafeFiles.backupOf(it).delete()
+        }
         return updatedMeta
     }
 
     fun saveAutosave(context: Context, scene: StudioScene): File {
         val dir = autosaveDir(context)
         if (!dir.exists()) dir.mkdirs()
-        val safeId = sanitizeId(scene.metadata.id.ifBlank { "autosave" })
-        val target = File(dir, "${safeId}_autosave$PROJECT_EXT")
-        writeTextAtomically(target, serializeScene(scene).toString())
+        val target = recoveryFile(context, scene.metadata.id.ifBlank { "autosave" })
+        val stamped = scene.copy(metadata = scene.metadata.copy(modifiedAtEpochMs = System.currentTimeMillis()))
+        writeTextAtomically(target, serializeScene(stamped).toString())
         return target
     }
 
-    /** Loads the project, or its previous saved version when the current file is damaged. */
-    fun loadProject(context: Context, projectId: String): StudioScene? {
+    fun recoveryFile(context: Context, projectId: String): File =
+        File(autosaveDir(context), "${sanitizeId(projectId)}_autosave$PROJECT_EXT")
+
+    /**
+     * Picks what to open: a recovery snapshot newer than the saved file (the app stopped before
+     * saving), else the saved file, else its previous version.
+     */
+    fun openProject(context: Context, projectId: String): OpenedProject? {
         val file = projectFile(context, projectId)
         val id = sanitizeId(projectId)
-        return parseFile(file, id) ?: parseFile(SafeFiles.backupOf(file), id)
+        val saved = parseFile(file, id)
+        val recovery = recoveryFile(context, id).let { parseFile(it, id) ?: parseFile(SafeFiles.backupOf(it), id) }
+        if (recovery != null &&
+            (saved == null || recovery.metadata.modifiedAtEpochMs > saved.metadata.modifiedAtEpochMs)
+        ) {
+            return OpenedProject(recovery, OpenSource.RECOVERY)
+        }
+        if (saved != null) return OpenedProject(saved, OpenSource.SAVED)
+        return parseFile(SafeFiles.backupOf(file), id)?.let { OpenedProject(it, OpenSource.BACKUP) }
     }
+
+    fun loadProject(context: Context, projectId: String): StudioScene? =
+        openProject(context, projectId)?.scene
 
     fun createProjectFromTemplate(
         context: Context,

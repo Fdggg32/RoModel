@@ -14,6 +14,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.logosforgestudios.romodel.engine.anim.AnimationEngine
 import com.logosforgestudios.romodel.engine.io.ModelExchange
+import com.logosforgestudios.romodel.engine.io.OpenSource
 import com.logosforgestudios.romodel.engine.io.ProjectStorage
 import com.logosforgestudios.romodel.engine.math.Vec3
 import com.logosforgestudios.romodel.engine.mesh.Axis
@@ -44,6 +45,7 @@ import com.logosforgestudios.romodel.engine.scene.ToneMappingMode
 import com.logosforgestudios.romodel.engine.scene.Transform
 import com.logosforgestudios.romodel.engine.undo.UndoManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -155,18 +157,54 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     var pendingImport: List<Uri> = emptyList()
 
+    /** False until a project is open, so the placeholder scene is never written to disk. */
+    private var projectLoaded = false
+    private var savedScene: StudioScene? = null
+    private var snapshotScene: StudioScene? = null
+
+    /** One writer at a time, in request order: an older scene can never land after a newer one. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val storageDispatcher = Dispatchers.IO.limitedParallelism(1)
+
+    init {
+        viewModelScope.launch {
+            while (isActive) {
+                delay(RECOVERY_INTERVAL_MS)
+                writeRecoverySnapshot()
+            }
+        }
+    }
+
+    /** Keeps unsaved work recoverable if the app is killed. Cheap no-op when nothing changed. */
+    internal fun writeRecoverySnapshot() {
+        val scene = _uiState.value.scene
+        if (!projectLoaded || scene === savedScene || scene === snapshotScene) return
+        snapshotScene = scene
+        viewModelScope.launch {
+            val result = withContext(storageDispatcher) {
+                runCatching { ProjectStorage.saveAutosave(getApplication(), scene) }
+            }
+            if (result.isFailure) {
+                snapshotScene = null
+                setStatus("تعذر الحفظ الاحتياطي: ${result.exceptionOrNull()?.message ?: ""}")
+            }
+        }
+    }
+
     fun loadProject(projectId: String) {
         stopPlayback()
         gizmoDragUndoCaptured = false
         sculptStrokeUndoCaptured = false
         undoManager.clear()
+        projectLoaded = false
 
         viewModelScope.launch {
-            val loaded = withContext(Dispatchers.IO) {
+            val opened = withContext(storageDispatcher) {
                 runCatching {
-                    ProjectStorage.loadProject(getApplication(), projectId)
+                    ProjectStorage.openProject(getApplication(), projectId)
                 }.getOrNull()
             }
+            val loaded = opened?.scene
 
             val resolvedScene = ensureActiveClip(
                 loaded ?: if (ProjectStorage.projectFile(getApplication(), projectId).exists()) {
@@ -189,14 +227,18 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     fps = clipFps,
                     canUndo = undoManager.canUndo,
                     canRedo = undoManager.canRedo,
-                    statusMessage = if (loaded != null) {
-                        "تم فتح \"${resolvedScene.metadata.name}\""
-                    } else {
-                        "تم إنشاء مشهد جديد"
+                    statusMessage = when (opened?.source) {
+                        OpenSource.SAVED -> "تم فتح \"${resolvedScene.metadata.name}\""
+                        OpenSource.RECOVERY -> "تمت استعادة التعديلات غير المحفوظة"
+                        OpenSource.BACKUP -> "الملف تالف: فُتحت النسخة السابقة"
+                        null -> "تم إنشاء مشهد جديد"
                     },
                     sceneVersion = state.sceneVersion + 1
                 )
             }
+            // Recovered or backup content still needs writing to the project file.
+            savedScene = if (opened?.source == OpenSource.SAVED) _uiState.value.scene else null
+            projectLoaded = true
             val queued = pendingImport
             pendingImport = emptyList()
             if (queued.isNotEmpty()) importModel(queued)
@@ -204,6 +246,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun saveProject(silent: Boolean = false) {
+        if (!projectLoaded) return
+        if (silent && _uiState.value.scene === savedScene) return
         val snapshot = _uiState.value.scene.let { current ->
             current.copy(
                 metadata = current.metadata.copy(
@@ -214,11 +258,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(scene = snapshot) }
 
         viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) {
+            val result = withContext(storageDispatcher) {
                 runCatching {
                     ProjectStorage.saveProject(getApplication(), snapshot)
                 }
             }
+            if (result.isSuccess) savedScene = snapshot
             _uiState.update { state ->
                 state.copy(
                     statusMessage = if (silent && result.isSuccess) {
@@ -2216,6 +2261,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     )
 
     companion object {
+        private const val RECOVERY_INTERVAL_MS = 15_000L
         private const val DEFAULT_FPS = 60
         private const val DEFAULT_DURATION_SEC = 4.0f
         private const val MIN_SCALE = 0.001f

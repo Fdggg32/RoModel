@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.lifecycle.ViewModelProvider
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
@@ -103,6 +104,12 @@ class MainActivity : ComponentActivity() {
         setContent {
             RoModelRoot()
         }
+    }
+
+    /** Leaving the app (home button, app switch, screen off) saves the open project. */
+    override fun onStop() {
+        ViewModelProvider(this)[StudioViewModel::class.java].saveProject(silent = true)
+        super.onStop()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
