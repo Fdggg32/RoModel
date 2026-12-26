@@ -18,6 +18,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.logosforgestudios.romodel.engine.math.Vec3
+import com.logosforgestudios.romodel.engine.mesh.ElementEditing
+import com.logosforgestudios.romodel.engine.mesh.MeshElement
+import com.logosforgestudios.romodel.ui.studio.elementKind
 import com.logosforgestudios.romodel.engine.scene.GizmoTool
 import com.logosforgestudios.romodel.engine.scene.InteractionMode
 import com.logosforgestudios.romodel.engine.scene.ShadingMode
@@ -47,7 +50,9 @@ fun ViewportView(
     onGizmoDragEnd: () -> Unit = {},
     onSculptStroke: (nodeId: String, worldHitPos: Vec3) -> Unit = { _, _ -> },
     onSculptStrokeEnd: () -> Unit = {},
-    extraSelectedIds: Set<String> = emptySet()
+    extraSelectedIds: Set<String> = emptySet(),
+    selectedElements: List<MeshElement> = emptyList(),
+    onTapElement: (MeshElement?) -> Unit = {}
 ) {
     val context = LocalContext.current
 
@@ -57,6 +62,7 @@ fun ViewportView(
     val currentSettings by rememberUpdatedState(settings)
     val currentOnFpsUpdate by rememberUpdatedState(onFpsUpdate)
     val currentOnSelectNode by rememberUpdatedState(onSelectNode)
+    val currentOnTapElement by rememberUpdatedState(onTapElement)
     val currentOnGizmoDrag by rememberUpdatedState(onGizmoDrag)
     val currentOnGizmoDragEnd by rememberUpdatedState(onGizmoDragEnd)
     val currentOnSculptStroke by rememberUpdatedState(onSculptStroke)
@@ -67,6 +73,7 @@ fun ViewportView(
     // Keep shared ViewportRenderer state synchronized for picking, camera, and gizmo math
     SideEffect {
         renderer.updateScene(scene)
+        renderer.gizmoPivot = elementPivot(scene, selectedNodeId, selectedElements)
         renderer.selectedNodeId = selectedNodeId
         renderer.shadingMode = shadingMode
         renderer.interactionMode = interactionMode
@@ -93,6 +100,7 @@ fun ViewportView(
             getGizmoSensitivity = { currentSettings.gizmoSensitivity },
             getOrbitSensitivity = { currentSettings.orbitSensitivity },
             onSelectNode = { currentOnSelectNode(it) },
+            onTapElement = { currentOnTapElement(it) },
             onGizmoDrag = { axis, delta, tool -> currentOnGizmoDrag(axis, delta, tool) },
             onGizmoDragEnd = { currentOnGizmoDragEnd() },
             onSculptStroke = { nodeId, hit -> currentOnSculptStroke(nodeId, hit) },
@@ -116,6 +124,7 @@ fun ViewportView(
             scene = scene,
             selectedNodeId = selectedNodeId,
             extraSelectedIds = extraSelectedIds,
+            selectedElements = selectedElements,
             shadingMode = shadingMode,
             interactionMode = interactionMode,
             gizmoTool = gizmoTool,
@@ -145,6 +154,7 @@ private class ViewportTouchController(
     private val getGizmoSensitivity: () -> Float,
     private val getOrbitSensitivity: () -> Float,
     private val onSelectNode: (String?) -> Unit,
+    private val onTapElement: (MeshElement?) -> Unit,
     private val onGizmoDrag: (axis: Int, delta: Float, tool: GizmoTool) -> Unit,
     private val onGizmoDragEnd: () -> Unit,
     private val onSculptStroke: (nodeId: String, worldHitPos: Vec3) -> Unit,
@@ -326,8 +336,19 @@ private class ViewportTouchController(
                 mode = GestureMode.NONE
 
                 if (isTap) {
-                    val hitNodeId = renderer.pickNodeAt(event.x, event.y)
-                    onSelectNode(hitNodeId)
+                    val kind = getInteractionMode().elementKind()
+                    val selected = getSelectedNodeId()
+                    val element = if (kind != null && selected != null) {
+                        renderer.pickElement(selected, kind, event.x, event.y)
+                    } else null
+                    if (element != null) {
+                        onTapElement(element)
+                    } else {
+                        val hitNodeId = renderer.pickNodeAt(event.x, event.y)
+                        if (kind != null) onTapElement(null)
+                        // In edit mode a near miss keeps the mesh being edited.
+                        if (kind == null || (hitNodeId != null && hitNodeId != selected)) onSelectNode(hitNodeId)
+                    }
                 }
                 return true
             }
@@ -353,4 +374,15 @@ private class ViewportTouchController(
     }
 
     private fun absVal(v: Float): Float = if (v < 0f) -v else v
+}
+
+private fun elementPivot(scene: StudioScene, nodeId: String?, elements: List<MeshElement>): Vec3? {
+    val node = nodeId?.let { scene.findNode(it) } ?: return null
+    val mesh = node.mesh ?: return null
+    val indices = elements.flatMapTo(HashSet()) { it.indices }.filter { it < mesh.vertexCount }
+    if (indices.isEmpty()) return null
+    val world = scene.getWorldMatrix(node.id)
+    var sum = Vec3.ZERO
+    for (v in indices) sum += world.transformPoint(ElementEditing.position(mesh.vertices, v))
+    return sum / indices.size.toFloat()
 }

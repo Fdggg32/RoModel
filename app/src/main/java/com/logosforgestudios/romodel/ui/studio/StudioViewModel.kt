@@ -16,7 +16,11 @@ import com.logosforgestudios.romodel.engine.anim.AnimationEngine
 import com.logosforgestudios.romodel.engine.io.ModelExchange
 import com.logosforgestudios.romodel.engine.io.OpenSource
 import com.logosforgestudios.romodel.engine.io.ProjectStorage
+import com.logosforgestudios.romodel.engine.math.Quat
 import com.logosforgestudios.romodel.engine.math.Vec3
+import com.logosforgestudios.romodel.engine.mesh.ElementEditing
+import com.logosforgestudios.romodel.engine.mesh.ElementKind
+import com.logosforgestudios.romodel.engine.mesh.MeshElement
 import com.logosforgestudios.romodel.engine.mesh.Axis
 import com.logosforgestudios.romodel.engine.mesh.MeshOperations
 import com.logosforgestudios.romodel.engine.mesh.PrimitiveGenerator
@@ -73,9 +77,20 @@ enum class InspectorTab(val label: String) {
     RIG("الهيكل")
 }
 
+/** Picked elements, tied to the node and triangle list they were picked on. */
+data class ElementSelection(val nodeId: String, val triangles: IntArray, val elements: List<MeshElement>)
+
+fun InteractionMode.elementKind(): ElementKind? = when (this) {
+    InteractionMode.EDIT_VERTEX -> ElementKind.VERTEX
+    InteractionMode.EDIT_EDGE -> ElementKind.EDGE
+    InteractionMode.EDIT_FACE -> ElementKind.FACE
+    else -> null
+}
+
 data class StudioUiState(
     val scene: StudioScene,
     val selectedNodeId: String? = null,
+    val elementSelection: ElementSelection? = null,
     val multiSelect: Boolean = false,
     val extraSelectedIds: Set<String> = emptySet(),
     val shadingMode: ShadingMode = ShadingMode.PBR,
@@ -108,6 +123,17 @@ data class StudioUiState(
     val statusMessage: String? = null,
     val sceneVersion: Int = 0
 ) {
+    /** The picked elements that still apply to the current node, mode and mesh. */
+    val activeElements: List<MeshElement>
+        get() {
+            val selection = elementSelection ?: return emptyList()
+            val kind = interactionMode.elementKind() ?: return emptyList()
+            if (selection.nodeId != selectedNodeId) return emptyList()
+            val mesh = scene.findNode(selection.nodeId)?.mesh ?: return emptyList()
+            if (!mesh.indices.contentEquals(selection.triangles)) return emptyList()
+            return selection.elements.filter { it.kind == kind }
+        }
+
     val showInspector: Boolean
         get() = inspectorExpanded
 
@@ -911,6 +937,63 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private var snapRest = 0f
     private var snapAxis = -1
 
+    /** Adds or removes a tapped element; a null tap clears the selection. */
+    fun tapElement(element: MeshElement?) {
+        gizmoDragUndoCaptured = false
+        _uiState.update { state ->
+            val node = state.selectedNodeId?.let { state.scene.findNode(it) }
+            val mesh = node?.mesh
+            if (element == null || node == null || mesh == null) {
+                state.copy(elementSelection = null)
+            } else {
+                val current = state.activeElements
+                val same = current.firstOrNull { it.indices == element.indices }
+                val next = if (same != null) current - same else current + element
+                state.copy(elementSelection = ElementSelection(node.id, mesh.indices, next))
+            }
+        }
+    }
+
+    /** Applies the gizmo to the picked vertices, in world axes, around their centre. */
+    private fun transformElements(node: SceneNode, elements: List<MeshElement>, axis: Int, amount: Float) {
+        val state = _uiState.value
+        val mesh = node.mesh ?: return
+        val indices = elements.flatMapTo(HashSet()) { it.indices }
+        val toWorld = state.scene.getWorldMatrix(node.id)
+        val toLocal = toWorld.inverse()
+        var centre = Vec3.ZERO
+        for (v in indices) centre += toWorld.transformPoint(ElementEditing.position(mesh.vertices, v))
+        centre = centre / indices.size.toFloat()
+        val direction = axisVector(axis)
+
+        val map: (Vec3) -> Vec3 = when (state.gizmoTool) {
+            GizmoTool.MOVE -> { p -> p + direction * amount }
+            GizmoTool.ROTATE -> {
+                val turn = Quat.fromEulerDegrees(direction.x * amount, direction.y * amount, direction.z * amount)
+                val rotate: (Vec3) -> Vec3 = { p -> centre + turn * (p - centre) }
+                rotate
+            }
+            GizmoTool.SCALE -> {
+                val factor = (1f + amount * 0.25f).coerceIn(0.85f, 1.15f)
+                val scale: (Vec3) -> Vec3 = { p ->
+                    val d = p - centre
+                    centre + d + direction * (d.dot(direction) * (factor - 1f))
+                }
+                scale
+            }
+            GizmoTool.SELECT -> return
+        }
+        val edited = ElementEditing.transform(mesh, indices) { local ->
+            toLocal.transformPoint(map(toWorld.transformPoint(local)))
+        }
+
+        val pushUndo = !gizmoDragUndoCaptured
+        gizmoDragUndoCaptured = true
+        mutateScene(undoLabel = if (pushUndo) "تعديل ${node.name}" else null) { scene ->
+            scene.copy(nodes = scene.nodes.map { if (it.id == node.id) it.copy(mesh = edited) else it })
+        }
+    }
+
     fun applyGizmoDelta(axis: Int, delta: Float) {
         if (!delta.isFinite() || abs(delta) < 1e-6f) return
         val state = _uiState.value
@@ -938,6 +1021,18 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             snapRest -= amount
         }
         val snapped = snapStep > 0f
+
+        val elements = state.activeElements
+        if (elements.isNotEmpty()) {
+            val limited = when {
+                snapped -> amount
+                state.gizmoTool == GizmoTool.MOVE -> delta.coerceIn(-0.4f, 0.4f)
+                state.gizmoTool == GizmoTool.ROTATE -> delta.coerceIn(-12f, 12f)
+                else -> delta
+            }
+            transformElements(target, elements, axis, limited)
+            return
+        }
 
         val shouldPushUndo = !gizmoDragUndoCaptured
         gizmoDragUndoCaptured = true

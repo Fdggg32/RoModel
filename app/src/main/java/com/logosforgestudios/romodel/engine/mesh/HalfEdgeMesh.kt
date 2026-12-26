@@ -42,6 +42,9 @@ class HalfEdgeMesh private constructor(
         for (h in corner.indices) outEdges[fill[origin(h)]++] = h
     }
 
+    /** Topological vertex of a render vertex. */
+    fun vertexOf(renderVertex: Int): Int = weld[renderVertex]
+
     fun next(h: Int): Int = if (h % 3 == 2) h - 2 else h + 1
     fun prev(h: Int): Int = if (h % 3 == 0) h + 2 else h - 1
     fun face(h: Int): Int = h / 3

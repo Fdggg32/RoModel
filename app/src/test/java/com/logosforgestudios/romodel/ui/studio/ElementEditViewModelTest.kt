@@ -1,0 +1,128 @@
+package com.logosforgestudios.romodel.ui.studio
+
+import android.app.Application
+import com.logosforgestudios.romodel.engine.math.Vec3
+import com.logosforgestudios.romodel.engine.math.Vec4
+import com.logosforgestudios.romodel.engine.mesh.ElementEditing
+import com.logosforgestudios.romodel.engine.mesh.ElementKind
+import com.logosforgestudios.romodel.engine.mesh.HalfEdgeMesh
+import com.logosforgestudios.romodel.engine.mesh.MeshElement
+import com.logosforgestudios.romodel.engine.render.ViewportRenderer
+import com.logosforgestudios.romodel.engine.scene.GizmoTool
+import com.logosforgestudios.romodel.engine.scene.InteractionMode
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class)
+class ElementEditViewModelTest {
+
+    private lateinit var vm: StudioViewModel
+    private val state get() = vm.uiState.value
+    private val node get() = state.scene.findNode(state.selectedNodeId!!)!!
+    private val mesh get() = node.mesh!!
+
+    @Before
+    fun setUp() {
+        vm = newViewModel()
+        vm.addPrimitive("cube")
+        vm.setGizmoTool(GizmoTool.MOVE)
+    }
+
+    /** The element a tap on the given vertex (or face) of the current cube would return. */
+    private fun pickAt(kind: ElementKind, target: Vec3): MeshElement {
+        val renderer = ViewportRenderer()
+        renderer.updateScene(state.scene)
+        renderer.updateViewportSize(1200, 800)
+        renderer.camera.target = node.transform.position
+        val camera = renderer.camera
+        val vp = camera.getProjectionMatrix(1.5f) * camera.getViewMatrix()
+        val world = state.scene.getWorldMatrix(node.id).transformPoint(target)
+        val clip = vp * Vec4(world.x, world.y, world.z, 1f)
+        val x = (clip.x / clip.w + 1f) * 600f
+        val y = (1f - clip.y / clip.w) * 400f
+        val element = renderer.pickElement(node.id, kind, x, y)
+        assertNotNull("nothing picked at $x, $y", element)
+        return element!!
+    }
+
+    /** The cube corner nearest to the default camera. */
+    private fun nearCorner(): Vec3 {
+        val box = mesh.computeAABB()
+        return box.max
+    }
+
+    @Test
+    fun movingAPickedVertexEditsGeometryNotTheObject() {
+        vm.setInteractionMode(InteractionMode.EDIT_VERTEX)
+        val corner = nearCorner()
+        vm.tapElement(pickAt(ElementKind.VERTEX, corner))
+        assertEquals(1, state.activeElements.size)
+
+        val before = mesh
+        val transform = node.transform
+        vm.applyGizmoDelta(0, 0.3f)
+        vm.applyGizmoDelta(0, 0.1f)
+        vm.commitGizmoDrag()
+
+        assertEquals(transform, node.transform)
+        assertNotEquals(before, mesh)
+        val moved = state.activeElements.single().corners[0]
+        assertEquals(corner.x + 0.4f, ElementEditing.position(mesh.vertices, moved).x, 1e-4f)
+        assertTrue(HalfEdgeMesh.fromMeshData(mesh).isClosedManifold)
+
+        val after = mesh
+        vm.undo() // one drag is one step
+        assertEquals(before, mesh)
+        vm.redo()
+        assertEquals(after, mesh)
+    }
+
+    @Test
+    fun rotateAndScaleActOnThePickedFace() {
+        vm.setInteractionMode(InteractionMode.EDIT_FACE)
+        val box = mesh.computeAABB()
+        vm.tapElement(pickAt(ElementKind.FACE, Vec3(0.1f, box.max.y, 0.2f)))
+        assertEquals(4, state.activeElements.single().corners.size)
+        for (tool in listOf(GizmoTool.SCALE, GizmoTool.ROTATE)) {
+            vm.setGizmoTool(tool)
+            val before = mesh
+            vm.applyGizmoDelta(if (tool == GizmoTool.SCALE) 0 else 1, if (tool == GizmoTool.SCALE) -0.4f else 10f)
+            vm.commitGizmoDrag()
+            assertNotEquals(tool.name, before, mesh)
+            assertTrue(tool.name, HalfEdgeMesh.fromMeshData(mesh).isClosedManifold)
+        }
+    }
+
+    @Test
+    fun tappingAgainDeselectsAndOtherModesIgnoreTheSelection() {
+        vm.setInteractionMode(InteractionMode.EDIT_VERTEX)
+        val element = pickAt(ElementKind.VERTEX, nearCorner())
+        vm.tapElement(element)
+        vm.setInteractionMode(InteractionMode.OBJECT)
+        assertTrue(state.activeElements.isEmpty())
+        val before = mesh
+        vm.applyGizmoDelta(0, 0.2f) // object mode moves the object
+        assertEquals(before, mesh)
+
+        vm.setInteractionMode(InteractionMode.EDIT_VERTEX)
+        vm.tapElement(element)
+        vm.tapElement(element)
+        assertEquals(1, state.activeElements.size)
+    }
+
+    @Test
+    fun selectionDoesNotSurviveATopologyChange() {
+        vm.setInteractionMode(InteractionMode.EDIT_VERTEX)
+        vm.tapElement(pickAt(ElementKind.VERTEX, nearCorner()))
+        vm.runMeshOp("subdivide")
+        assertTrue(state.activeElements.isEmpty())
+    }
+}

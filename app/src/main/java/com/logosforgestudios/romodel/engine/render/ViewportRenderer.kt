@@ -9,6 +9,9 @@ import com.logosforgestudios.romodel.engine.math.Mat4
 import com.logosforgestudios.romodel.engine.math.Quat
 import com.logosforgestudios.romodel.engine.math.Ray
 import com.logosforgestudios.romodel.engine.math.Vec3
+import com.logosforgestudios.romodel.engine.mesh.ElementEditing
+import com.logosforgestudios.romodel.engine.mesh.ElementKind
+import com.logosforgestudios.romodel.engine.mesh.MeshElement
 import com.logosforgestudios.romodel.engine.math.Vec4
 import com.logosforgestudios.romodel.engine.scene.EnvironmentPreset
 import com.logosforgestudios.romodel.engine.scene.GizmoTool
@@ -185,6 +188,10 @@ class ViewportRenderer(
 
     @Volatile
     var activeGizmoAxis: Int = -1
+
+    /** Where the gizmo sits while mesh elements are selected; null means the node origin. */
+    @Volatile
+    var gizmoPivot: Vec3? = null
 
     @Volatile
     var outlineColorHex: Long = 0xFF4DA3FFL
@@ -965,7 +972,7 @@ class ViewportRenderer(
         val selId = selectedNodeId ?: return -1
         val node = scene.findNode(selId) ?: return -1
         if (!node.visible) return -1
-        val origin = computeWorldPosition(node, scene)
+        val origin = gizmoPivot ?: computeWorldPosition(node, scene)
         val scale = computeGizmoWorldScale(origin)
         val ray = camera.screenToRay(x, y, viewportWidth, viewportHeight)
 
@@ -1043,6 +1050,27 @@ class ViewportRenderer(
         return worldMat.transformPoint(localHit)
     }
 
+    /** The vertex, edge or face of [nodeId] under a tap. */
+    fun pickElement(nodeId: String, kind: ElementKind, x: Float, y: Float): MeshElement? {
+        val scene = sceneRef.get() ?: return null
+        val node = scene.findNode(nodeId) ?: return null
+        val mesh = node.mesh ?: return null
+        if (!node.visible || node.locked || mesh.vertices.size < 9) return null
+
+        val matrix = computeWorldMatrix(node, scene)
+        val world = List(mesh.vertexCount) { matrix.transformPoint(ElementEditing.position(mesh.vertices, it)) }
+        val ray = camera.screenToRay(x, y, viewportWidth, viewportHeight)
+        val vp = camera.getProjectionMatrix(viewportWidth.toFloat() / viewportHeight) * camera.getViewMatrix()
+        return ElementEditing.pick(
+            mesh, kind, world, x, y, viewportHeight * 0.05f, camera.getEyePosition(), ray.direction
+        ) { p ->
+            val clip = vp * Vec4(p.x, p.y, p.z, 1f)
+            if (clip.w <= 0.001f) null else {
+                (clip.x / clip.w + 1f) * 0.5f * viewportWidth to (1f - clip.y / clip.w) * 0.5f * viewportHeight
+            }
+        }
+    }
+
     /**
      * Converts a 2D screen drag delta ([dx], [dy]) into a calibrated, clamped signed
      * world-space scalar delta projected onto the specified gizmo axis (`0=X, 1=Y, 2=Z`).
@@ -1052,7 +1080,7 @@ class ViewportRenderer(
         val scene = sceneRef.get() ?: return 0f
         val selId = selectedNodeId ?: return 0f
         val node = scene.findNode(selId) ?: return 0f
-        val origin = computeWorldPosition(node, scene)
+        val origin = gizmoPivot ?: computeWorldPosition(node, scene)
 
         val axisVec = when (axis) {
             0 -> Vec3.UNIT_X

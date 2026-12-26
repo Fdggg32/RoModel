@@ -275,6 +275,10 @@ fun StudioScreen(
             scene = state.scene,
             selectedNodeId = state.selectedNodeId,
             extraSelectedIds = state.extraSelectedIds,
+            selectedElements = remember(state.elementSelection, state.interactionMode, state.selectedNodeId, state.sceneVersion) {
+                state.activeElements
+            },
+            onTapElement = { viewModel.tapElement(it) },
             shadingMode = state.shadingMode,
             interactionMode = state.interactionMode,
             gizmoTool = state.gizmoTool,

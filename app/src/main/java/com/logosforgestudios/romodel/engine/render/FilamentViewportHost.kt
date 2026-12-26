@@ -65,6 +65,10 @@ import com.logosforgestudios.romodel.engine.scene.FilamentBloomBlendMode
 import com.logosforgestudios.romodel.engine.scene.FilamentQuality
 import com.logosforgestudios.romodel.engine.scene.FilamentShadowType
 import com.logosforgestudios.romodel.engine.scene.GizmoTool
+import com.logosforgestudios.romodel.engine.mesh.ElementEditing
+import com.logosforgestudios.romodel.engine.mesh.ElementKind
+import com.logosforgestudios.romodel.engine.mesh.MeshElement
+import com.logosforgestudios.romodel.ui.studio.elementKind
 import com.logosforgestudios.romodel.engine.scene.InteractionMode
 import com.logosforgestudios.romodel.engine.scene.LightKind
 import com.logosforgestudios.romodel.engine.scene.MeshData
@@ -133,12 +137,14 @@ fun FilamentViewportHost(
     onFpsUpdate: (Int) -> Unit,
     onFilamentUnavailable: () -> Unit,
     modifier: Modifier = Modifier,
-    extraSelectedIds: Set<String> = emptySet()
+    extraSelectedIds: Set<String> = emptySet(),
+    selectedElements: List<MeshElement> = emptyList()
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val currentScene by rememberUpdatedState(scene)
+    val currentElements by rememberUpdatedState(selectedElements)
     val currentSelectedNodeId by rememberUpdatedState(selectedNodeId)
     val currentShadingMode by rememberUpdatedState(shadingMode)
     val currentInteractionMode by rememberUpdatedState(interactionMode)
@@ -218,6 +224,7 @@ fun FilamentViewportHost(
         var lastSelectedId: String? = null
         var lastShadingOrd = -1
         var lastGizmoOrd = -1
+        var lastElements: List<MeshElement>? = null
         var lastActiveGizmoAxis = -1
         var lastStructSig = 0
         var lastTransSig = 0
@@ -390,6 +397,7 @@ fun FilamentViewportHost(
                     target.z != lastTargetZ ||
                     cam.fovDeg != lastFovDeg ||
                     selId != lastSelectedId ||
+                    currentElements !== lastElements ||
                     shadingOrd != lastShadingOrd ||
                     gizmoOrd != lastGizmoOrd ||
                     activeAxis != lastActiveGizmoAxis ||
@@ -408,6 +416,7 @@ fun FilamentViewportHost(
                     lastTargetZ = target.z
                     lastFovDeg = cam.fovDeg
                     lastSelectedId = selId
+                    lastElements = currentElements
                     lastShadingOrd = shadingOrd
                     lastGizmoOrd = gizmoOrd
                     lastActiveGizmoAxis = activeAxis
@@ -431,6 +440,8 @@ fun FilamentViewportHost(
                     overlayHash = overlayHash * 31 + transSig
                     overlayHash = overlayHash * 31 + outlineColorHex.hashCode()
                     overlayHash = overlayHash * 31 + outlineThickness.toBits()
+
+                    overlayHash = overlayHash * 31 + System.identityHashCode(currentElements)
 
                     if (overlayHash != lastOverlayStateHash) {
                         lastOverlayStateHash = overlayHash
@@ -541,6 +552,14 @@ fun FilamentViewportHost(
                     outlineColor = Color(currentSettings.outlineColorHex),
                     strokeWidth = (2.4f * currentSettings.outlineThickness).coerceIn(1.2f, 6.0f)
                 )
+            }
+
+            // Edit mode: the mesh's points or edges, with the picked elements highlighted
+            val editKind = currentInteractionMode.elementKind()
+            if (editKind != null && selId != null) {
+                currentScene.findNode(selId)?.takeIf { it.visible }?.let { node ->
+                    drawElementOverlay(currentScene, node, editKind, currentElements, vp, w, h)
+                }
             }
 
             // 3. 3D Light Icons for all visible light nodes
@@ -1375,19 +1394,21 @@ private class FilamentSession private constructor(
                 h = h * 31 + node.material.hashCode()
                 val mesh = node.mesh
                 if (mesh != null) {
-                    h = h * 31 + mesh.vertices.size
-                    h = h * 31 + mesh.indices.size
-                    val step = max(1, mesh.vertices.size / 16)
-                    var i = 0
-                    while (i < mesh.vertices.size) {
-                        h = h * 31 + mesh.vertices[i].toBits()
-                        i += step
-                    }
+                    h = h * 31 + geometryHash(mesh.vertices) { mesh.vertices.contentHashCode() }
+                    h = h * 31 + geometryHash(mesh.normals) { mesh.normals.contentHashCode() }
+                    h = h * 31 + geometryHash(mesh.uvs) { mesh.uvs.contentHashCode() }
+                    h = h * 31 + geometryHash(mesh.indices) { mesh.indices.contentHashCode() }
                 }
             }
         }
         return h
     }
+
+    // Arrays are replaced, never edited in place, so each one is hashed once.
+    private val geometryHashes = java.util.WeakHashMap<Any, Int>()
+
+    private inline fun geometryHash(array: Any, hash: () -> Int): Int =
+        geometryHashes[array] ?: hash().also { geometryHashes[array] = it }
 
     private fun computeTransformSignature(scene: StudioScene): Int {
         var h = 17
@@ -1480,6 +1501,57 @@ private fun projectWorldToCanvas(world: Vec3, vp: Mat4, width: Float, height: Fl
     val sx = (ndcX + 1f) * 0.5f * width
     val sy = (1f - ndcY) * 0.5f * height
     return Offset(sx, sy)
+}
+
+private fun DrawScope.drawElementOverlay(
+    scene: StudioScene,
+    node: SceneNode,
+    kind: ElementKind,
+    selected: List<MeshElement>,
+    vp: Mat4,
+    width: Float,
+    height: Float
+) {
+    val mesh = node.mesh ?: return
+    val world = scene.getWorldMatrix(node.id)
+    val points = arrayOfNulls<Offset>(mesh.vertexCount)
+    for (v in points.indices) {
+        points[v] = projectWorldToCanvas(
+            world.transformPoint(ElementEditing.position(mesh.vertices, v)), vp, width, height
+        )
+    }
+    if (mesh.triangleCount <= 4000) {
+        for (t in 0 until mesh.triangleCount) {
+            for (k in 0 until 3) {
+                val a = points[mesh.indices[t * 3 + k]] ?: continue
+                val b = points[mesh.indices[t * 3 + (k + 1) % 3]] ?: continue
+                drawLine(Color(0x66DAE3F0), a, b, strokeWidth = 1.2f)
+            }
+        }
+        if (kind == ElementKind.VERTEX) {
+            for (p in points) if (p != null) drawCircle(Color(0xFFDAE3F0), radius = 4f, center = p)
+        }
+    }
+    val highlight = Color(0xFFFF9800)
+    for (element in selected) {
+        val corners = element.corners.mapNotNull { points.getOrNull(it) }
+        if (corners.size != element.corners.size) continue
+        if (corners.size == 1) {
+            drawCircle(highlight, radius = 9f, center = corners[0])
+            continue
+        }
+        for (i in corners.indices) {
+            drawLine(highlight, corners[i], corners[(i + 1) % corners.size], strokeWidth = 5f)
+        }
+        if (corners.size > 2) {
+            val outline = Path().apply {
+                moveTo(corners[0].x, corners[0].y)
+                corners.drop(1).forEach { lineTo(it.x, it.y) }
+                close()
+            }
+            drawPath(outline, highlight.copy(alpha = 0.3f))
+        }
+    }
 }
 
 private fun DrawScope.drawMeshEdgesOverlay(
@@ -1858,7 +1930,7 @@ private fun DrawScope.drawTransformGizmoOverlay(
     arrowheadPath: Path
 ) {
     val world = scene.getWorldMatrix(node.id)
-    val origin = Vec3(world.m[12], world.m[13], world.m[14])
+    val origin = renderer.gizmoPivot ?: Vec3(world.m[12], world.m[13], world.m[14])
     val scale = renderer.computeGizmoWorldScale(origin)
     val origin2d = projectWorldToCanvas(origin, vp, width, height) ?: return
 
