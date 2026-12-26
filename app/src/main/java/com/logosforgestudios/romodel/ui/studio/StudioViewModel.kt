@@ -1476,6 +1476,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun applySettings(settings: StudioSettings) {
+        undoManager.maxSteps = settings.undoHistoryLimit.coerceIn(10, 200)
         _uiState.update { state ->
             state.copy(
                 gizmoSensitivity = settings.gizmoSensitivity.coerceIn(0.2f, 3.0f),

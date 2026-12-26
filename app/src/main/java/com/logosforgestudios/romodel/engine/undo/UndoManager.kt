@@ -20,10 +20,18 @@ data class SceneSnapshot(
  * edits to meshes, transforms, rigs, or animation clips never mutate historical states.
  */
 class UndoManager(
-    private val maxSteps: Int = DEFAULT_MAX_STEPS
+    maxSteps: Int = DEFAULT_MAX_STEPS
 ) {
     private val undoStack = ArrayDeque<SceneSnapshot>()
     private val redoStack = ArrayDeque<SceneSnapshot>()
+
+    /** Lowering the limit drops the oldest steps at once. */
+    var maxSteps: Int = maxSteps
+        set(value) {
+            field = value.coerceAtLeast(1)
+            trimToLimit(undoStack)
+            trimToLimit(redoStack)
+        }
 
     val canUndo: Boolean
         get() = undoStack.isNotEmpty()
