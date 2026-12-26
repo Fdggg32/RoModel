@@ -121,7 +121,7 @@ object MergeDissolve {
     }
 
     /** Ear clipping in the plane of the polygon; returns corner triples or null. */
-    private fun triangulate(points: List<Vec3>): List<IntArray>? {
+    internal fun triangulate(points: List<Vec3>): List<IntArray>? {
         var normal = Vec3.ZERO
         for (i in points.indices) normal += points[i].cross(points[(i + 1) % points.size])
         if (normal.length() < 1e-9f) return null

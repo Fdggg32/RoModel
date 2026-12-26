@@ -27,7 +27,7 @@ object LoopCut {
     private const val MIN_NORMAL_DOT = 0.76f
 
     /** A quad (4 render corners, in winding order) or a lone triangle (3). */
-    private class Face(val corners: IntArray, val triangles: IntArray)
+    internal class Face(val corners: IntArray, val triangles: IntArray)
 
     /** Returns null when the edge (given by two render vertices) has no ring to cut. */
     fun cut(mesh: MeshData, a: Int, b: Int): Result? {
@@ -106,7 +106,7 @@ object LoopCut {
     }
 
     /** Pairs triangles into quads, best shaped first; the rest stay triangles. */
-    private fun faces(mesh: MeshData, topology: HalfEdgeMesh): List<Face> {
+    internal fun faces(mesh: MeshData, topology: HalfEdgeMesh): List<Face> {
         fun corner(t: Int, k: Int) = mesh.indices[t * 3 + k % 3]
         fun id(v: Int) = topology.vertexOf(v)
         fun position(v: Int) = ElementEditing.position(mesh.vertices, v)

@@ -420,7 +420,10 @@ fun StudioScreen(
                     onLoopCut = { viewModel.loopCutSelected() },
                     knifeActive = state.knifeActive,
                     onKnifeToggle = { viewModel.toggleKnife() },
-                    onBridge = { viewModel.bridgeSelected() }
+                    onBridge = { viewModel.bridgeSelected() },
+                    bevelSegments = state.bevelSegments,
+                    onBevel = { viewModel.bevelSelectedEdges() },
+                    onBevelSegments = { viewModel.cycleBevelSegments() }
                 )
             } else if (state.interactionMode == InteractionMode.SCULPT) {
                 SculptQuickActionBar(
@@ -1449,7 +1452,10 @@ private fun EditModeActionBar(
     onLoopCut: () -> Unit,
     knifeActive: Boolean,
     onKnifeToggle: () -> Unit,
-    onBridge: () -> Unit
+    onBridge: () -> Unit,
+    bevelSegments: Int,
+    onBevel: () -> Unit,
+    onBevelSegments: () -> Unit
 ) {
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -1489,6 +1495,10 @@ private fun EditModeActionBar(
 
             TextButton(onClick = onKnifeToggle) {
                 Text(if (knifeActive) "✓ سكين" else "سكين", fontSize = 12.sp)
+            }
+            if (interactionMode == InteractionMode.EDIT_EDGE) {
+                TextButton(onClick = onBevel) { Text("شطف", fontSize = 12.sp) }
+                TextButton(onClick = onBevelSegments) { Text("مقاطع: $bevelSegments", fontSize = 12.sp) }
             }
             if (hasSelection) {
                 if (interactionMode == InteractionMode.EDIT_EDGE) {

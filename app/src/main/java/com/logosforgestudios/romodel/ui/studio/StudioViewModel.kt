@@ -24,6 +24,7 @@ import com.logosforgestudios.romodel.engine.mesh.MeshElement
 import com.logosforgestudios.romodel.engine.mesh.MergeDissolve
 import com.logosforgestudios.romodel.engine.mesh.HalfEdgeMesh
 import com.logosforgestudios.romodel.engine.mesh.LoopCut
+import com.logosforgestudios.romodel.engine.mesh.EdgeBevel
 import com.logosforgestudios.romodel.engine.mesh.Bridge
 import com.logosforgestudios.romodel.engine.mesh.KnifeStroke
 import com.logosforgestudios.romodel.engine.mesh.Knife
@@ -99,6 +100,7 @@ data class StudioUiState(
     val elementSelection: ElementSelection? = null,
     /** While on, a one finger drag in edit mode cuts the mesh instead of orbiting. */
     val knifeActive: Boolean = false,
+    val bevelSegments: Int = 2,
     val multiSelect: Boolean = false,
     val extraSelectedIds: Set<String> = emptySet(),
     val shadingMode: ShadingMode = ShadingMode.PBR,
@@ -1026,6 +1028,23 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         editSelection("جسر", "حدد وجهين متباعدين، أو حافة من كل فتحة من فتحتين") { mesh, _ ->
             Bridge.bridge(mesh, elements)
         }
+    }
+
+    fun cycleBevelSegments() {
+        val choices = listOf(1, 2, 3, 4, 6)
+        _uiState.update { it.copy(bevelSegments = choices[(choices.indexOf(it.bevelSegments) + 1) % choices.size]) }
+    }
+
+    /** Bevels the picked edges, or every sharp edge when none is picked. */
+    fun bevelSelectedEdges() {
+        val state = _uiState.value
+        val node = state.selectedNodeId?.let { state.scene.findNode(it) } ?: return
+        val mesh = node.mesh ?: return
+        if (node.locked) return setStatus("\"${node.name}\" مقفل")
+        val edges = state.activeElements.filter { it.kind == ElementKind.EDGE }.map { it.corners[0] to it.corners[1] }
+        val bevelled = EdgeBevel.bevel(mesh, edges, state.bevelSegments)
+            ?: return setStatus("تعذر الشطف: اختر حوافاً بين وجهين دون إتلاف المجسم")
+        replaceMesh(node, bevelled, "شطف")
     }
 
     fun toggleKnife() {

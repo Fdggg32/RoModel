@@ -228,4 +228,19 @@ class ElementEditViewModelTest {
         vm.undo()
         assertEquals(before, mesh)
     }
+
+    @Test
+    fun bevelUsesTheChosenSegmentsAndUndoes() {
+        vm.setInteractionMode(InteractionMode.EDIT_EDGE)
+        val before = mesh
+        assertEquals(2, state.bevelSegments)
+        vm.bevelSelectedEdges()
+        val two = mesh.triangleCount
+        assertTrue(HalfEdgeMesh.fromMeshData(mesh).isClosedManifold)
+        vm.undo()
+        assertEquals(before, mesh)
+        vm.cycleBevelSegments()
+        vm.bevelSelectedEdges()
+        assertTrue(mesh.triangleCount > two)
+    }
 }
