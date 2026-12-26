@@ -157,4 +157,27 @@ class ElementEditViewModelTest {
         assertEquals(before, mesh)
         assertEquals(1, state.activeElements.size)
     }
+
+    @Test
+    fun loopCutSelectsTheNewLoopWhichCanBeMovedAndUndone() {
+        vm.setInteractionMode(InteractionMode.EDIT_EDGE)
+        val box = mesh.computeAABB()
+        val before = mesh
+        vm.tapElement(pickAt(ElementKind.EDGE, Vec3(box.max.x, box.center.y, box.max.z)))
+        vm.loopCutSelected()
+        assertEquals(12, HalfEdgeMesh.fromMeshData(mesh).vertexCount)
+        assertEquals(4, state.activeElements.size)
+
+        val cut = mesh
+        vm.applyGizmoDelta(1, 0.2f)
+        vm.commitGizmoDrag()
+        val moved = state.activeElements.first().corners[0]
+        assertEquals(box.center.y + 0.2f, ElementEditing.position(mesh.vertices, moved).y, 1e-4f)
+        assertTrue(HalfEdgeMesh.fromMeshData(mesh).isClosedManifold)
+
+        vm.undo()
+        assertEquals(cut, mesh)
+        vm.undo()
+        assertEquals(before, mesh)
+    }
 }

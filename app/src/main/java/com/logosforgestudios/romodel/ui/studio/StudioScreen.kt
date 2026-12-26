@@ -414,7 +414,8 @@ fun StudioScreen(
                     onShowTooltip = { viewModel.showTooltip(it) },
                     hasSelection = state.activeElements.isNotEmpty(),
                     onMerge = { viewModel.mergeSelected() },
-                    onDissolve = { viewModel.dissolveSelected() }
+                    onDissolve = { viewModel.dissolveSelected() },
+                    onLoopCut = { viewModel.loopCutSelected() }
                 )
             } else if (state.interactionMode == InteractionMode.SCULPT) {
                 SculptQuickActionBar(
@@ -1439,7 +1440,8 @@ private fun EditModeActionBar(
     onShowTooltip: (String) -> Unit,
     hasSelection: Boolean,
     onMerge: () -> Unit,
-    onDissolve: () -> Unit
+    onDissolve: () -> Unit,
+    onLoopCut: () -> Unit
 ) {
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -1478,6 +1480,9 @@ private fun EditModeActionBar(
             )
 
             if (hasSelection) {
+                if (interactionMode == InteractionMode.EDIT_EDGE) {
+                    TextButton(onClick = onLoopCut) { Text("قطع حلقي", fontSize = 12.sp) }
+                }
                 TextButton(onClick = onMerge) { Text("دمج", fontSize = 12.sp) }
                 if (interactionMode == InteractionMode.EDIT_VERTEX) {
                     TextButton(onClick = onDissolve) { Text("إذابة", fontSize = 12.sp) }

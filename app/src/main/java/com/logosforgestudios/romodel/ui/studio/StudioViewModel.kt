@@ -22,6 +22,8 @@ import com.logosforgestudios.romodel.engine.mesh.ElementEditing
 import com.logosforgestudios.romodel.engine.mesh.ElementKind
 import com.logosforgestudios.romodel.engine.mesh.MeshElement
 import com.logosforgestudios.romodel.engine.mesh.MergeDissolve
+import com.logosforgestudios.romodel.engine.mesh.HalfEdgeMesh
+import com.logosforgestudios.romodel.engine.mesh.LoopCut
 import com.logosforgestudios.romodel.engine.mesh.Axis
 import com.logosforgestudios.romodel.engine.mesh.MeshOperations
 import com.logosforgestudios.romodel.engine.mesh.PrimitiveGenerator
@@ -1001,6 +1003,28 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun dissolveSelected() = editSelection("إذابة", "تعذرت الإذابة دون إتلاف المجسم") { mesh, vertices ->
         MergeDissolve.dissolveVertices(mesh, vertices)
+    }
+
+    /** Cuts an edge loop from the single picked edge and leaves the new loop selected. */
+    fun loopCutSelected() {
+        val edge = _uiState.value.activeElements.singleOrNull()?.takeIf { it.kind == ElementKind.EDGE }
+            ?: return setStatus("حدد حافة واحدة للقطع الحلقي")
+        var loop = emptyList<Pair<Int, Int>>()
+        editSelection("قطع حلقي", "لا توجد حلقة رباعية تمر بهذه الحافة") { mesh, _ ->
+            LoopCut.cut(mesh, edge.corners[0], edge.corners[1])?.also { loop = it.loop }?.mesh
+        }
+        if (loop.isEmpty()) return
+        _uiState.update { state ->
+            val node = state.selectedNodeId?.let { state.scene.findNode(it) } ?: return@update state
+            val mesh = node.mesh ?: return@update state
+            val topology = HalfEdgeMesh.fromMeshData(mesh)
+            val groups = (0 until mesh.vertexCount).groupBy { topology.vertexOf(it) }
+            val elements = loop.map { (a, b) ->
+                val indices = (groups.getValue(topology.vertexOf(a)) + groups.getValue(topology.vertexOf(b))).toSet()
+                MeshElement(ElementKind.EDGE, listOf(a, b), indices)
+            }
+            state.copy(elementSelection = ElementSelection(node.id, mesh.indices, elements))
+        }
     }
 
     private fun editSelection(label: String, failure: String, change: (MeshData, Set<Int>) -> MeshData?) {
