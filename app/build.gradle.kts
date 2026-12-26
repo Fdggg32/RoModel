@@ -101,9 +101,10 @@ android {
 
 // Robolectric's Android runtime, resolved by Gradle so tests never download while running.
 val robolectricRuntime: Configuration by configurations.creating
+val robolectricRuntime15: Configuration by configurations.creating
 val robolectricDir = layout.buildDirectory.dir("robolectric")
 val copyRobolectricRuntime by tasks.registering(Sync::class) {
-    from(robolectricRuntime)
+    from(robolectricRuntime, robolectricRuntime15)
     into(robolectricDir)
 }
 tasks.withType<Test>().configureEach {
@@ -113,9 +114,9 @@ tasks.withType<Test>().configureEach {
 }
 
 dependencies {
-    robolectricRuntime("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7") {
-        isTransitive = false
-    }
+    // Android 14 is what the tests ask for; Robolectric also asks for 15 on this toolchain.
+    robolectricRuntime("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7") { isTransitive = false }
+    robolectricRuntime15("org.robolectric:android-all-instrumented:15-robolectric-12650502-i7") { isTransitive = false }
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)
     implementation("androidx.core:core-ktx:1.15.0")
