@@ -24,6 +24,8 @@ import com.logosforgestudios.romodel.engine.mesh.MeshElement
 import com.logosforgestudios.romodel.engine.mesh.MergeDissolve
 import com.logosforgestudios.romodel.engine.mesh.HalfEdgeMesh
 import com.logosforgestudios.romodel.engine.mesh.LoopCut
+import com.logosforgestudios.romodel.engine.mesh.KnifeStroke
+import com.logosforgestudios.romodel.engine.mesh.Knife
 import com.logosforgestudios.romodel.engine.mesh.Axis
 import com.logosforgestudios.romodel.engine.mesh.MeshOperations
 import com.logosforgestudios.romodel.engine.mesh.PrimitiveGenerator
@@ -94,6 +96,8 @@ data class StudioUiState(
     val scene: StudioScene,
     val selectedNodeId: String? = null,
     val elementSelection: ElementSelection? = null,
+    /** While on, a one finger drag in edit mode cuts the mesh instead of orbiting. */
+    val knifeActive: Boolean = false,
     val multiSelect: Boolean = false,
     val extraSelectedIds: Set<String> = emptySet(),
     val shadingMode: ShadingMode = ShadingMode.PBR,
@@ -1013,16 +1017,42 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         editSelection("قطع حلقي", "لا توجد حلقة رباعية تمر بهذه الحافة") { mesh, _ ->
             LoopCut.cut(mesh, edge.corners[0], edge.corners[1])?.also { loop = it.loop }?.mesh
         }
-        if (loop.isEmpty()) return
+        if (loop.isNotEmpty()) selectEdges(loop)
+    }
+
+    fun toggleKnife() {
+        _uiState.update { it.copy(knifeActive = !it.knifeActive) }
+        if (_uiState.value.knifeActive) setStatus("اسحب بإصبع واحد خطاً عبر المجسم")
+    }
+
+    /** Cuts the edited mesh along the stroke and leaves the new edges selected. */
+    fun knifeCut(stroke: KnifeStroke) {
+        val state = _uiState.value
+        if (!state.knifeActive || state.interactionMode.elementKind() == null) return
+        val node = state.selectedNodeId?.let { state.scene.findNode(it) } ?: return
+        val mesh = node.mesh ?: return
+        if (!node.visible) return
+        if (node.locked) return setStatus("\"${node.name}\" مقفل")
+        val matrix = state.scene.getWorldMatrix(node.id)
+        val world = List(mesh.vertexCount) { matrix.transformPoint(ElementEditing.position(mesh.vertices, it)) }
+        val cut = Knife.cut(mesh, world, stroke) ?: return setStatus("الخط لم يقطع أي حافة ظاهرة")
+
+        replaceMesh(node, cut.mesh, "سكين")
+        setInteractionMode(InteractionMode.EDIT_EDGE)
+        selectEdges(cut.edges)
+    }
+
+    private fun selectEdges(edges: List<Pair<Int, Int>>) {
         _uiState.update { state ->
             val node = state.selectedNodeId?.let { state.scene.findNode(it) } ?: return@update state
             val mesh = node.mesh ?: return@update state
             val topology = HalfEdgeMesh.fromMeshData(mesh)
             val groups = (0 until mesh.vertexCount).groupBy { topology.vertexOf(it) }
-            val elements = loop.map { (a, b) ->
+            // Both copies of a seam edge are one element.
+            val elements = edges.map { (a, b) ->
                 val indices = (groups.getValue(topology.vertexOf(a)) + groups.getValue(topology.vertexOf(b))).toSet()
                 MeshElement(ElementKind.EDGE, listOf(a, b), indices)
-            }
+            }.distinctBy { it.indices }
             state.copy(elementSelection = ElementSelection(node.id, mesh.indices, elements))
         }
     }
@@ -1036,6 +1066,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         if (node.locked) return setStatus("\"${node.name}\" مقفل")
         val edited = change(mesh, vertices) ?: return setStatus(failure)
 
+        replaceMesh(node, edited, label)
+    }
+
+    private fun replaceMesh(node: SceneNode, edited: MeshData, label: String) {
         gizmoDragUndoCaptured = false
         mutateScene(undoLabel = "$label ${node.name}", status = "تم $label (المثلثات: ${edited.triangleCount})") { scene ->
             scene.copy(nodes = scene.nodes.map { if (it.id == node.id) it.copy(mesh = edited) else it })
@@ -1537,6 +1571,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             state.copy(
                 interactionMode = mode,
                 activeTab = nextTab,
+                knifeActive = state.knifeActive && mode.elementKind() != null,
                 selectedNodeId = autoSelectId,
                 postProcessSelected = if (mode == InteractionMode.SCULPT && autoSelectId != null) false else state.postProcessSelected
             )

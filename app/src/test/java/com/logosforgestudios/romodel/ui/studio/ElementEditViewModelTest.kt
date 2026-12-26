@@ -180,4 +180,30 @@ class ElementEditViewModelTest {
         vm.undo()
         assertEquals(before, mesh)
     }
+
+    @Test
+    fun knifeCutsTheCubeAlongAScreenLine() {
+        val renderer = ViewportRenderer()
+        renderer.updateScene(state.scene)
+        renderer.updateViewportSize(1200, 800)
+        renderer.camera.target = node.transform.position
+        val stroke = renderer.knifeStroke(0f, 400f, 1200f, 410f)!!
+        val before = mesh
+
+        vm.setInteractionMode(InteractionMode.EDIT_VERTEX)
+        vm.knifeCut(stroke) // the tool is off
+        assertEquals(before, mesh)
+
+        vm.toggleKnife()
+        vm.knifeCut(stroke)
+        assertTrue(mesh.triangleCount > before.triangleCount)
+        assertTrue(HalfEdgeMesh.fromMeshData(mesh).isClosedManifold)
+        assertEquals(InteractionMode.EDIT_EDGE, state.interactionMode)
+        assertTrue(state.activeElements.isNotEmpty())
+
+        vm.undo()
+        assertEquals(before, mesh)
+        vm.setInteractionMode(InteractionMode.OBJECT)
+        assertTrue(!state.knifeActive)
+    }
 }

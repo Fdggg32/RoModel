@@ -148,7 +148,7 @@ object ElementEditing {
         return own
     }
 
-    private fun visible(mesh: MeshData, world: List<Vec3>, eye: Vec3, point: Vec3): Boolean {
+    internal fun visible(mesh: MeshData, world: List<Vec3>, eye: Vec3, point: Vec3): Boolean {
         val toPoint = point - eye
         val length = toPoint.length()
         if (length < 1e-6f) return true

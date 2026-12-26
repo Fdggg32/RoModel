@@ -3,6 +3,7 @@ package com.logosforgestudios.romodel.engine.render
 import android.annotation.SuppressLint
 import android.view.MotionEvent
 import android.view.ViewConfiguration
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -16,9 +17,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import com.logosforgestudios.romodel.engine.math.Vec3
 import com.logosforgestudios.romodel.engine.mesh.ElementEditing
+import com.logosforgestudios.romodel.engine.mesh.KnifeStroke
 import com.logosforgestudios.romodel.engine.mesh.MeshElement
 import com.logosforgestudios.romodel.ui.studio.elementKind
 import com.logosforgestudios.romodel.engine.scene.GizmoTool
@@ -52,7 +57,9 @@ fun ViewportView(
     onSculptStrokeEnd: () -> Unit = {},
     extraSelectedIds: Set<String> = emptySet(),
     selectedElements: List<MeshElement> = emptyList(),
-    onTapElement: (MeshElement?) -> Unit = {}
+    onTapElement: (MeshElement?) -> Unit = {},
+    knifeActive: Boolean = false,
+    onKnife: (KnifeStroke) -> Unit = {}
 ) {
     val context = LocalContext.current
 
@@ -67,6 +74,10 @@ fun ViewportView(
     val currentOnGizmoDragEnd by rememberUpdatedState(onGizmoDragEnd)
     val currentOnSculptStroke by rememberUpdatedState(onSculptStroke)
     val currentOnSculptStrokeEnd by rememberUpdatedState(onSculptStrokeEnd)
+
+    val currentKnifeActive by rememberUpdatedState(knifeActive)
+    val currentOnKnife by rememberUpdatedState(onKnife)
+    var knifeLine by remember { mutableStateOf<Pair<Offset, Offset>?>(null) }
 
     var filamentFailed by remember { mutableStateOf(false) }
 
@@ -104,7 +115,10 @@ fun ViewportView(
             onGizmoDrag = { axis, delta, tool -> currentOnGizmoDrag(axis, delta, tool) },
             onGizmoDragEnd = { currentOnGizmoDragEnd() },
             onSculptStroke = { nodeId, hit -> currentOnSculptStroke(nodeId, hit) },
-            onSculptStrokeEnd = { currentOnSculptStrokeEnd() }
+            onSculptStrokeEnd = { currentOnSculptStrokeEnd() },
+            isKnifeActive = { currentKnifeActive },
+            onKnifeLine = { knifeLine = it },
+            onKnife = { currentOnKnife(it) }
         )
     }
 
@@ -120,6 +134,7 @@ fun ViewportView(
             )
         }
     } else {
+        Box(modifier = modifier) {
         FilamentViewportHost(
             scene = scene,
             selectedNodeId = selectedNodeId,
@@ -134,8 +149,12 @@ fun ViewportView(
             onTouchEvent = { event -> touchController.onTouchEvent(event) },
             onFpsUpdate = { fps -> currentOnFpsUpdate(fps) },
             onFilamentUnavailable = { filamentFailed = true },
-            modifier = modifier
+            modifier = Modifier.fillMaxSize()
         )
+        Canvas(Modifier.fillMaxSize()) {
+            knifeLine?.let { (from, to) -> drawLine(Color(0xFFFFC107), from, to, strokeWidth = 2.dp.toPx()) }
+        }
+        }
     }
 }
 
@@ -158,13 +177,17 @@ private class ViewportTouchController(
     private val onGizmoDrag: (axis: Int, delta: Float, tool: GizmoTool) -> Unit,
     private val onGizmoDragEnd: () -> Unit,
     private val onSculptStroke: (nodeId: String, worldHitPos: Vec3) -> Unit,
-    private val onSculptStrokeEnd: () -> Unit
+    private val onSculptStrokeEnd: () -> Unit,
+    private val isKnifeActive: () -> Boolean,
+    private val onKnifeLine: (Pair<Offset, Offset>?) -> Unit,
+    private val onKnife: (KnifeStroke) -> Unit
 ) {
     private enum class GestureMode {
         NONE,
         ORBIT,
         GIZMO_DRAG,
         SCULPT,
+        KNIFE,
         TWO_FINGER_NAV
     }
 
@@ -199,6 +222,11 @@ private class ViewportTouchController(
                 val interaction = getInteractionMode()
                 val selId = getSelectedNodeId()
                 val tool = getGizmoTool()
+
+                if (isKnifeActive() && interaction.elementKind() != null && selId != null) {
+                    mode = GestureMode.KNIFE
+                    return true
+                }
 
                 if (interaction == InteractionMode.SCULPT && selId != null) {
                     val hit = renderer.pickMeshHit(selId, event.x, event.y)
@@ -282,6 +310,10 @@ private class ViewportTouchController(
                     }
 
                     when (mode) {
+                        GestureMode.KNIFE -> {
+                            if (movedBeyondSlop) onKnifeLine(Offset(downX, downY) to Offset(x, y))
+                        }
+
                         GestureMode.SCULPT -> {
                             val nodeId = activeSculptNodeId
                             if (nodeId != null) {
@@ -332,6 +364,9 @@ private class ViewportTouchController(
                     mode == GestureMode.ORBIT &&
                     (event.eventTime - downTimeMs) < 320L
 
+                if (mode == GestureMode.KNIFE && movedBeyondSlop) {
+                    renderer.knifeStroke(downX, downY, event.x, event.y)?.let(onKnife)
+                }
                 finishSingleFingerActionIfNeeded()
                 mode = GestureMode.NONE
 
@@ -363,6 +398,8 @@ private class ViewportTouchController(
     }
 
     private fun finishSingleFingerActionIfNeeded() {
+        // A second finger or a cancelled touch drops the stroke without cutting.
+        if (mode == GestureMode.KNIFE) onKnifeLine(null)
         if (mode == GestureMode.GIZMO_DRAG) {
             renderer.activeGizmoAxis = -1
             activeGizmoAxis = -1

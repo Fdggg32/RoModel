@@ -279,6 +279,8 @@ fun StudioScreen(
                 state.activeElements
             },
             onTapElement = { viewModel.tapElement(it) },
+            knifeActive = state.knifeActive,
+            onKnife = { viewModel.knifeCut(it) },
             shadingMode = state.shadingMode,
             interactionMode = state.interactionMode,
             gizmoTool = state.gizmoTool,
@@ -415,7 +417,9 @@ fun StudioScreen(
                     hasSelection = state.activeElements.isNotEmpty(),
                     onMerge = { viewModel.mergeSelected() },
                     onDissolve = { viewModel.dissolveSelected() },
-                    onLoopCut = { viewModel.loopCutSelected() }
+                    onLoopCut = { viewModel.loopCutSelected() },
+                    knifeActive = state.knifeActive,
+                    onKnifeToggle = { viewModel.toggleKnife() }
                 )
             } else if (state.interactionMode == InteractionMode.SCULPT) {
                 SculptQuickActionBar(
@@ -1441,7 +1445,9 @@ private fun EditModeActionBar(
     hasSelection: Boolean,
     onMerge: () -> Unit,
     onDissolve: () -> Unit,
-    onLoopCut: () -> Unit
+    onLoopCut: () -> Unit,
+    knifeActive: Boolean,
+    onKnifeToggle: () -> Unit
 ) {
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -1479,6 +1485,9 @@ private fun EditModeActionBar(
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
             )
 
+            TextButton(onClick = onKnifeToggle) {
+                Text(if (knifeActive) "✓ سكين" else "سكين", fontSize = 12.sp)
+            }
             if (hasSelection) {
                 if (interactionMode == InteractionMode.EDIT_EDGE) {
                     TextButton(onClick = onLoopCut) { Text("قطع حلقي", fontSize = 12.sp) }

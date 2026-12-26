@@ -11,6 +11,7 @@ import com.logosforgestudios.romodel.engine.math.Ray
 import com.logosforgestudios.romodel.engine.math.Vec3
 import com.logosforgestudios.romodel.engine.mesh.ElementEditing
 import com.logosforgestudios.romodel.engine.mesh.ElementKind
+import com.logosforgestudios.romodel.engine.mesh.KnifeStroke
 import com.logosforgestudios.romodel.engine.mesh.MeshElement
 import com.logosforgestudios.romodel.engine.math.Vec4
 import com.logosforgestudios.romodel.engine.scene.EnvironmentPreset
@@ -1069,6 +1070,14 @@ class ViewportRenderer(
                 (clip.x / clip.w + 1f) * 0.5f * viewportWidth to (1f - clip.y / clip.w) * 0.5f * viewportHeight
             }
         }
+    }
+
+    /** The two view rays at the ends of a knife line drawn on screen. */
+    fun knifeStroke(x0: Float, y0: Float, x1: Float, y1: Float): KnifeStroke? {
+        if (viewportWidth <= 0 || viewportHeight <= 0) return null
+        val from = camera.screenToRay(x0, y0, viewportWidth, viewportHeight)
+        val to = camera.screenToRay(x1, y1, viewportWidth, viewportHeight)
+        return KnifeStroke(camera.getEyePosition(), from.direction, to.direction)
     }
 
     /**

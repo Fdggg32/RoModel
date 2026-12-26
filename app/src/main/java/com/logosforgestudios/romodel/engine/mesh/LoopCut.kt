@@ -2,7 +2,6 @@ package com.logosforgestudios.romodel.engine.mesh
 
 import com.logosforgestudios.romodel.engine.math.Vec3
 import com.logosforgestudios.romodel.engine.scene.MeshData
-import com.logosforgestudios.romodel.engine.scene.VertexWeight
 import kotlin.math.abs
 
 /**
@@ -70,20 +69,12 @@ object LoopCut {
                 face = around.firstOrNull { it !== face }
             }
         }
-        return build(mesh, faces, ring)
+        return build(mesh, topology, faces, ring)
     }
 
-    private fun build(mesh: MeshData, faces: List<Face>, ring: Map<Face, Int>): Result {
-        val oldCount = mesh.vertexCount
-        val added = ArrayList<Pair<Int, Int>>()
-        val cache = HashMap<Pair<Int, Int>, Int>()
-        fun middle(u: Int, v: Int): Int {
-            val pair = minOf(u, v) to maxOf(u, v)
-            return cache.getOrPut(pair) {
-                added.add(pair)
-                oldCount + added.size - 1
-            }
-        }
+    private fun build(mesh: MeshData, topology: HalfEdgeMesh, faces: List<Face>, ring: Map<Face, Int>): Result {
+        val split = MeshSplit(mesh, topology)
+        fun middle(u: Int, v: Int) = split.point(u, v, 0.5f)
 
         val triangles = ArrayList<Int>()
         fun emit(vararg v: Int) = v.forEach { triangles.add(it) }
@@ -110,51 +101,8 @@ object LoopCut {
             if (t !in replaced) for (i in 0 until 3) triangles.add(mesh.indices[t * 3 + i])
         }
 
-        // Append the midpoints, then drop vertices no triangle uses any more.
-        val remap = LinkedHashMap<Int, Int>()
-        for (v in triangles.sorted()) remap.getOrPut(v) { remap.size }
-        val used = remap.keys.toIntArray()
-
-        fun blend(data: FloatArray, stride: Int) = FloatArray(used.size * stride) {
-            val v = used[it / stride]
-            val c = it % stride
-            if (v < oldCount) {
-                data.getOrElse(v * stride + c) { 0f }
-            } else {
-                val (p, q) = added[v - oldCount]
-                (data.getOrElse(p * stride + c) { 0f } + data.getOrElse(q * stride + c) { 0f }) * 0.5f
-            }
-        }
-
-        val normals = blend(mesh.normals, 3)
-        val weights = LinkedHashMap<Int, List<VertexWeight>>()
-        used.forEachIndexed { new, v ->
-            if (v < oldCount) {
-                mesh.weights[v]?.let { weights[new] = it }
-                return@forEachIndexed
-            }
-            val n = Vec3(normals[new * 3], normals[new * 3 + 1], normals[new * 3 + 2]).normalized()
-            normals[new * 3] = n.x
-            normals[new * 3 + 1] = n.y
-            normals[new * 3 + 2] = n.z
-            val (p, q) = added[v - oldCount]
-            val total = LinkedHashMap<String, Float>()
-            for (w in mesh.weights[p].orEmpty() + mesh.weights[q].orEmpty()) {
-                total.merge(w.boneId, w.weight, Float::plus)
-            }
-            val sum = total.values.sum()
-            if (sum > 1e-6f) weights[new] = total.map { VertexWeight(it.key, it.value / sum) }
-        }
-
-        val result = MeshData(
-            vertices = blend(mesh.vertices, 3),
-            normals = normals,
-            uvs = blend(mesh.uvs, 2),
-            indices = IntArray(triangles.size) { remap.getValue(triangles[it]) },
-            vertexColors = mesh.vertexColors?.let { blend(it, it.size / oldCount) },
-            weights = weights
-        )
-        return Result(result, loop.map { remap.getValue(it.first) to remap.getValue(it.second) })
+        val (result, edges) = split.build(triangles, loop)
+        return Result(result, edges)
     }
 
     /** Pairs triangles into quads, best shaped first; the rest stay triangles. */
