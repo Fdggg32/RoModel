@@ -169,7 +169,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             }
 
             val resolvedScene = ensureActiveClip(
-                loaded ?: createStarterScene(projectId = projectId)
+                loaded ?: if (ProjectStorage.projectFile(getApplication(), projectId).exists()) {
+                    createStarterScene() // new id: the unreadable file stays untouched
+                } else {
+                    createStarterScene(projectId = projectId)
+                }
             )
             val firstSelectable = resolvedScene.nodes.firstOrNull { it.type == NodeType.MESH }?.id
                 ?: resolvedScene.nodes.firstOrNull()?.id

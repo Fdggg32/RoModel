@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.logosforgestudios.romodel.MainActivity
 import com.logosforgestudios.romodel.engine.io.ProjectStorage
+import com.logosforgestudios.romodel.engine.io.SafeFiles
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -234,7 +235,8 @@ internal object GoogleAccount {
             val data = request(FILES_URL + "/" + id + "?alt=media", token = token)
             val target = File(dir, name)
             if (target.exists() && modifiedAt(target.readText()) >= modifiedAt(data.toString(Charsets.UTF_8))) continue
-            target.writeBytes(data)
+            if (runCatching { JSONObject(data.toString(Charsets.UTF_8)).has("nodes") }.getOrDefault(false).not()) continue
+            SafeFiles.write(target, data, ProjectStorage::isReadableProject)
             count++
         }
         return count

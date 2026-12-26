@@ -246,7 +246,8 @@ object ProjectStorage {
         val result = ArrayList<ProjectMetadata>(files.size)
         for (file in files) {
             try {
-                val root = JSONObject(file.readText(Charsets.UTF_8))
+                val source = if (isReadableProject(file)) file else SafeFiles.backupOf(file)
+                val root = JSONObject(source.readText(Charsets.UTF_8))
                 val metaObj = root.optJSONObject("metadata") ?: continue
                 result.add(deserializeMetadata(metaObj, fallbackId = file.nameWithoutExtension))
             } catch (_: Throwable) {
@@ -284,15 +285,11 @@ object ProjectStorage {
         return target
     }
 
+    /** Loads the project, or its previous saved version when the current file is damaged. */
     fun loadProject(context: Context, projectId: String): StudioScene? {
         val file = projectFile(context, projectId)
-        if (!file.exists() || !file.isFile) return null
-        return try {
-            val root = JSONObject(file.readText(Charsets.UTF_8))
-            deserializeScene(root, fallbackId = sanitizeId(projectId))
-        } catch (_: Throwable) {
-            null
-        }
+        val id = sanitizeId(projectId)
+        return parseFile(file, id) ?: parseFile(SafeFiles.backupOf(file), id)
     }
 
     fun createProjectFromTemplate(
@@ -330,10 +327,12 @@ object ProjectStorage {
         if (file.exists()) {
             file.delete()
         }
+        SafeFiles.backupOf(file).delete()
         val autosave = File(autosaveDir(context), "${sanitizeId(projectId)}_autosave$PROJECT_EXT")
         if (autosave.exists()) {
             autosave.delete()
         }
+        SafeFiles.backupOf(autosave).delete()
     }
 
     fun duplicateProject(context: Context, projectId: String): ProjectMetadata? {
@@ -789,6 +788,7 @@ object ProjectStorage {
                 put(serializeNode(node))
             }
         })
+        put("postProcess", PostProcessJson.write(scene.postProcess))
         put("clips", JSONArray().apply {
             for (clip in scene.clips) {
                 put(serializeClip(clip))
@@ -829,7 +829,8 @@ object ProjectStorage {
             clips = clips,
             activeClipId = activeClipId,
             ambientColor = ambientColor,
-            backgroundColor = backgroundColor
+            backgroundColor = backgroundColor,
+            postProcess = PostProcessJson.read(root.optJSONObject("postProcess"))
         )
     }
 
@@ -1210,19 +1211,22 @@ object ProjectStorage {
     }
 
     private fun writeTextAtomically(target: File, content: String) {
-        val parent = target.parentFile
-        if (parent != null && !parent.exists()) {
-            parent.mkdirs()
+        SafeFiles.write(target, content.toByteArray(Charsets.UTF_8), ::isReadableProject)
+    }
+
+    private fun parseFile(file: File, fallbackId: String): StudioScene? {
+        if (!file.isFile) return null
+        return try {
+            deserializeScene(JSONObject(file.readText(Charsets.UTF_8)), fallbackId)
+        } catch (_: Exception) {
+            null
         }
-        val tmp = File(target.parentFile, "${target.name}.tmp")
-        tmp.writeText(content, Charsets.UTF_8)
-        if (target.exists()) {
-            target.delete()
-        }
-        if (!tmp.renameTo(target)) {
-            target.writeText(content, Charsets.UTF_8)
-            tmp.delete()
-        }
+    }
+
+    internal fun isReadableProject(file: File): Boolean = try {
+        file.isFile && JSONObject(file.readText(Charsets.UTF_8)).has("nodes")
+    } catch (_: Exception) {
+        false
     }
 
     private inline fun <reified T : Enum<T>> parseEnum(raw: String?, fallback: T): T {
