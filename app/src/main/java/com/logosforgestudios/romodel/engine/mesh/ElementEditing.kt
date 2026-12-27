@@ -160,21 +160,37 @@ object ElementEditing {
     private fun nearestTriangle(mesh: MeshData, world: List<Vec3>, origin: Vec3, direction: Vec3): Pair<Int, Float>? {
         var best = -1
         var bestT = Float.MAX_VALUE
+        val dx = direction.x
+        val dy = direction.y
+        val dz = direction.z
+        // Plain floats: this runs over every triangle for every candidate of a tap.
         for (t in 0 until mesh.triangleCount) {
             val a = world[mesh.indices[t * 3]]
-            val e1 = world[mesh.indices[t * 3 + 1]] - a
-            val e2 = world[mesh.indices[t * 3 + 2]] - a
-            val p = direction.cross(e2)
-            val det = e1.dot(p)
+            val b = world[mesh.indices[t * 3 + 1]]
+            val c = world[mesh.indices[t * 3 + 2]]
+            val e1x = b.x - a.x
+            val e1y = b.y - a.y
+            val e1z = b.z - a.z
+            val e2x = c.x - a.x
+            val e2y = c.y - a.y
+            val e2z = c.z - a.z
+            val px = dy * e2z - dz * e2y
+            val py = dz * e2x - dx * e2z
+            val pz = dx * e2y - dy * e2x
+            val det = e1x * px + e1y * py + e1z * pz
             if (abs(det) < 1e-12f) continue
             val inv = 1f / det
-            val s = origin - a
-            val u = s.dot(p) * inv
+            val sx = origin.x - a.x
+            val sy = origin.y - a.y
+            val sz = origin.z - a.z
+            val u = (sx * px + sy * py + sz * pz) * inv
             if (u < -1e-5f || u > 1.00001f) continue
-            val q = s.cross(e1)
-            val v = direction.dot(q) * inv
+            val qx = sy * e1z - sz * e1y
+            val qy = sz * e1x - sx * e1z
+            val qz = sx * e1y - sy * e1x
+            val v = (dx * qx + dy * qy + dz * qz) * inv
             if (v < -1e-5f || u + v > 1.00001f) continue
-            val distance = e2.dot(q) * inv
+            val distance = (e2x * qx + e2y * qy + e2z * qz) * inv
             if (distance > 1e-5f && distance < bestT) {
                 bestT = distance
                 best = t

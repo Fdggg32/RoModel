@@ -149,9 +149,12 @@ class UndoManager(
         clips: List<AnimationClip>
     ): SceneSnapshot = SceneSnapshot(
         label = label,
-        nodes = nodes.map { it.deepCopy() },
+        nodes = nodes.map(::snapshotOf),
         clips = clips.map { deepCopyClip(it) }
     )
+
+    /** Mesh arrays are never written after creation, so snapshots share them instead of copying. */
+    private fun snapshotOf(node: SceneNode): SceneNode = node.copy(mesh = null).deepCopy().copy(mesh = node.mesh)
 
     private fun deepCopyClip(clip: AnimationClip): AnimationClip = clip.copy(
         tracks = clip.tracks.map { track ->

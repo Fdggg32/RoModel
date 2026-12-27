@@ -166,20 +166,19 @@ class HalfEdgeMesh private constructor(
             val corner = good.copyOf(goodSize)
 
             // Group half-edges by undirected edge; pair only clean two-sided edges.
-            val first = HashMap<Long, Int>(goodSize)
+            val first = LongIntMap(goodSize)
             val chain = IntArray(goodSize) { NONE }
             for (h in 0 until goodSize) {
                 val a = weld[corner[h]]
                 val b = weld[corner[if (h % 3 == 2) h - 2 else h + 1]]
                 val key = (minOf(a, b).toLong() shl 32) or maxOf(a, b).toLong()
-                val head = first.put(key, h)
-                if (head != null) chain[h] = head
+                chain[h] = first.put(key, h)
             }
             val twin = IntArray(goodSize) { NONE }
             var nonManifold = 0
-            for (head in first.values) {
+            first.forEachValue { head ->
                 val other = chain[head]
-                if (other == NONE) continue
+                if (other == NONE) return@forEachValue
                 if (chain[other] == NONE && weld[corner[head]] != weld[corner[other]]) {
                     twin[head] = other
                     twin[other] = head
@@ -188,43 +187,61 @@ class HalfEdgeMesh private constructor(
                 }
             }
 
-            return HalfEdgeMesh(mesh.deepCopy(), weld, vertexCount, corner, twin, bad.copyOf(badSize), nonManifold)
+            return HalfEdgeMesh(mesh, weld, vertexCount, corner, twin, bad.copyOf(badSize), nonManifold)
         }
 
-        private data class Cell(val x: Long, val y: Long, val z: Long)
+        /** Spatial hash; two cells sharing a hash only costs an extra comparison. */
+        private fun cellKey(x: Long, y: Long, z: Long) = x * 73856093L xor (y * 19349663L) xor (z * 83492791L)
 
         private fun weldPositions(vertices: FloatArray, tolerance: Float, out: IntArray): Int {
             val size = tolerance.toDouble() * 4.0
-            val grid = HashMap<Cell, MutableList<Int>>()
-            val representative = ArrayList<Int>()
+            val heads = LongIntMap(out.size)
+            val nextInCell = IntArray(out.size)
+            val representative = IntArray(out.size)
+            var count = 0
             for (v in out.indices) {
                 val x = vertices[v * 3]
                 val y = vertices[v * 3 + 1]
                 val z = vertices[v * 3 + 2]
                 require(x.isFinite() && y.isFinite() && z.isFinite()) { "non-finite vertex position" }
-                fun range(p: Float) =
-                    floor((p - tolerance) / size).toLong()..floor((p + tolerance) / size).toLong()
+                fun low(p: Float) = floor((p - tolerance) / size).toLong()
+                fun high(p: Float) = floor((p + tolerance) / size).toLong()
                 var found = NONE
-                search@ for (cx in range(x)) for (cy in range(y)) for (cz in range(z)) {
-                    for (id in grid[Cell(cx, cy, cz)] ?: continue) {
-                        val r = representative[id] * 3
-                        if (abs(vertices[r] - x) <= tolerance && abs(vertices[r + 1] - y) <= tolerance &&
-                            abs(vertices[r + 2] - z) <= tolerance
-                        ) {
-                            found = id
-                            break@search
+                var cx = low(x)
+                val toX = high(x)
+                val toY = high(y)
+                val toZ = high(z)
+                while (cx <= toX && found == NONE) {
+                    var cy = low(y)
+                    while (cy <= toY && found == NONE) {
+                        var cz = low(z)
+                        while (cz <= toZ && found == NONE) {
+                            var id = heads[cellKey(cx, cy, cz)]
+                            while (id >= 0) {
+                                val r = representative[id] * 3
+                                if (abs(vertices[r] - x) <= tolerance && abs(vertices[r + 1] - y) <= tolerance &&
+                                    abs(vertices[r + 2] - z) <= tolerance
+                                ) {
+                                    found = id
+                                    break
+                                }
+                                id = nextInCell[id]
+                            }
+                            cz++
                         }
+                        cy++
                     }
+                    cx++
                 }
                 if (found == NONE) {
-                    found = representative.size
-                    representative.add(v)
-                    val cell = Cell(floor(x / size).toLong(), floor(y / size).toLong(), floor(z / size).toLong())
-                    grid.getOrPut(cell) { ArrayList() }.add(found)
+                    found = count++
+                    representative[found] = v
+                    val key = cellKey(floor(x / size).toLong(), floor(y / size).toLong(), floor(z / size).toLong())
+                    nextInCell[found] = heads.put(key, found)
                 }
                 out[v] = found
             }
-            return representative.size
+            return count
         }
     }
 }

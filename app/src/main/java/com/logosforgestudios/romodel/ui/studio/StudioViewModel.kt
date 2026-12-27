@@ -1010,6 +1010,48 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    /** Work estimated above this many triangles runs off the main thread. */
+    internal var syncMeshCost = 5_000
+
+    /** True while a heavy mesh operation is running; other mesh operations wait for it. */
+    internal var meshBusy = false
+        private set
+
+    /**
+     * Computes a mesh edit and applies it. Heavy ones run in the background, and their result is
+     * dropped if any of [nodes] changed meanwhile.
+     */
+    private fun <T : Any> runMeshWork(
+        cost: Int,
+        nodes: List<SceneNode>,
+        failure: String,
+        work: () -> T?,
+        apply: (T) -> Unit
+    ) {
+        if (meshBusy) return setStatus("انتظر حتى تنتهي العملية الحالية")
+        if (cost <= syncMeshCost) {
+            val result = work() ?: return setStatus(failure)
+            return apply(result)
+        }
+        meshBusy = true
+        setStatus("جارٍ التنفيذ…")
+        viewModelScope.launch {
+            val result = try {
+                withContext(Dispatchers.Default) { work() }
+            } catch (_: OutOfMemoryError) {
+                null
+            } finally {
+                meshBusy = false
+            }
+            val scene = _uiState.value.scene
+            when {
+                result == null -> setStatus(failure)
+                nodes.any { scene.findNode(it.id) !== it } -> setStatus("تغير المجسم أثناء التنفيذ، فأُلغيت العملية")
+                else -> apply(result)
+            }
+        }
+    }
+
     fun mergeSelected() = editSelection("دمج", "تعذر الدمج: حدد رأسين على الأقل دون إتلاف المجسم") { mesh, vertices ->
         MergeDissolve.mergeAtCenter(mesh, vertices)
     }
@@ -1023,10 +1065,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val edge = _uiState.value.activeElements.singleOrNull()?.takeIf { it.kind == ElementKind.EDGE }
             ?: return setStatus("حدد حافة واحدة للقطع الحلقي")
         var loop = emptyList<Pair<Int, Int>>()
-        editSelection("قطع حلقي", "لا توجد حلقة رباعية تمر بهذه الحافة") { mesh, _ ->
+        editSelection("قطع حلقي", "لا توجد حلقة رباعية تمر بهذه الحافة", after = { selectEdges(loop) }) { mesh, _ ->
             LoopCut.cut(mesh, edge.corners[0], edge.corners[1])?.also { loop = it.loop }?.mesh
         }
-        if (loop.isNotEmpty()) selectEdges(loop)
     }
 
     fun bridgeSelected() {
@@ -1048,9 +1089,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val mesh = node.mesh ?: return
         if (node.locked) return setStatus("\"${node.name}\" مقفل")
         val edges = state.activeElements.filter { it.kind == ElementKind.EDGE }.map { it.corners[0] to it.corners[1] }
-        val bevelled = EdgeBevel.bevel(mesh, edges, state.bevelSegments)
-            ?: return setStatus("تعذر الشطف: اختر حوافاً بين وجهين دون إتلاف المجسم")
-        replaceMesh(node, bevelled, "شطف")
+        runMeshWork(
+            cost = mesh.triangleCount * state.bevelSegments,
+            nodes = listOf(node),
+            failure = "تعذر الشطف: اختر حوافاً بين وجهين دون إتلاف المجسم",
+            work = { EdgeBevel.bevel(mesh, edges, state.bevelSegments) }
+        ) { replaceMesh(node, it, "شطف") }
     }
 
     /** One Catmull-Clark level over the whole edited mesh. */
@@ -1059,9 +1103,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val node = state.selectedNodeId?.let { state.scene.findNode(it) } ?: return
         val mesh = node.mesh ?: return
         if (node.locked) return setStatus("\"${node.name}\" مقفل")
-        val smooth = CatmullClark.subdivide(mesh)
-            ?: return setStatus("تعذر تنعيم السطح: المجسم كثيف جداً أو غير سليم")
-        replaceMesh(node, smooth, "تنعيم السطح")
+        runMeshWork(
+            cost = mesh.triangleCount * 4,
+            nodes = listOf(node),
+            failure = "تعذر تنعيم السطح: المجسم كثيف جداً أو غير سليم",
+            work = { CatmullClark.subdivide(mesh) }
+        ) { replaceMesh(node, it, "تنعيم السطح") }
     }
 
     /**
@@ -1081,9 +1128,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             return setStatus("المجسمان يجب أن يكونا ظاهرين وغير مقفلين")
         }
         val toBase = state.scene.getWorldMatrix(base.id).inverse() * state.scene.getWorldMatrix(cutter.id)
-        val result = MeshBoolean.apply(baseMesh, transformed(cutterMesh, toBase), op)
-            ?: return setStatus("تعذرت العملية: يلزم مجسمان مغلقان متقاطعان وغير كثيفين")
+        runMeshWork(
+            cost = (baseMesh.triangleCount + cutterMesh.triangleCount) * 3,
+            nodes = listOf(base, cutter),
+            failure = "تعذرت العملية: يلزم مجسمان مغلقان متقاطعان وغير كثيفين",
+            work = { MeshBoolean.apply(baseMesh, transformed(cutterMesh, toBase), op) }
+        ) { applyBoolean(base, cutter, op, it) }
+    }
 
+    private fun applyBoolean(base: SceneNode, cutter: SceneNode, op: BooleanOp, result: MeshData) {
         val label = when (op) {
             BooleanOp.UNION -> "دمج"
             BooleanOp.DIFFERENCE -> "طرح"
@@ -1144,9 +1197,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val node = state.selectedNodeId?.let { state.scene.findNode(it) } ?: return
         val mesh = node.mesh ?: return
         if (node.locked) return setStatus("\"${node.name}\" مقفل")
-        val rebuilt = VoxelRemesh.remesh(mesh, state.remeshResolution)
-            ?: return setStatus("تعذرت إعادة الشبكة: يلزم مجسم مغلق، وأجزاء ليست أرق من الدقة")
-        replaceMesh(node, rebuilt, "إعادة الشبكة")
+        val resolution = state.remeshResolution
+        runMeshWork(
+            cost = mesh.triangleCount + resolution * resolution * resolution / 20,
+            nodes = listOf(node),
+            failure = "تعذرت إعادة الشبكة: يلزم مجسم مغلق، وأجزاء ليست أرق من الدقة",
+            work = { VoxelRemesh.remesh(mesh, resolution) }
+        ) { replaceMesh(node, it, "إعادة الشبكة") }
     }
 
     fun toggleKnife() {
@@ -1164,11 +1221,16 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         if (node.locked) return setStatus("\"${node.name}\" مقفل")
         val matrix = state.scene.getWorldMatrix(node.id)
         val world = List(mesh.vertexCount) { matrix.transformPoint(ElementEditing.position(mesh.vertices, it)) }
-        val cut = Knife.cut(mesh, world, stroke) ?: return setStatus("الخط لم يقطع أي حافة ظاهرة")
-
-        replaceMesh(node, cut.mesh, "سكين")
-        setInteractionMode(InteractionMode.EDIT_EDGE)
-        selectEdges(cut.edges)
+        runMeshWork(
+            cost = mesh.triangleCount,
+            nodes = listOf(node),
+            failure = "الخط لم يقطع أي حافة ظاهرة",
+            work = { Knife.cut(mesh, world, stroke) }
+        ) { cut ->
+            replaceMesh(node, cut.mesh, "سكين")
+            setInteractionMode(InteractionMode.EDIT_EDGE)
+            selectEdges(cut.edges)
+        }
     }
 
     private fun selectEdges(edges: List<Pair<Int, Int>>) {
@@ -1186,16 +1248,22 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private fun editSelection(label: String, failure: String, change: (MeshData, Set<Int>) -> MeshData?) {
+    private fun editSelection(
+        label: String,
+        failure: String,
+        after: () -> Unit = {},
+        change: (MeshData, Set<Int>) -> MeshData?
+    ) {
         val state = _uiState.value
         val node = state.selectedNodeId?.let { state.scene.findNode(it) } ?: return
         val mesh = node.mesh ?: return
         val vertices = state.activeElements.flatMapTo(HashSet()) { it.indices }
         if (vertices.isEmpty()) return setStatus("حدد عناصر أولًا")
         if (node.locked) return setStatus("\"${node.name}\" مقفل")
-        val edited = change(mesh, vertices) ?: return setStatus(failure)
-
-        replaceMesh(node, edited, label)
+        runMeshWork(mesh.triangleCount, listOf(node), failure, { change(mesh, vertices) }) {
+            replaceMesh(node, it, label)
+            after()
+        }
     }
 
     private fun replaceMesh(node: SceneNode, edited: MeshData, label: String) {

@@ -1514,13 +1514,21 @@ private fun DrawScope.drawElementOverlay(
 ) {
     val mesh = node.mesh ?: return
     val world = scene.getWorldMatrix(node.id)
+    // Dense meshes get no wireframe, so only the picked corners are projected each frame.
+    val wireframe = mesh.triangleCount <= 4000
     val points = arrayOfNulls<Offset>(mesh.vertexCount)
-    for (v in points.indices) {
+    fun project(v: Int) {
+        if (v !in points.indices) return
         points[v] = projectWorldToCanvas(
             world.transformPoint(ElementEditing.position(mesh.vertices, v)), vp, width, height
         )
     }
-    if (mesh.triangleCount <= 4000) {
+    if (wireframe) {
+        for (v in points.indices) project(v)
+    } else {
+        for (element in selected) element.corners.forEach(::project)
+    }
+    if (wireframe) {
         for (t in 0 until mesh.triangleCount) {
             for (k in 0 until 3) {
                 val a = points[mesh.indices[t * 3 + k]] ?: continue

@@ -292,9 +292,39 @@ class ElementEditViewModelTest {
         assertTrue(HalfEdgeMesh.fromMeshData(mesh).isClosedManifold)
         vm.undo()
         assertEquals(before, mesh)
+        vm.syncMeshCost = Int.MAX_VALUE
         vm.cycleRemeshResolution()
         assertEquals(48, state.remeshResolution)
         vm.remeshSelected()
         assertTrue(mesh.triangleCount > fine)
+    }
+
+    @Test
+    fun heavyWorkRunsInTheBackground() {
+        vm.setInteractionMode(InteractionMode.EDIT_FACE)
+        vm.syncMeshCost = 0
+        val before = mesh
+        vm.subdivideSurface()
+        assertEquals(before, mesh) // not applied on the calling thread
+        vm.subdivideSurface() // ignored while busy
+        await("subdivision") { !vm.meshBusy && mesh.triangleCount == 48 }
+        vm.undo()
+        assertEquals(before, mesh)
+
+        vm.loopCutSelected() // nothing picked: reports and stays idle
+        assertTrue(!vm.meshBusy)
+    }
+
+    @Test
+    fun aBackgroundResultIsDroppedWhenTheObjectChanged() {
+        vm.setInteractionMode(InteractionMode.EDIT_FACE)
+        vm.syncMeshCost = 0
+        val before = mesh
+        vm.subdivideSurface()
+        vm.runMeshOp("flipnormals")
+        val edited = mesh
+        await("background work") { !vm.meshBusy }
+        assertNotEquals(before, edited)
+        assertEquals(edited, mesh)
     }
 }
