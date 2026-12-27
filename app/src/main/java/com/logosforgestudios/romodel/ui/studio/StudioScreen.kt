@@ -428,7 +428,8 @@ fun StudioScreen(
                     onSubdivideSurface = { viewModel.subdivideSurface() },
                     remeshResolution = state.remeshResolution,
                     onRemesh = { viewModel.remeshSelected() },
-                    onRemeshResolution = { viewModel.cycleRemeshResolution() }
+                    onRemeshResolution = { viewModel.cycleRemeshResolution() },
+                    onClearSelection = { viewModel.tapElement(null) }
                 )
             } else if (state.interactionMode == InteractionMode.SCULPT) {
                 SculptQuickActionBar(
@@ -1079,7 +1080,10 @@ private fun ModeSelectorPill(
                         Surface(
                             onClick = {
                                 showDialog = false
-                                onSelectMode(targetMode)
+                                // Edit mode opens on vertices, where the points are visible.
+                                onSelectMode(
+                                    if (targetMode == InteractionMode.EDIT_FACE) InteractionMode.EDIT_VERTEX else targetMode
+                                )
                             },
                             shape = RoundedCornerShape(14.dp),
                             color = if (isSelected) {
@@ -1475,7 +1479,8 @@ private fun EditModeActionBar(
     onSubdivideSurface: () -> Unit,
     remeshResolution: Int,
     onRemesh: () -> Unit,
-    onRemeshResolution: () -> Unit
+    onRemeshResolution: () -> Unit,
+    onClearSelection: () -> Unit
 ) {
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -1491,21 +1496,27 @@ private fun EditModeActionBar(
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             val subModes = listOf(
-                Triple(InteractionMode.EDIT_VERTEX, "تحديد النقاط", RoModelIcons.VertexMode),
-                Triple(InteractionMode.EDIT_EDGE, "تحديد الحواف", RoModelIcons.EdgeMode),
-                Triple(InteractionMode.EDIT_FACE, "تحديد الوجوه", RoModelIcons.FaceMode)
+                Triple(InteractionMode.EDIT_VERTEX, "رؤوس", RoModelIcons.VertexMode),
+                Triple(InteractionMode.EDIT_EDGE, "حواف", RoModelIcons.EdgeMode),
+                Triple(InteractionMode.EDIT_FACE, "أوجه", RoModelIcons.FaceMode)
             )
             subModes.forEach { (subMode, label, icon) ->
-                StudioTooltipIconButton(
-                    icon = icon,
-                    label = label,
-                    active = interactionMode == subMode,
-                    useSecondaryAccent = true,
-                    sizeDp = 32,
-                    iconSizeDp = 17,
+                val active = interactionMode == subMode
+                val content = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                Surface(
                     onClick = { onSelectSubMode(subMode) },
-                    onShowTooltip = onShowTooltip
-                )
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (active) MaterialTheme.colorScheme.primary else Color.Transparent
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(16.dp))
+                        Text(label, fontSize = 12.sp, color = content)
+                    }
+                }
             }
 
             VerticalDivider(
@@ -1524,6 +1535,7 @@ private fun EditModeActionBar(
                 TextButton(onClick = onBevelSegments) { Text("مقاطع: $bevelSegments", fontSize = 12.sp) }
             }
             if (hasSelection) {
+                TextButton(onClick = onClearSelection) { Text("إلغاء التحديد", fontSize = 12.sp) }
                 if (interactionMode == InteractionMode.EDIT_EDGE) {
                     TextButton(onClick = onLoopCut) { Text("قطع حلقي", fontSize = 12.sp) }
                 }

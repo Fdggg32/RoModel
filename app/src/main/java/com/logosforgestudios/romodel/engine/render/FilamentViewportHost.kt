@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -518,7 +519,8 @@ fun FilamentViewportHost(
 
             // 2. Crisp Blue Selection Outline
             val selId = currentSelectedNodeId
-            if (selId != null) {
+            // The whole-object outline would hide which elements are picked in edit mode.
+            if (selId != null && currentInteractionMode.elementKind() == null) {
                 val selNode = currentScene.findNode(selId)
                 if (selNode != null && selNode.visible) {
                     val outlineColor = Color(currentSettings.outlineColorHex)
@@ -575,7 +577,8 @@ fun FilamentViewportHost(
             // 4. Interactive 3D Move / Rotate / Scale Gizmo
             if (selId != null &&
                 currentGizmoTool != GizmoTool.SELECT &&
-                currentInteractionMode != InteractionMode.SCULPT
+                currentInteractionMode != InteractionMode.SCULPT &&
+                !(currentInteractionMode.elementKind() != null && currentElements.isEmpty())
             ) {
                 val selNode = currentScene.findNode(selId)
                 if (selNode != null && selNode.visible) {
@@ -1533,11 +1536,16 @@ private fun DrawScope.drawElementOverlay(
             for (k in 0 until 3) {
                 val a = points[mesh.indices[t * 3 + k]] ?: continue
                 val b = points[mesh.indices[t * 3 + (k + 1) % 3]] ?: continue
-                drawLine(Color(0x66DAE3F0), a, b, strokeWidth = 1.2f)
+                drawLine(Color(0xCC10141C), a, b, strokeWidth = 1.2.dp.toPx())
             }
         }
         if (kind == ElementKind.VERTEX) {
-            for (p in points) if (p != null) drawCircle(Color(0xFFDAE3F0), radius = 4f, center = p)
+            // Sized in dp, dark with a light ring, so they show on light and dark surfaces alike.
+            for (p in points) {
+                if (p == null) continue
+                drawCircle(Color.White, radius = 5.dp.toPx(), center = p)
+                drawCircle(Color(0xFF10141C), radius = 3.5.dp.toPx(), center = p)
+            }
         }
     }
     val highlight = Color(0xFFFF9800)
@@ -1545,11 +1553,12 @@ private fun DrawScope.drawElementOverlay(
         val corners = element.corners.mapNotNull { points.getOrNull(it) }
         if (corners.size != element.corners.size) continue
         if (corners.size == 1) {
-            drawCircle(highlight, radius = 9f, center = corners[0])
+            drawCircle(Color.White, radius = 9.dp.toPx(), center = corners[0])
+            drawCircle(highlight, radius = 7.dp.toPx(), center = corners[0])
             continue
         }
         for (i in corners.indices) {
-            drawLine(highlight, corners[i], corners[(i + 1) % corners.size], strokeWidth = 5f)
+            drawLine(highlight, corners[i], corners[(i + 1) % corners.size], strokeWidth = 3.dp.toPx())
         }
         if (corners.size > 2) {
             val outline = Path().apply {

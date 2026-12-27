@@ -194,6 +194,13 @@ class ViewportRenderer(
     @Volatile
     var gizmoPivot: Vec3? = null
 
+    /** How far a tap may land from a vertex or edge, in pixels; set from the screen density. */
+    var touchRadiusPx = 0f
+
+    /** In edit mode the gizmo belongs to the picked elements, never to the whole object. */
+    val gizmoHidden: Boolean
+        get() = isEditMode(interactionMode) && gizmoPivot == null
+
     @Volatile
     var outlineColorHex: Long = 0xFF4DA3FFL
 
@@ -416,7 +423,7 @@ class ViewportRenderer(
                 renderEditModeVertices(scene, view, proj)
             }
             renderBoneOverlays(scene, view, proj)
-            if (interactionMode != InteractionMode.SCULPT) {
+            if (interactionMode != InteractionMode.SCULPT && !gizmoHidden) {
                 renderSelectedGizmo(scene, view, proj)
             }
         }
@@ -968,7 +975,7 @@ class ViewportRenderer(
      */
     fun pickGizmoAxisAt(x: Float, y: Float): Int {
         val scene = sceneRef.get() ?: return -1
-        if (gizmoTool == GizmoTool.SELECT || interactionMode == InteractionMode.SCULPT) return -1
+        if (gizmoTool == GizmoTool.SELECT || interactionMode == InteractionMode.SCULPT || gizmoHidden) return -1
 
         val selId = selectedNodeId ?: return -1
         val node = scene.findNode(selId) ?: return -1
@@ -1063,7 +1070,7 @@ class ViewportRenderer(
         val ray = camera.screenToRay(x, y, viewportWidth, viewportHeight)
         val vp = camera.getProjectionMatrix(viewportWidth.toFloat() / viewportHeight) * camera.getViewMatrix()
         return ElementEditing.pick(
-            mesh, kind, world, x, y, viewportHeight * 0.05f, camera.getEyePosition(), ray.direction
+            mesh, kind, world, x, y, if (touchRadiusPx > 0f) touchRadiusPx else viewportHeight * 0.05f, camera.getEyePosition(), ray.direction
         ) { p ->
             val clip = vp * Vec4(p.x, p.y, p.z, 1f)
             if (clip.w <= 0.001f) null else {

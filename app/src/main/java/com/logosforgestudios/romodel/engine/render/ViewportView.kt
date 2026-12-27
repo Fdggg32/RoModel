@@ -90,6 +90,7 @@ fun ViewportView(
         renderer.interactionMode = interactionMode
         renderer.gizmoTool = gizmoTool
         renderer.showGrid = showGrid
+        renderer.touchRadiusPx = 24f * context.resources.displayMetrics.density
         renderer.outlineColorHex = settings.outlineColorHex
         renderer.outlineThickness = settings.outlineThickness
         renderer.gizmoSensitivity = settings.gizmoSensitivity
@@ -164,7 +165,7 @@ fun ViewportView(
  * - 1-finger drag: Gizmo axis transform (if hit), Sculpt stroke (in Sculpt Mode), or Camera Orbit
  * - 2-finger pinch + drag: Simultaneous Camera Zoom & Pan
  */
-private class ViewportTouchController(
+internal class ViewportTouchController(
     private val renderer: ViewportRenderer,
     private val touchSlop: Float,
     private val getSelectedNodeId: () -> String?,
@@ -245,7 +246,9 @@ private class ViewportTouchController(
                         mode = GestureMode.GIZMO_DRAG
                         activeGizmoAxis = hitAxis
                         renderer.activeGizmoAxis = hitAxis
-                        movedBeyondSlop = true
+                        // In edit mode the gizmo sits on the picked point, so a touch that does
+                        // not move has to stay a tap (to deselect it, or pick a neighbour).
+                        movedBeyondSlop = interaction.elementKind() == null
                         return true
                     }
                 }
@@ -325,7 +328,7 @@ private class ViewportTouchController(
                         }
 
                         GestureMode.GIZMO_DRAG -> {
-                            if (activeGizmoAxis in 0..2) {
+                            if (activeGizmoAxis in 0..2 && movedBeyondSlop) {
                                 val tool = getGizmoTool()
                                 val delta = if (tool == GizmoTool.ROTATE) {
                                     ((dx - dy) * 0.22f * getGizmoSensitivity()).coerceIn(-10f, 10f)
@@ -361,7 +364,7 @@ private class ViewportTouchController(
 
             MotionEvent.ACTION_UP -> {
                 val isTap = !movedBeyondSlop &&
-                    mode == GestureMode.ORBIT &&
+                    (mode == GestureMode.ORBIT || mode == GestureMode.GIZMO_DRAG) &&
                     (event.eventTime - downTimeMs) < 320L
 
                 if (mode == GestureMode.KNIFE && movedBeyondSlop) {
@@ -413,7 +416,7 @@ private class ViewportTouchController(
     private fun absVal(v: Float): Float = if (v < 0f) -v else v
 }
 
-private fun elementPivot(scene: StudioScene, nodeId: String?, elements: List<MeshElement>): Vec3? {
+internal fun elementPivot(scene: StudioScene, nodeId: String?, elements: List<MeshElement>): Vec3? {
     val node = nodeId?.let { scene.findNode(it) } ?: return null
     val mesh = node.mesh ?: return null
     val indices = elements.flatMapTo(HashSet()) { it.indices }.filter { it < mesh.vertexCount }

@@ -1313,6 +1313,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             transformElements(target, elements, axis, limited)
             return
         }
+        // Edit mode never moves the object itself.
+        if (state.interactionMode.elementKind() != null && target.mesh != null) return
 
         val shouldPushUndo = !gizmoDragUndoCaptured
         gizmoDragUndoCaptured = true
