@@ -281,4 +281,20 @@ class ElementEditViewModelTest {
         assertEquals(before, state.scene.findNode(first)!!.mesh)
         assertTrue(state.scene.findNode(second)!!.visible)
     }
+
+    @Test
+    fun remeshUsesTheChosenResolutionAndUndoes() {
+        vm.setInteractionMode(InteractionMode.EDIT_FACE)
+        val before = mesh
+        vm.remeshSelected()
+        val fine = mesh.triangleCount
+        assertTrue(fine > before.triangleCount)
+        assertTrue(HalfEdgeMesh.fromMeshData(mesh).isClosedManifold)
+        vm.undo()
+        assertEquals(before, mesh)
+        vm.cycleRemeshResolution()
+        assertEquals(48, state.remeshResolution)
+        vm.remeshSelected()
+        assertTrue(mesh.triangleCount > fine)
+    }
 }

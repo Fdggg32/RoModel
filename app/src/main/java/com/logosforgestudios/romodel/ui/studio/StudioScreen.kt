@@ -425,7 +425,10 @@ fun StudioScreen(
                     bevelSegments = state.bevelSegments,
                     onBevel = { viewModel.bevelSelectedEdges() },
                     onBevelSegments = { viewModel.cycleBevelSegments() },
-                    onSubdivideSurface = { viewModel.subdivideSurface() }
+                    onSubdivideSurface = { viewModel.subdivideSurface() },
+                    remeshResolution = state.remeshResolution,
+                    onRemesh = { viewModel.remeshSelected() },
+                    onRemeshResolution = { viewModel.cycleRemeshResolution() }
                 )
             } else if (state.interactionMode == InteractionMode.SCULPT) {
                 SculptQuickActionBar(
@@ -1469,7 +1472,10 @@ private fun EditModeActionBar(
     bevelSegments: Int,
     onBevel: () -> Unit,
     onBevelSegments: () -> Unit,
-    onSubdivideSurface: () -> Unit
+    onSubdivideSurface: () -> Unit,
+    remeshResolution: Int,
+    onRemesh: () -> Unit,
+    onRemeshResolution: () -> Unit
 ) {
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -1508,6 +1514,8 @@ private fun EditModeActionBar(
             )
 
             TextButton(onClick = onSubdivideSurface) { Text("تنعيم السطح", fontSize = 12.sp) }
+            TextButton(onClick = onRemesh) { Text("إعادة الشبكة", fontSize = 12.sp) }
+            TextButton(onClick = onRemeshResolution) { Text("دقة: $remeshResolution", fontSize = 12.sp) }
             TextButton(onClick = onKnifeToggle) {
                 Text(if (knifeActive) "✓ سكين" else "سكين", fontSize = 12.sp)
             }
