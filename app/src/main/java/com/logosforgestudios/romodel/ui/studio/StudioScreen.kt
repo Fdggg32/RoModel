@@ -112,6 +112,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.logosforgestudios.romodel.engine.mesh.BooleanOp
 import com.logosforgestudios.romodel.engine.math.AABB
 import com.logosforgestudios.romodel.engine.math.Vec3
 import com.logosforgestudios.romodel.engine.render.ViewportRenderer
@@ -514,6 +515,16 @@ fun StudioScreen(
             val node = barMemory[0]
             if (node != null) {
                 val extra = state.extraSelectedIds.size
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (extra == 1) {
+                    Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { viewModel.booleanSelected(BooleanOp.UNION) }) { Text("اتحاد", fontSize = 12.sp) }
+                            TextButton(onClick = { viewModel.booleanSelected(BooleanOp.DIFFERENCE) }) { Text("طرح الثاني", fontSize = 12.sp) }
+                            TextButton(onClick = { viewModel.booleanSelected(BooleanOp.INTERSECTION) }) { Text("تقاطع", fontSize = 12.sp) }
+                        }
+                    }
+                }
                 RuSelectionBar(
                     title = if (extra > 0) (extra + 1).toString() + " مجسمات" else node.name,
                     single = extra == 0,
@@ -524,6 +535,7 @@ fun StudioScreen(
                     onVisibility = { viewModel.toggleVisibility(node.id) },
                     onDelete = { viewModel.deleteSelected() }
                 )
+                }
             }
         }
 

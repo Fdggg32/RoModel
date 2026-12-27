@@ -17,6 +17,7 @@ import com.logosforgestudios.romodel.engine.io.ModelExchange
 import com.logosforgestudios.romodel.engine.io.OpenSource
 import com.logosforgestudios.romodel.engine.io.ProjectStorage
 import com.logosforgestudios.romodel.engine.math.Quat
+import com.logosforgestudios.romodel.engine.math.Mat4
 import com.logosforgestudios.romodel.engine.math.Vec3
 import com.logosforgestudios.romodel.engine.mesh.ElementEditing
 import com.logosforgestudios.romodel.engine.mesh.ElementKind
@@ -24,6 +25,8 @@ import com.logosforgestudios.romodel.engine.mesh.MeshElement
 import com.logosforgestudios.romodel.engine.mesh.MergeDissolve
 import com.logosforgestudios.romodel.engine.mesh.HalfEdgeMesh
 import com.logosforgestudios.romodel.engine.mesh.LoopCut
+import com.logosforgestudios.romodel.engine.mesh.MeshBoolean
+import com.logosforgestudios.romodel.engine.mesh.BooleanOp
 import com.logosforgestudios.romodel.engine.mesh.CatmullClark
 import com.logosforgestudios.romodel.engine.mesh.EdgeBevel
 import com.logosforgestudios.romodel.engine.mesh.Bridge
@@ -1057,6 +1060,73 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val smooth = CatmullClark.subdivide(mesh)
             ?: return setStatus("تعذر تنعيم السطح: المجسم كثيف جداً أو غير سليم")
         replaceMesh(node, smooth, "تنعيم السطح")
+    }
+
+    /**
+     * Combines the two selected objects. The first one picked receives the result; the second is
+     * hidden, not deleted.
+     */
+    fun booleanSelected(op: BooleanOp) {
+        val state = _uiState.value
+        val base = state.extraSelectedIds.singleOrNull()?.let { state.scene.findNode(it) }
+        val cutter = state.selectedNodeId?.let { state.scene.findNode(it) }
+        val baseMesh = base?.mesh
+        val cutterMesh = cutter?.mesh
+        if (base == null || cutter == null || baseMesh == null || cutterMesh == null) {
+            return setStatus("حدد مجسمين بالتحديد المتعدد")
+        }
+        if (base.locked || cutter.locked || !base.visible || !cutter.visible) {
+            return setStatus("المجسمان يجب أن يكونا ظاهرين وغير مقفلين")
+        }
+        val toBase = state.scene.getWorldMatrix(base.id).inverse() * state.scene.getWorldMatrix(cutter.id)
+        val result = MeshBoolean.apply(baseMesh, transformed(cutterMesh, toBase), op)
+            ?: return setStatus("تعذرت العملية: يلزم مجسمان مغلقان متقاطعان وغير كثيفين")
+
+        val label = when (op) {
+            BooleanOp.UNION -> "دمج"
+            BooleanOp.DIFFERENCE -> "طرح"
+            BooleanOp.INTERSECTION -> "تقاطع"
+        }
+        gizmoDragUndoCaptured = false
+        mutateScene(
+            undoLabel = "$label ${base.name}",
+            status = "تم $label في \"${base.name}\" وأُخفي \"${cutter.name}\""
+        ) { scene ->
+            scene.copy(nodes = scene.nodes.map {
+                when (it.id) {
+                    base.id -> it.copy(mesh = result)
+                    cutter.id -> it.copy(visible = false)
+                    else -> it
+                }
+            })
+        }
+        _uiState.update {
+            it.copy(selectedNodeId = base.id, extraSelectedIds = emptySet(), multiSelect = false, elementSelection = null)
+        }
+    }
+
+    private fun transformed(mesh: MeshData, matrix: Mat4): MeshData {
+        val vertices = FloatArray(mesh.vertices.size)
+        val normals = mesh.normals.copyOf()
+        // Normals follow the inverse transpose, so uneven scaling keeps them square to the surface.
+        val inverse = matrix.inverse()
+        val origin = inverse.transformPoint(Vec3.ZERO)
+        val x = inverse.transformPoint(Vec3(1f, 0f, 0f)) - origin
+        val y = inverse.transformPoint(Vec3(0f, 1f, 0f)) - origin
+        val z = inverse.transformPoint(Vec3(0f, 0f, 1f)) - origin
+        for (v in 0 until mesh.vertexCount) {
+            val p = matrix.transformPoint(ElementEditing.position(mesh.vertices, v))
+            vertices[v * 3] = p.x
+            vertices[v * 3 + 1] = p.y
+            vertices[v * 3 + 2] = p.z
+            if (v * 3 + 2 >= normals.size) continue
+            val n = ElementEditing.position(mesh.normals, v)
+            val turned = Vec3(x.dot(n), y.dot(n), z.dot(n)).normalized()
+            normals[v * 3] = turned.x
+            normals[v * 3 + 1] = turned.y
+            normals[v * 3 + 2] = turned.z
+        }
+        return mesh.copy(vertices = vertices, normals = normals)
     }
 
     fun toggleKnife() {

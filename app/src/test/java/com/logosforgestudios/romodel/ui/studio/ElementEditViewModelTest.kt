@@ -3,6 +3,7 @@ package com.logosforgestudios.romodel.ui.studio
 import android.app.Application
 import com.logosforgestudios.romodel.engine.math.Vec3
 import com.logosforgestudios.romodel.engine.math.Vec4
+import com.logosforgestudios.romodel.engine.mesh.BooleanOp
 import com.logosforgestudios.romodel.engine.mesh.ElementEditing
 import com.logosforgestudios.romodel.engine.mesh.ElementKind
 import com.logosforgestudios.romodel.engine.mesh.HalfEdgeMesh
@@ -253,5 +254,31 @@ class ElementEditViewModelTest {
         assertTrue(HalfEdgeMesh.fromMeshData(mesh).isClosedManifold)
         vm.undo()
         assertEquals(before, mesh)
+    }
+
+    @Test
+    fun booleanCombinesTwoObjectsAndUndoes() {
+        val first = node.id
+        val before = mesh
+        vm.addPrimitive("sphere")
+        val second = state.selectedNodeId!!
+        // Both are added at the same spot, where the sphere only touches the cube.
+        vm.applyGizmoDelta(0, 0.4f)
+        vm.commitGizmoDrag()
+        vm.booleanSelected(BooleanOp.UNION) // only one object is selected
+        assertEquals(before, state.scene.findNode(first)!!.mesh)
+
+        vm.selectNode(first)
+        vm.toggleMultiSelect()
+        vm.selectNode(second)
+        vm.booleanSelected(BooleanOp.DIFFERENCE)
+        assertEquals(first, state.selectedNodeId)
+        assertNotEquals(before, mesh)
+        assertTrue(HalfEdgeMesh.fromMeshData(mesh).isClosedManifold)
+        assertTrue(!state.scene.findNode(second)!!.visible)
+
+        vm.undo()
+        assertEquals(before, state.scene.findNode(first)!!.mesh)
+        assertTrue(state.scene.findNode(second)!!.visible)
     }
 }
