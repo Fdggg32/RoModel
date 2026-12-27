@@ -1755,15 +1755,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             undoLabel = "Auto-Bind Skin Weights",
             status = "Bound ${targetMeshes.size} mesh(es) to ${allBones.size} bone(s)"
         ) { currentScene ->
-            val workingCopy = currentScene.deepCopy()
-            val workingBones = workingCopy.nodes.filter { it.type == NodeType.BONE }
+            val bones = currentScene.nodes.filter { it.type == NodeType.BONE }
             val targetIds = targetMeshes.map { it.id }.toSet()
-            for (meshNode in workingCopy.nodes) {
-                if (meshNode.id in targetIds && meshNode.mesh != null) {
-                    RiggingEngine.autoBindWeights(meshNode, workingBones, workingCopy)
-                }
-            }
-            workingCopy
+            // autoBindWeights returns the bound node; the scene it reads stays untouched.
+            currentScene.copy(nodes = currentScene.nodes.map { node ->
+                if (node.id in targetIds && node.mesh != null) {
+                    RiggingEngine.autoBindWeights(node, bones, currentScene)
+                } else node
+            })
         }
     }
 

@@ -21,6 +21,20 @@ object ElementEditing {
 
     private const val MAX_OCCLUSION_CHECKS = 32
 
+    private class Topology(val mesh: MeshData, val halfEdges: HalfEdgeMesh, val groups: Array<LinkedHashSet<Int>>)
+
+    /** The last picked mesh's topology; mesh arrays are never written in place, so identity is enough. */
+    @Volatile
+    private var cached: Topology? = null
+
+    private fun topologyOf(mesh: MeshData): Topology {
+        cached?.let { if (it.mesh.vertices === mesh.vertices && it.mesh.indices === mesh.indices) return it }
+        val halfEdges = HalfEdgeMesh.fromMeshData(mesh)
+        val groups = Array(halfEdges.vertexCount) { LinkedHashSet<Int>() }
+        for (v in 0 until mesh.vertexCount) groups[halfEdges.vertexOf(v)].add(v)
+        return Topology(mesh, halfEdges, groups).also { cached = it }
+    }
+
     /**
      * Element under the tap, or null. [project] returns screen x/y, or null behind the camera.
      * Elements hidden behind the surface are not picked.
@@ -37,9 +51,9 @@ object ElementEditing {
         project: (Vec3) -> Pair<Float, Float>?
     ): MeshElement? {
         if (mesh.triangleCount == 0) return null
-        val topology = HalfEdgeMesh.fromMeshData(mesh)
-        val groups = Array(topology.vertexCount) { LinkedHashSet<Int>() }
-        for (v in 0 until mesh.vertexCount) groups[topology.vertexOf(v)].add(v)
+        val cache = topologyOf(mesh)
+        val topology = cache.halfEdges
+        val groups = cache.groups
         fun element(vararg corners: Int) = MeshElement(
             kind, corners.toList(), corners.flatMapTo(LinkedHashSet()) { groups[topology.vertexOf(it)] }
         )
@@ -101,16 +115,68 @@ object ElementEditing {
             vertices[v * 3 + 1] = p.y
             vertices[v * 3 + 2] = p.z
         }
-        val moved = mesh.copy(vertices = vertices)
-        // Only normals next to the edit change, so custom normals elsewhere survive.
-        val normals = mesh.normals.copyOf()
-        val recomputed = moved.recomputeNormals().normals
-        for (t in 0 until mesh.triangleCount) {
-            val corners = IntArray(3) { mesh.indices[t * 3 + it] }
-            if (corners.none { it in indices }) continue
-            for (v in corners) for (c in 0 until 3) normals[v * 3 + c] = recomputed[v * 3 + c]
+        return mesh.copy(vertices = vertices, normals = normalsAround(mesh, vertices, indices))
+    }
+
+    /**
+     * Area-weighted normals, recomputed only for the corners of triangles that touch [moved]; every
+     * other normal is kept, so custom normals elsewhere survive.
+     */
+    private fun normalsAround(mesh: MeshData, vertices: FloatArray, moved: Set<Int>): FloatArray {
+        val triangles = mesh.indices
+        val affected = BooleanArray(mesh.vertexCount)
+        val isMoved = BooleanArray(mesh.vertexCount)
+        for (v in moved) if (v in isMoved.indices) isMoved[v] = true
+        for (i in 0 until mesh.triangleCount * 3 step 3) {
+            val a = triangles[i]
+            val b = triangles[i + 1]
+            val c = triangles[i + 2]
+            if (isMoved[a] || isMoved[b] || isMoved[c]) {
+                affected[a] = true
+                affected[b] = true
+                affected[c] = true
+            }
         }
-        return moved.copy(normals = normals)
+        val normals = mesh.normals.copyOf()
+        for (v in affected.indices) if (affected[v]) normals.fill(0f, v * 3, v * 3 + 3)
+        for (i in 0 until mesh.triangleCount * 3 step 3) {
+            val a = triangles[i]
+            val b = triangles[i + 1]
+            val c = triangles[i + 2]
+            if (!affected[a] && !affected[b] && !affected[c]) continue
+            val ax = vertices[a * 3]
+            val ay = vertices[a * 3 + 1]
+            val az = vertices[a * 3 + 2]
+            val e1x = vertices[b * 3] - ax
+            val e1y = vertices[b * 3 + 1] - ay
+            val e1z = vertices[b * 3 + 2] - az
+            val e2x = vertices[c * 3] - ax
+            val e2y = vertices[c * 3 + 1] - ay
+            val e2z = vertices[c * 3 + 2] - az
+            val nx = e1y * e2z - e1z * e2y
+            val ny = e1z * e2x - e1x * e2z
+            val nz = e1x * e2y - e1y * e2x
+            if (affected[a]) { normals[a * 3] += nx; normals[a * 3 + 1] += ny; normals[a * 3 + 2] += nz }
+            if (affected[b]) { normals[b * 3] += nx; normals[b * 3 + 1] += ny; normals[b * 3 + 2] += nz }
+            if (affected[c]) { normals[c * 3] += nx; normals[c * 3 + 1] += ny; normals[c * 3 + 2] += nz }
+        }
+        for (v in affected.indices) {
+            if (!affected[v]) continue
+            val x = normals[v * 3]
+            val y = normals[v * 3 + 1]
+            val z = normals[v * 3 + 2]
+            val length = sqrt(x * x + y * y + z * z)
+            if (length > 1e-8f) {
+                normals[v * 3] = x / length
+                normals[v * 3 + 1] = y / length
+                normals[v * 3 + 2] = z / length
+            } else {
+                normals[v * 3] = 0f
+                normals[v * 3 + 1] = 1f
+                normals[v * 3 + 2] = 0f
+            }
+        }
+        return normals
     }
 
     fun position(vertices: FloatArray, v: Int): Vec3 = Vec3(vertices[v * 3], vertices[v * 3 + 1], vertices[v * 3 + 2])
@@ -134,7 +200,11 @@ object ElementEditing {
         val k = longest(triangle)
         val a = id(triangle, k)
         val b = id(triangle, (k + 1) % 3)
-        for (other in 0 until mesh.triangleCount) {
+        // With no collapsed triangles the half-edge of this side is 3 * triangle + k, so its twin
+        // names the neighbour directly. Otherwise (or on open or non-manifold edges) search.
+        val twin = if (topology.degenerateTriangleCount == 0) topology.twin(triangle * 3 + k) else HalfEdgeMesh.NONE
+        val candidates = if (twin != HalfEdgeMesh.NONE) twin / 3..twin / 3 else 0 until mesh.triangleCount
+        for (other in candidates) {
             if (other == triangle) continue
             for (j in 0 until 3) {
                 if (id(other, j) != b || id(other, (j + 1) % 3) != a) continue
