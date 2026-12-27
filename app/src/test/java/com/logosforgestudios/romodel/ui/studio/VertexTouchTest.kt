@@ -56,7 +56,10 @@ class VertexTouchTest {
             onGizmoDrag = { axis, delta, _ -> vm.applyGizmoDelta(axis, delta); sync() },
             onGizmoDragEnd = { vm.commitGizmoDrag(); sync() },
             onSculptStroke = { _, _ -> },
-            onSculptStrokeEnd = {}
+            onSculptStrokeEnd = {},
+            isKnifeActive = { false },
+            onKnifeLine = {},
+            onKnife = {}
         )
         sync()
     }
