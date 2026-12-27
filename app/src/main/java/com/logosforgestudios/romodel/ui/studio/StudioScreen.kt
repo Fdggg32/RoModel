@@ -112,6 +112,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.logosforgestudios.romodel.engine.perf.PerfStats
 import com.logosforgestudios.romodel.engine.mesh.BooleanOp
 import com.logosforgestudios.romodel.engine.math.AABB
 import com.logosforgestudios.romodel.engine.math.Vec3
@@ -384,6 +385,9 @@ fun StudioScreen(
                         Text(state.renderFps.toString() + " fps", fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
                     }
                 }
+            }
+            if (settings.showStatsOverlay) {
+                PerfPanel(modifier = Modifier.align(Alignment.TopCenter).padding(top = 98.dp))
             }
             RuViewCube(
                 camera = renderer.camera,
@@ -1371,6 +1375,29 @@ private fun ObjectQuickActionBar(
                 onShowTooltip = onShowTooltip
             )
         }
+    }
+}
+
+/** Reads its own numbers once a second, so only this label recomposes. Tap to restart. */
+@Composable
+private fun PerfPanel(modifier: Modifier = Modifier) {
+    var text by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val runtime = Runtime.getRuntime()
+            text = String.format(
+                java.util.Locale.US,
+                "frame %.1f ms · 1%% %.1f ms\nrebuild %d · last %.0f · max %.0f ms\njava %d MB · native %d MB",
+                PerfStats.averageFrameMs(), PerfStats.worstFrameMs(),
+                PerfStats.rebuilds, PerfStats.lastRebuildMs, PerfStats.worstRebuildMs,
+                (runtime.totalMemory() - runtime.freeMemory()) shr 20,
+                android.os.Debug.getNativeHeapAllocatedSize() shr 20
+            )
+            delay(1000)
+        }
+    }
+    RuPanel(modifier = modifier.clickable { PerfStats.reset() }) {
+        Text(text, fontSize = 10.sp, lineHeight = 13.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
     }
 }
 

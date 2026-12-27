@@ -56,6 +56,7 @@ import com.google.android.filament.gltfio.FilamentAsset
 import com.google.android.filament.gltfio.ResourceLoader
 import com.google.android.filament.gltfio.UbershaderProvider
 import com.google.android.filament.utils.Utils
+import com.logosforgestudios.romodel.engine.perf.PerfStats
 import com.logosforgestudios.romodel.engine.io.ModelExchange
 import com.logosforgestudios.romodel.engine.math.Mat4
 import com.logosforgestudios.romodel.engine.math.Vec3
@@ -303,6 +304,7 @@ fun FilamentViewportHost(
             override fun doFrame(frameTimeNanos: Long) {
                 if (!isRunning) return
                 choreographer.postFrameCallback(this)
+                PerfStats.onFrame(frameTimeNanos)
 
                 val activeSettings = currentSettings
                 val targetFps = activeSettings.targetFps
@@ -713,6 +715,7 @@ private class FilamentSession private constructor(
             lastStructureSignature = structSig
             lastTransformSignature = computeTransformSignature(scene)
 
+            val rebuildStart = System.nanoTime()
             runCatching {
                 val glbBytes = ModelExchange.exportGlbToBytes(
                     scene = scene,
@@ -754,6 +757,7 @@ private class FilamentSession private constructor(
             }.onFailure { err ->
                 Log.w(FILAMENT_TAG, "Skipped malformed mesh during GLB sync: ${err.message}")
             }
+            PerfStats.onSceneRebuild(System.nanoTime() - rebuildStart)
             return
         }
 
