@@ -56,6 +56,7 @@ import com.google.android.filament.gltfio.FilamentAsset
 import com.google.android.filament.gltfio.ResourceLoader
 import com.google.android.filament.gltfio.UbershaderProvider
 import com.google.android.filament.utils.Utils
+import com.logosforgestudios.romodel.engine.perf.FramePacing
 import com.logosforgestudios.romodel.engine.perf.PerfStats
 import com.logosforgestudios.romodel.engine.io.ModelExchange
 import com.logosforgestudios.romodel.engine.math.Mat4
@@ -160,8 +161,10 @@ fun FilamentViewportHost(
     val selectedNode = remember(scene, selectedNodeId) {
         selectedNodeId?.let { scene.findNode(it) }
     }
-    val selectedOutlineCache = remember(selectedNodeId, selectedNode?.mesh) {
-        selectedNode?.mesh?.let { buildSelectedOutlineCache(it) }
+    // Edit mode draws no outline, so nothing is built while elements are dragged.
+    val outlineNeeded = interactionMode.elementKind() == null
+    val selectedOutlineCache = remember(selectedNodeId, selectedNode?.mesh, outlineNeeded) {
+        selectedNode?.mesh?.takeIf { outlineNeeded }?.let { buildSelectedOutlineCache(it) }
     }
     val currentSelectedOutlineCache by rememberUpdatedState(selectedOutlineCache)
     val currentExtraSelectedIds by rememberUpdatedState(extraSelectedIds)
@@ -308,12 +311,7 @@ fun FilamentViewportHost(
 
                 val activeSettings = currentSettings
                 val targetFps = activeSettings.targetFps
-                if (targetFps > 0) {
-                    val minFrameIntervalNs = 1_000_000_000L / targetFps
-                    if (lastRenderedFrameNs != 0L && (frameTimeNanos - lastRenderedFrameNs) < minFrameIntervalNs) {
-                        return
-                    }
-                }
+                if (!FramePacing.shouldRender(frameTimeNanos, lastRenderedFrameNs, targetFps)) return
                 lastRenderedFrameNs = frameTimeNanos
 
                 // Apply explicit user renderScale whenever settings.renderScale or surface layout changes

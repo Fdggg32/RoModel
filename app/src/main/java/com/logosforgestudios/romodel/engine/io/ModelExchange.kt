@@ -483,7 +483,8 @@ object ModelExchange {
 
         fun loadImagePngBytes(uriStr: String?, maxDim: Int = 1024): Pair<ByteArray, String>? {
             if (uriStr.isNullOrBlank() || context == null) return null
-            return runCatching {
+            return TextureBytesCache.getOrPut("$maxDim|$uriStr") {
+                runCatching {
                 val uri = Uri.parse(uriStr)
                 val raw = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                     ?: return@runCatching null
@@ -506,8 +507,9 @@ object ModelExchange {
                 val baos = ByteArrayOutputStream()
                 scaled.compress(Bitmap.CompressFormat.PNG, 92, baos)
                 scaled.recycle()
-                baos.toByteArray() to "image/png"
-            }.getOrNull()
+                baos.toByteArray()
+                }.getOrNull()
+            }?.let { it to "image/png" }
         }
 
         fun embedTextureFromUri(uriStr: String?): Int? {

@@ -1365,6 +1365,23 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     // Material Editing
     // -------------------------------------------------------------------------
 
+    private var sliderActive = false
+    private var sliderUndoCaptured = false
+
+    /** While a slider is held, its edits share one undo step. */
+    fun setSliderActive(active: Boolean) {
+        if (active && sliderActive) return
+        sliderActive = active
+        sliderUndoCaptured = false
+    }
+
+    /** [label] for the first edit of a slider drag, null for the rest of it. */
+    private fun sliderUndoLabel(label: String): String? {
+        if (sliderActive && sliderUndoCaptured) return null
+        sliderUndoCaptured = sliderActive
+        return label
+    }
+
     fun updateMaterial(transform: (MaterialData) -> MaterialData) {
         val state = _uiState.value
         val selectedId = state.selectedNodeId ?: return
@@ -1375,7 +1392,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         val updatedMaterial = transform(target.material.deepCopy())
-        mutateScene(undoLabel = "تعديل المادة") { scene ->
+        mutateScene(undoLabel = sliderUndoLabel("تعديل المادة")) { scene ->
             val updatedNodes = scene.nodes.map { node ->
                 if (node.id == selectedId) node.copy(material = updatedMaterial) else node
             }
@@ -1403,7 +1420,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
         val baseLight = target.light?.deepCopy() ?: LightData()
         val updatedLight = transform(baseLight)
-        mutateScene(undoLabel = "Edit Light ${target.name}") { scene ->
+        mutateScene(undoLabel = sliderUndoLabel("Edit Light ${target.name}")) { scene ->
             val updatedNodes = scene.nodes.map { node ->
                 if (node.id == selectedId) node.copy(light = updatedLight) else node
             }
@@ -1412,7 +1429,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun updatePostProcess(transform: (PostProcessSettings) -> PostProcessSettings) {
-        mutateScene(undoLabel = "تعديل المؤثرات") { scene ->
+        mutateScene(undoLabel = sliderUndoLabel("تعديل المؤثرات")) { scene ->
             val updated = transform(scene.postProcess.deepCopy())
             scene.copy(postProcess = updated)
         }
@@ -2132,10 +2149,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     // -------------------------------------------------------------------------
 
     fun undo() {
+        sliderUndoCaptured = false
         val state = _uiState.value
-        val workingScene = state.scene.deepCopy()
         val undoName = undoManager.undoLabel ?: "action"
-        val restored = undoManager.undo(workingScene) ?: return
+        // History shares mesh arrays, which are never written in place.
+        val restored = undoManager.undo(state.scene) ?: return
         val validSelection = state.selectedNodeId?.takeIf { id -> restored.findNode(id) != null }
 
         _uiState.update { current ->
@@ -2151,10 +2169,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun redo() {
+        sliderUndoCaptured = false
         val state = _uiState.value
-        val workingScene = state.scene.deepCopy()
         val redoName = undoManager.redoLabel ?: "action"
-        val restored = undoManager.redo(workingScene) ?: return
+        // History shares mesh arrays, which are never written in place.
+        val restored = undoManager.redo(state.scene) ?: return
         val validSelection = state.selectedNodeId?.takeIf { id -> restored.findNode(id) != null }
 
         _uiState.update { current ->

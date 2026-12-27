@@ -104,6 +104,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -926,6 +929,17 @@ fun InspectorPanel(
     state: StudioUiState,
     viewModel: StudioViewModel,
     modifier: Modifier = Modifier
+) {
+    CompositionLocalProvider(LocalSliderGesture provides viewModel::setSliderActive) {
+        InspectorPanelContent(state, viewModel, modifier)
+    }
+}
+
+@Composable
+private fun InspectorPanelContent(
+    state: StudioUiState,
+    viewModel: StudioViewModel,
+    modifier: Modifier
 ) {
     val selectedNode = remember(state.scene.nodes, state.selectedNodeId, state.sceneVersion) {
         state.selectedNodeId?.let { id -> state.scene.findNode(id) }
@@ -3928,6 +3942,9 @@ private fun EmptyInspectorCard(message: String) {
     }
 }
 
+/** Told when a slider is held and released. */
+private val LocalSliderGesture = staticCompositionLocalOf<(Boolean) -> Unit> { {} }
+
 @Composable
 private fun LabeledCompactSlider(
     label: String,
@@ -3956,9 +3973,14 @@ private fun LabeledCompactSlider(
                 color = MaterialTheme.colorScheme.onSurface
             )
         }
+        val gesture = LocalSliderGesture.current
+        var held by remember { mutableStateOf(false) }
+        // A panel closed mid-drag must not leave the gesture open.
+        DisposableEffect(Unit) { onDispose { if (held) gesture(false) } }
         Slider(
             value = value.coerceIn(valueRange.start, valueRange.endInclusive),
-            onValueChange = onValueChange,
+            onValueChange = { held = true; gesture(true); onValueChange(it) },
+            onValueChangeFinished = { held = false; gesture(false) },
             valueRange = valueRange,
             enabled = enabled,
             colors = SliderDefaults.colors(
