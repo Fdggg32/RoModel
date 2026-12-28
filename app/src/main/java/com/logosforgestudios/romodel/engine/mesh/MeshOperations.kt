@@ -4,6 +4,7 @@ import com.logosforgestudios.romodel.engine.math.Vec3
 import com.logosforgestudios.romodel.engine.scene.MeshData
 import com.logosforgestudios.romodel.engine.scene.SculptBrush
 import com.logosforgestudios.romodel.engine.scene.SculptFalloff
+import com.logosforgestudios.romodel.engine.scene.VertexWeight
 import com.logosforgestudios.romodel.nativebridge.NativeMeshEngine
 import kotlin.math.PI
 import kotlin.math.abs
@@ -32,6 +33,16 @@ object MeshOperations {
     private const val TWO_PI = (PI * 2.0).toFloat()
 
     private data class PosKey(val qx: Int, val qy: Int, val qz: Int)
+
+    private fun blendWeights(vararg sources: Pair<List<VertexWeight>, Float>): List<VertexWeight> {
+        val totals = LinkedHashMap<String, Float>()
+        for ((weights, factor) in sources) {
+            for (weight in weights) totals.merge(weight.boneId, weight.weight * factor, Float::plus)
+        }
+        val sum = totals.values.sum()
+        return if (sum <= 1e-6f) emptyList()
+        else totals.map { VertexWeight(it.key, it.value / sum) }
+    }
 
     private fun posKeyOf(vertices: FloatArray, vIdx: Int, quant: Float = 10000f): PosKey {
         val p = vIdx * 3
@@ -191,6 +202,9 @@ object MeshOperations {
         val verts = mesh.vertices.toMutableList()
         val norms = mesh.normals.toMutableList()
         val uvs = mesh.uvs.toMutableList()
+        val colorStride = mesh.vertexColors?.takeIf { mesh.vertexCount > 0 && it.size % mesh.vertexCount == 0 }?.let { it.size / mesh.vertexCount } ?: 0
+        val colors = mesh.vertexColors?.toMutableList()
+        val weights = mesh.weights.toMutableMap()
         val inds = ArrayList<Int>(mesh.indices.size + validFaces.size * 18)
 
         for (f in 0 until triCount) {
@@ -226,6 +240,22 @@ object MeshOperations {
                 norms.add(mesh.normals[p]); norms.add(mesh.normals[p + 1]); norms.add(mesh.normals[p + 2])
                 uvs.add(u + (cu - u) * t)
                 uvs.add(v + (cv - v) * t)
+                if (colors != null && colorStride > 0) {
+                    for (channel in 0 until colorStride) {
+                        val c0 = mesh.vertexColors!![i0 * colorStride + channel]
+                        val c1 = mesh.vertexColors[i1 * colorStride + channel]
+                        val c2 = mesh.vertexColors[i2 * colorStride + channel]
+                        val centreColor = (c0 + c1 + c2) / 3f
+                        colors.add(mesh.vertexColors[orig * colorStride + channel] * (1f - t) + centreColor * t)
+                    }
+                }
+                val blended = blendWeights(
+                    mesh.weights[i0].orEmpty() to ((1f - t) / 3f),
+                    mesh.weights[i1].orEmpty() to ((1f - t) / 3f),
+                    mesh.weights[i2].orEmpty() to ((1f - t) / 3f),
+                    mesh.weights[orig].orEmpty() to t
+                )
+                if (blended.isNotEmpty()) weights[idx] = blended
                 return idx
             }
 
@@ -250,7 +280,9 @@ object MeshOperations {
             vertices = verts.toFloatArray(),
             normals = norms.toFloatArray(),
             uvs = uvs.toFloatArray(),
-            indices = inds.toIntArray()
+            indices = inds.toIntArray(),
+            vertexColors = colors?.toFloatArray(),
+            weights = weights
         ).recomputeNormals()
     }
 
@@ -263,6 +295,9 @@ object MeshOperations {
         val verts = mesh.vertices.toMutableList()
         val norms = mesh.normals.toMutableList()
         val uvs = mesh.uvs.toMutableList()
+        val colorStride = mesh.vertexColors?.takeIf { mesh.vertexCount > 0 && it.size % mesh.vertexCount == 0 }?.let { it.size / mesh.vertexCount } ?: 0
+        val colors = mesh.vertexColors?.toMutableList()
+        val weights = mesh.weights.toMutableMap()
         val newIndices = IntArray(mesh.indices.size * 4)
         val edgeMidCache = HashMap<Long, Int>()
 
@@ -290,6 +325,13 @@ object MeshOperations {
                 val vb = if (b * 2 + 1 < uvs.size) uvs[b * 2 + 1] else 0f
                 uvs.add((ua + ub) * 0.5f)
                 uvs.add((va + vb) * 0.5f)
+                if (colors != null && colorStride > 0) {
+                    repeat(colorStride) { channel ->
+                        colors.add((mesh.vertexColors!![a * colorStride + channel] + mesh.vertexColors[b * colorStride + channel]) * 0.5f)
+                    }
+                }
+                val blended = blendWeights(mesh.weights[a].orEmpty() to 0.5f, mesh.weights[b].orEmpty() to 0.5f)
+                if (blended.isNotEmpty()) weights[idx] = blended
                 idx
             }
         }
@@ -369,7 +411,9 @@ object MeshOperations {
             vertices = outVerts,
             normals = norms.toFloatArray(),
             uvs = uvs.toFloatArray(),
-            indices = newIndices
+            indices = newIndices,
+            vertexColors = colors?.toFloatArray(),
+            weights = weights
         ).recomputeNormals()
     }
 
