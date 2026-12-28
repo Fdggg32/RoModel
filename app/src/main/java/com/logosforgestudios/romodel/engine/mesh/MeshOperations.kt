@@ -88,6 +88,18 @@ object MeshOperations {
         val norms = mesh.normals.toMutableList()
         val uvs = mesh.uvs.toMutableList()
         val inds = mesh.indices.copyOf().toMutableList()
+        val colors = mesh.vertexColors?.toMutableList()
+        val colorStride = if (mesh.vertexCount > 0 && mesh.vertexColors != null &&
+            mesh.vertexColors.size % mesh.vertexCount == 0) mesh.vertexColors.size / mesh.vertexCount else 0
+        val weights = mesh.weights.mapValuesTo(LinkedHashMap()) { (_, value) -> value.toList() }
+
+        fun copyVertexAttributes(source: Int, target: Int) {
+            if (colors != null && colorStride > 0) {
+                val start = source * colorStride
+                repeat(colorStride) { offset -> colors.add(colors[start + offset]) }
+            }
+            weights[source]?.let { weights[target] = it }
+        }
 
         // Track directed edges within selected faces by quantized position so split-UV seams still cancel internally
         data class DirEdge(val a: Int, val b: Int, val ka: PosKey, val kb: PosKey)
@@ -107,6 +119,7 @@ object MeshOperations {
             norms.add(mesh.normals[p3 + 2])
             uvs.add(if (p2 < mesh.uvs.size) mesh.uvs[p2] else 0f)
             uvs.add(if (p2 + 1 < mesh.uvs.size) mesh.uvs[p2 + 1] else 0f)
+            copyVertexAttributes(origIdx, newIdx)
             newIdx
         }
 
@@ -149,6 +162,7 @@ object MeshOperations {
                 verts.add(verts[src]); verts.add(verts[src + 1]); verts.add(verts[src + 2])
                 norms.add(0f); norms.add(1f); norms.add(0f)
                 uvs.add(wallUvs[q * 2]); uvs.add(wallUvs[q * 2 + 1])
+                copyVertexAttributes(quadVerts[q], baseV + q)
             }
             inds.add(baseV); inds.add(baseV + 1); inds.add(baseV + 2)
             inds.add(baseV); inds.add(baseV + 2); inds.add(baseV + 3)
@@ -158,7 +172,9 @@ object MeshOperations {
             vertices = verts.toFloatArray(),
             normals = norms.toFloatArray(),
             uvs = uvs.toFloatArray(),
-            indices = inds.toIntArray()
+            indices = inds.toIntArray(),
+            vertexColors = colors?.toFloatArray(),
+            weights = weights
         ).recomputeNormals()
     }
 
