@@ -120,6 +120,22 @@ class SkinningTest {
     }
 
     @Test
+    fun bindingAPosedMeshAgainKeepsItsShape() {
+        val posed = bound().rotate("upper", 45f)
+        val again = RiggingEngine.autoBind(posed, setOf("mesh"))
+        assertNear(RiggingEngine.pose(posed).vertex(2), RiggingEngine.pose(again).vertex(2))
+    }
+
+    @Test
+    fun aNewMeshDoesNotJumpWhenARigWasMovedIntoPlace() {
+        val rig = PrimitiveGenerator.createR6RigNodes("R6")
+        val root = rig.first { it.name == "HumanoidRootPart" }
+        val moved = StudioScene(nodes = rig + meshNode()).move(root.id, Vec3(2f, 0f, 0f))
+        val scene = RiggingEngine.autoBind(moved, setOf("mesh"))
+        assertSame(scene, RiggingEngine.pose(scene))
+    }
+
+    @Test
     fun scaledBonesDoNotDeformAtBindTime() {
         val scaled = scene().edit("lower") { it.copy(scale = Vec3(2f, 2f, 2f)) }
         val scene = RiggingEngine.autoBind(scaled, setOf("mesh"))

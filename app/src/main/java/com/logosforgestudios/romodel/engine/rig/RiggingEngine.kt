@@ -138,18 +138,20 @@ object RiggingEngine {
     }
 
     /**
-     * Binds the meshes in [meshIds] to every bone of [scene]. Bones that no other mesh depends on
-     * take their current transform as the rest pose, so binding never moves anything on screen.
+     * Binds the meshes in [meshIds] to every bone of [scene]. Bones take their current transform
+     * as the rest pose, so binding moves nothing on screen; bones that are posing a mesh right now
+     * keep their rest pose, so that mesh keeps its shape.
      */
     fun autoBind(scene: StudioScene, meshIds: Set<String>): StudioScene {
-        val inUse = HashSet<String>()
+        val nodeById = scene.nodes.associateBy { it.id }
+        val posing = HashSet<String>()
         for (node in scene.nodes) {
-            if (node.id in meshIds) continue
-            node.mesh?.weights?.values?.forEach { list -> list.forEach { inUse.add(it.boneId) } }
+            val skin = skinFor(node, nodeById) ?: continue
+            if (!isRestPose(jointMatrices(node, skin, nodeById))) posing.addAll(skin.boneIds)
         }
         val rested = scene.copy(nodes = scene.nodes.map { node ->
             val bone = node.bone
-            if (node.type != NodeType.BONE || bone == null || node.id in inUse) node
+            if (node.type != NodeType.BONE || bone == null || node.id in posing) node
             else node.copy(
                 bone = bone.copy(
                     restPosition = node.transform.position,
@@ -201,7 +203,8 @@ object RiggingEngine {
 
         var skin = skinCache[mesh.weights]
         val stale = skin == null || skin.joints.size != mesh.vertexCount * MAX_BONE_INFLUENCES ||
-            skin.referencedIds.count(::isBone) != skin.boneIds.size || !skin.boneIds.all(::isBone)
+            minOf(skin.referencedIds.count(::isBone), MAX_JOINTS - 1) != skin.boneIds.size ||
+            !skin.boneIds.all(::isBone)
         if (stale) {
             if (skinCache.size >= SKIN_CACHE_LIMIT) skinCache.clear()
             skin = buildSkin(mesh, ::isBone)
