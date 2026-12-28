@@ -79,6 +79,25 @@ class ToolsViewModelTest {
     }
 
     @Test
+    fun autoBindWeightsAreStoredAndCanBeUndone() {
+        vm.addPrimitive("cube")
+        val meshId = state.selectedNodeId!!
+        vm.addPrimitive("r6rig")
+
+        vm.autoBindSelectedRig()
+
+        val boundMesh = state.scene.findNode(meshId)!!.mesh!!
+        assertTrue("auto-bind should persist vertex weights", boundMesh.weights.isNotEmpty())
+        assertTrue(boundMesh.weights.values.any { !it.isNullOrEmpty() })
+
+        vm.undo()
+        assertTrue(
+            "undo should restore the unbound mesh",
+            state.scene.findNode(meshId)!!.mesh!!.weights.isEmpty()
+        )
+    }
+
+    @Test
     fun duplicateAndDeleteCanBeUndone() {
         vm.addPrimitive("cube")
         val count = state.scene.nodes.size
