@@ -31,6 +31,7 @@ import com.logosforgestudios.romodel.engine.scene.InteractionMode
 import com.logosforgestudios.romodel.engine.scene.ShadingMode
 import com.logosforgestudios.romodel.engine.scene.StudioScene
 import com.logosforgestudios.romodel.engine.scene.StudioSettings
+import com.logosforgestudios.romodel.engine.rig.RiggingEngine
 import kotlin.math.hypot
 
 /**
@@ -81,9 +82,13 @@ fun ViewportView(
 
     var filamentFailed by remember { mutableStateOf(false) }
 
+    // Skinned meshes as they look now: picking and overlays have to match what Filament shows.
+    val showPose = interactionMode.showsPose()
+    val posedScene = remember(scene, showPose) { if (showPose) RiggingEngine.pose(scene) else scene }
+
     // Keep shared ViewportRenderer state synchronized for picking, camera, and gizmo math
     SideEffect {
-        renderer.updateScene(scene)
+        renderer.updateScene(posedScene)
         renderer.gizmoPivot = elementPivot(scene, selectedNodeId, selectedElements)
         renderer.selectedNodeId = selectedNodeId
         renderer.shadingMode = shadingMode
@@ -138,6 +143,7 @@ fun ViewportView(
         Box(modifier = modifier) {
         FilamentViewportHost(
             scene = scene,
+            posedScene = posedScene,
             selectedNodeId = selectedNodeId,
             extraSelectedIds = extraSelectedIds,
             selectedElements = selectedElements,
@@ -246,9 +252,9 @@ internal class ViewportTouchController(
                         mode = GestureMode.GIZMO_DRAG
                         activeGizmoAxis = hitAxis
                         renderer.activeGizmoAxis = hitAxis
-                        // In edit mode the gizmo sits on the picked point, so a touch that does
-                        // not move has to stay a tap (to deselect it, or pick a neighbour).
-                        movedBeyondSlop = interaction.elementKind() == null
+                        // In edit mode the gizmo sits on the picked point, and in pose mode on a bone
+                        // next to other bones: a touch that does not move has to stay a tap.
+                        movedBeyondSlop = interaction.elementKind() == null && interaction != InteractionMode.POSE
                         return true
                     }
                 }

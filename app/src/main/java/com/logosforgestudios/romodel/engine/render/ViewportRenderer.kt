@@ -32,6 +32,7 @@ import java.nio.IntBuffer
 import java.util.concurrent.atomic.AtomicReference
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
+import kotlin.math.hypot
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -918,6 +919,8 @@ class ViewportRenderer(
      */
     fun pickNodeAt(x: Float, y: Float): String? {
         val scene = sceneRef.get() ?: return null
+        // Bones are drawn over the mesh in pose mode, so a touch on one must not fall through.
+        if (interactionMode == InteractionMode.POSE) pickBoneAt(scene, x, y)?.let { return it }
         val worldRay = camera.screenToRay(x, y, viewportWidth, viewportHeight)
 
         var bestNodeId: String? = null
@@ -967,6 +970,40 @@ class ViewportRenderer(
             }
         }
         return bestNodeId
+    }
+
+    /** The visible bone whose drawn line is nearest to the touch, within [touchRadiusPx]. */
+    private fun pickBoneAt(scene: StudioScene, x: Float, y: Float): String? {
+        if (viewportWidth <= 0 || viewportHeight <= 0) return null
+        val vp = camera.getProjectionMatrix(viewportWidth.toFloat() / viewportHeight) * camera.getViewMatrix()
+        fun inFront(p: Vec3) = (vp * Vec4(p.x, p.y, p.z, 1f)).w > 0.001f
+
+        var best: String? = null
+        var bestScore = Float.MAX_VALUE
+        for (node in scene.nodes) {
+            val bone = node.bone ?: continue
+            if (!node.visible) continue
+            val world = computeWorldMatrix(node, scene)
+            val headWorld = world.transformPoint(bone.headOffset)
+            val tailWorld = world.transformPoint(bone.tailOffset)
+            if (!inFront(headWorld) || !inFront(tailWorld)) continue
+            val head = projectToScreen(headWorld, vp)
+            val tail = projectToScreen(tailWorld, vp)
+
+            val dx = tail.x - head.x
+            val dy = tail.y - head.y
+            val lengthSq = dx * dx + dy * dy
+            val t = if (lengthSq < 1f) 0f else (((x - head.x) * dx + (y - head.y) * dy) / lengthSq).coerceIn(0f, 1f)
+            val distance = hypot(x - (head.x + dx * t), y - (head.y + dy * t))
+            if (distance > touchRadiusPx) continue
+            // Where two bones meet, the one whose middle is nearer to the touch wins.
+            val score = distance + 0.1f * hypot(x - (head.x + dx * 0.5f), y - (head.y + dy * 0.5f))
+            if (score < bestScore) {
+                bestScore = score
+                best = node.id
+            }
+        }
+        return best
     }
 
     /**

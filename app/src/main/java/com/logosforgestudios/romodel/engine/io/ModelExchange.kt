@@ -3,6 +3,7 @@ package com.logosforgestudios.romodel.engine.io
 import com.logosforgestudios.romodel.engine.math.Mat4
 import com.logosforgestudios.romodel.engine.math.Quat
 import com.logosforgestudios.romodel.engine.math.Vec3
+import com.logosforgestudios.romodel.engine.rig.RiggingEngine
 import com.logosforgestudios.romodel.engine.scene.AnimationClip
 import com.logosforgestudios.romodel.engine.scene.EasingType
 import com.logosforgestudios.romodel.engine.scene.LightKind
@@ -50,6 +51,7 @@ object ModelExchange {
     private const val GL_ARRAY_BUFFER = 34962
     private const val GL_ELEMENT_ARRAY_BUFFER = 34963
     private const val GL_UNSIGNED_INT = 5125
+    private const val GL_UNSIGNED_SHORT = 5123
     private const val GL_FLOAT = 5126
 
     // =========================================================================
@@ -582,7 +584,24 @@ object ModelExchange {
             return texIdx
         }
 
-        val exportNodes = scene.nodes.filter { it.visible }
+        // Skinned meshes carry a glTF skin, whose joints must be nodes of the file even when hidden.
+        val sceneById = scene.nodes.associateBy { it.id }
+        val skins = HashMap<String, RiggingEngine.Skin>()
+        val jointIds = HashSet<String>()
+        for (node in scene.nodes) {
+            if (!node.visible || node.mesh?.triangleCount == 0) continue
+            val skin = RiggingEngine.skinFor(node, sceneById) ?: continue
+            skins[node.id] = skin
+            for (boneId in skin.boneIds) {
+                var current: SceneNode? = sceneById[boneId]
+                while (current != null && jointIds.add(current.id)) {
+                    current = current.parentId?.let { sceneById[it] }
+                }
+            }
+        }
+        val skinsJson = JSONArray()
+
+        val exportNodes = scene.nodes.filter { it.visible || it.id in jointIds }
         val nodeIndexById = LinkedHashMap<String, Int>(exportNodes.size)
         for ((idx, node) in exportNodes.withIndex()) {
             nodeIndexById[node.id] = idx
@@ -601,8 +620,9 @@ object ModelExchange {
 
         for ((idx, node) in exportNodes.withIndex()) {
             var gltfMeshIndex: Int? = null
+            var gltfSkinIndex: Int? = null
             val mesh = node.mesh
-            if (node.type == NodeType.MESH && mesh != null && mesh.vertexCount > 0 && mesh.triangleCount > 0) {
+            if (node.visible && node.type == NodeType.MESH && mesh != null && mesh.vertexCount > 0 && mesh.triangleCount > 0) {
                 val mat = node.material
                 if (mat.unshaded) usesUnlit = true
                 val albedoTexIdx = embedTextureFromUri(mat.albedoTextureUri)
@@ -669,6 +689,27 @@ object ModelExchange {
                     put("mode", 4) // TRIANGLES
                 }
 
+                val skin = skins[node.id]
+                if (skin != null) {
+                    val jointBv = appendBufferView(shortsToLittleEndianBytes(skin.joints), GL_ARRAY_BUFFER)
+                    val jointAcc = appendAccessor(jointBv, GL_UNSIGNED_SHORT, vCount, "VEC4")
+                    val weightBv = appendBufferView(floatsToLittleEndianBytes(skin.weights), GL_ARRAY_BUFFER)
+                    val weightAcc = appendAccessor(weightBv, GL_FLOAT, vCount, "VEC4")
+                    primitive.getJSONObject("attributes").put("JOINTS_0", jointAcc).put("WEIGHTS_0", weightAcc)
+
+                    val bindBytes = floatsToLittleEndianBytes(RiggingEngine.inverseBindMatrices(node, skin, sceneById))
+                    val bindAcc = appendAccessor(appendBufferView(bindBytes, null), GL_FLOAT, skin.jointCount, "MAT4")
+                    gltfSkinIndex = skinsJson.length()
+                    skinsJson.put(JSONObject().apply {
+                        // Joint 0 is the mesh node itself, for vertices no bone holds.
+                        put("joints", JSONArray().apply {
+                            put(idx)
+                            for (boneId in skin.boneIds) put(nodeIndexById.getValue(boneId))
+                        })
+                        put("inverseBindMatrices", bindAcc)
+                    })
+                }
+
                 gltfMeshIndex = meshes.length()
                 meshes.put(JSONObject().apply {
                     put("name", if (useNodeIdsAsNames) node.id else node.name)
@@ -702,6 +743,9 @@ object ModelExchange {
                 })
                 if (gltfMeshIndex != null) {
                     put("mesh", gltfMeshIndex)
+                }
+                if (gltfSkinIndex != null) {
+                    put("skin", gltfSkinIndex)
                 }
                 val childList = childrenByParentIdx[idx]
                 if (!childList.isNullOrEmpty()) {
@@ -813,6 +857,7 @@ object ModelExchange {
             }))
             if (nodesJson.length() > 0) put("nodes", nodesJson)
             if (meshes.length() > 0) put("meshes", meshes)
+            if (skinsJson.length() > 0) put("skins", skinsJson)
             if (materials.length() > 0) put("materials", materials)
             if (texturesJson.length() > 0) put("textures", texturesJson)
             if (imagesJson.length() > 0) put("images", imagesJson)
@@ -1539,6 +1584,14 @@ object ModelExchange {
         val buf = ByteBuffer.allocate(values.size * 4).order(ByteOrder.LITTLE_ENDIAN)
         for (v in values) {
             buf.putFloat(if (v.isFinite()) v else 0f)
+        }
+        return buf.array()
+    }
+
+    private fun shortsToLittleEndianBytes(values: IntArray): ByteArray {
+        val buf = ByteBuffer.allocate(values.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+        for (v in values) {
+            buf.putShort(v.toShort())
         }
         return buf.array()
     }

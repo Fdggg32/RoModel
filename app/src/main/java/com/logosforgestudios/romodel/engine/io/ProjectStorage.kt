@@ -1105,6 +1105,7 @@ object ProjectStorage {
         put("rollDeg", bone.rollDeg.toDouble())
         put("restPosition", vec3ToJson(bone.restPosition))
         put("restRotationDeg", vec3ToJson(bone.restRotationDeg))
+        put("restScale", vec3ToJson(bone.restScale))
         put("rigTag", bone.rigTag ?: JSONObject.NULL)
     }
 
@@ -1115,7 +1116,8 @@ object ProjectStorage {
         rollDeg = obj.optDouble("rollDeg", 0.0).toFloat(),
         restPosition = jsonToVec3(obj.optJSONArray("restPosition"), Vec3.ZERO),
         restRotationDeg = jsonToVec3(obj.optJSONArray("restRotationDeg"), Vec3.ZERO),
-        rigTag = if (obj.isNull("rigTag")) null else obj.optString("rigTag", null)
+        rigTag = if (obj.isNull("rigTag")) null else obj.optString("rigTag", null),
+        restScale = jsonToVec3(obj.optJSONArray("restScale"), Vec3.ONE)
     )
 
     private fun serializeClip(clip: AnimationClip): JSONObject = JSONObject().apply {

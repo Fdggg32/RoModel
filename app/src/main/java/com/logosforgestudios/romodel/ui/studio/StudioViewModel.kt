@@ -406,7 +406,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             val originals = state.scene.nodes.filter { it.id in ids }
             val remap = originals.associate { it.id to UUID.randomUUID().toString() }
             val copies = originals.map { original ->
-                val copy = original.deepCopy(newId = remap.getValue(original.id))
+                val copy = RiggingEngine.remapWeights(original.deepCopy(newId = remap.getValue(original.id)), remap)
                 if (original.id == root.id) {
                     copy.copy(
                         name = generateUniqueName(scene, "${original.name}_Copy"),
@@ -538,7 +538,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             } else {
                 original.parentId?.let { idRemap[it] ?: it }
             }
-            val copy = original.deepCopy(newId = newId)
+            val copy = RiggingEngine.remapWeights(original.deepCopy(newId = newId), idRemap)
             if (isRoot) {
                 copy.copy(
                     name = generateUniqueName(state.scene, "${original.name}_Copy"),
@@ -1755,14 +1755,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             undoLabel = "Auto-Bind Skin Weights",
             status = "Bound ${targetMeshes.size} mesh(es) to ${allBones.size} bone(s)"
         ) { currentScene ->
-            val bones = currentScene.nodes.filter { it.type == NodeType.BONE }
-            val targetIds = targetMeshes.map { it.id }.toSet()
-            // autoBindWeights returns the bound node; the scene it reads stays untouched.
-            currentScene.copy(nodes = currentScene.nodes.map { node ->
-                if (node.id in targetIds && node.mesh != null) {
-                    RiggingEngine.autoBindWeights(node, bones, currentScene)
-                } else node
-            })
+            RiggingEngine.autoBind(currentScene, targetMeshes.map { it.id }.toSet())
         }
     }
 

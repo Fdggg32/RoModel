@@ -687,13 +687,15 @@ data class BoneData(
     val rollDeg: Float = 0f,
     val restPosition: Vec3 = Vec3.ZERO,
     val restRotationDeg: Vec3 = Vec3.ZERO,
-    val rigTag: String? = null
+    val rigTag: String? = null,
+    val restScale: Vec3 = Vec3.ONE
 ) {
     fun deepCopy(): BoneData = copy(
         headOffset = Vec3(headOffset.x, headOffset.y, headOffset.z),
         tailOffset = Vec3(tailOffset.x, tailOffset.y, tailOffset.z),
         restPosition = Vec3(restPosition.x, restPosition.y, restPosition.z),
-        restRotationDeg = Vec3(restRotationDeg.x, restRotationDeg.y, restRotationDeg.z)
+        restRotationDeg = Vec3(restRotationDeg.x, restRotationDeg.y, restRotationDeg.z),
+        restScale = Vec3(restScale.x, restScale.y, restScale.z)
     )
 }
 

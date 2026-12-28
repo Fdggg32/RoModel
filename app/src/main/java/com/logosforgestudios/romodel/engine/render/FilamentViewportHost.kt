@@ -59,6 +59,8 @@ import com.google.android.filament.utils.Utils
 import com.logosforgestudios.romodel.engine.perf.FramePacing
 import com.logosforgestudios.romodel.engine.perf.PerfStats
 import com.logosforgestudios.romodel.engine.io.ModelExchange
+import com.logosforgestudios.romodel.engine.math.AABB
+import com.logosforgestudios.romodel.engine.rig.RiggingEngine
 import com.logosforgestudios.romodel.engine.math.Mat4
 import com.logosforgestudios.romodel.engine.math.Vec3
 import com.logosforgestudios.romodel.engine.math.Vec4
@@ -141,12 +143,15 @@ fun FilamentViewportHost(
     onFilamentUnavailable: () -> Unit,
     modifier: Modifier = Modifier,
     extraSelectedIds: Set<String> = emptySet(),
-    selectedElements: List<MeshElement> = emptyList()
+    selectedElements: List<MeshElement> = emptyList(),
+    /** [scene] with skinned meshes deformed, for the overlays. Filament deforms them itself. */
+    posedScene: StudioScene = scene
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val currentScene by rememberUpdatedState(scene)
+    val currentPosedScene by rememberUpdatedState(posedScene)
     val currentElements by rememberUpdatedState(selectedElements)
     val currentSelectedNodeId by rememberUpdatedState(selectedNodeId)
     val currentShadingMode by rememberUpdatedState(shadingMode)
@@ -166,9 +171,15 @@ fun FilamentViewportHost(
     val selectedOutlineCache = remember(selectedNodeId, selectedNode?.mesh, outlineNeeded) {
         selectedNode?.mesh?.takeIf { outlineNeeded }?.let { buildSelectedOutlineCache(it) }
     }
-    val currentSelectedOutlineCache by rememberUpdatedState(selectedOutlineCache)
+    val posedMesh = remember(posedScene, selectedNodeId) {
+        selectedNodeId?.let { posedScene.findNode(it)?.mesh }
+    }
+    val posedOutlineCache = remember(selectedOutlineCache, posedMesh) {
+        selectedOutlineCache?.let { if (posedMesh == null || posedMesh === it.mesh) it else it.reposed(posedMesh) }
+    }
+    val currentSelectedOutlineCache by rememberUpdatedState(posedOutlineCache)
     val currentExtraSelectedIds by rememberUpdatedState(extraSelectedIds)
-    val extraMeshes = extraSelectedIds.mapNotNull { scene.findNode(it)?.mesh }
+    val extraMeshes = extraSelectedIds.mapNotNull { posedScene.findNode(it)?.mesh }
     val extraOutlineCaches = remember(extraMeshes) { extraMeshes.map { buildSelectedOutlineCache(it) } }
     val currentExtraOutlineCaches by rememberUpdatedState(extraOutlineCaches)
 
@@ -355,7 +366,7 @@ fun FilamentViewportHost(
                 }
 
                 // Incrementally sync structure/transforms, lights/IBL, and post-processing
-                session.syncSceneIfNeeded(activeScene, currentShowGrid)
+                session.syncSceneIfNeeded(activeScene, currentShowGrid, currentInteractionMode.showsPose())
                 session.syncLightsAndEnvironmentIfNeeded(activeScene, activeShadingMode, activeSettings.shadowMapSize)
                 session.syncPostProcessIfNeeded(activeScene.postProcess, activeShadingMode, activeSettings)
 
@@ -505,10 +516,12 @@ fun FilamentViewportHost(
             val vp = projMat * viewMat
             val eye = renderer.camera.getEyePosition()
 
+            val shown = currentPosedScene
+
             // 1. Wireframe / X-Ray Projected Mesh Edges Overlay
             if (currentShadingMode == ShadingMode.WIREFRAME || currentShadingMode == ShadingMode.XRAY) {
                 drawMeshEdgesOverlay(
-                    scene = currentScene,
+                    scene = shown,
                     vp = vp,
                     width = w,
                     height = h,
@@ -521,13 +534,13 @@ fun FilamentViewportHost(
             val selId = currentSelectedNodeId
             // The whole-object outline would hide which elements are picked in edit mode.
             if (selId != null && currentInteractionMode.elementKind() == null) {
-                val selNode = currentScene.findNode(selId)
+                val selNode = shown.findNode(selId)
                 if (selNode != null && selNode.visible) {
                     val outlineColor = Color(currentSettings.outlineColorHex)
                     val strokePx = (2.4f * currentSettings.outlineThickness).coerceIn(1.2f, 6.0f)
                     val cache = currentSelectedOutlineCache?.takeIf { it.mesh === selNode.mesh }
                     drawSelectedOutlineOverlay(
-                        scene = currentScene,
+                        scene = shown,
                         node = selNode,
                         outlineCache = cache,
                         vp = vp,
@@ -541,10 +554,10 @@ fun FilamentViewportHost(
             }
 
             for (extraId in currentExtraSelectedIds) {
-                val extra = currentScene.findNode(extraId) ?: continue
+                val extra = shown.findNode(extraId) ?: continue
                 if (!extra.visible || extraId == selId) continue
                 drawSelectedOutlineOverlay(
-                    scene = currentScene,
+                    scene = shown,
                     node = extra,
                     outlineCache = currentExtraOutlineCaches.firstOrNull { it.mesh === extra.mesh },
                     vp = vp,
@@ -559,14 +572,14 @@ fun FilamentViewportHost(
             // Edit mode: the mesh's points or edges, with the picked elements highlighted
             val editKind = currentInteractionMode.elementKind()
             if (editKind != null && selId != null) {
-                currentScene.findNode(selId)?.takeIf { it.visible }?.let { node ->
-                    drawElementOverlay(currentScene, node, editKind, currentElements, vp, w, h)
+                shown.findNode(selId)?.takeIf { it.visible }?.let { node ->
+                    drawElementOverlay(shown, node, editKind, currentElements, vp, w, h)
                 }
             }
 
             // 3. 3D Light Icons for all visible light nodes
             drawLightIconsOverlay(
-                scene = currentScene,
+                scene = shown,
                 selectedNodeId = selId,
                 vp = vp,
                 width = w,
@@ -574,16 +587,20 @@ fun FilamentViewportHost(
                 outlineColor = Color(currentSettings.outlineColorHex)
             )
 
+            if (currentInteractionMode == InteractionMode.POSE) {
+                drawBonesOverlay(shown, selId, vp, w, h)
+            }
+
             // 4. Interactive 3D Move / Rotate / Scale Gizmo
             if (selId != null &&
                 currentGizmoTool != GizmoTool.SELECT &&
                 currentInteractionMode != InteractionMode.SCULPT &&
                 !(currentInteractionMode.elementKind() != null && currentElements.isEmpty())
             ) {
-                val selNode = currentScene.findNode(selId)
+                val selNode = shown.findNode(selId)
                 if (selNode != null && selNode.visible) {
                     drawTransformGizmoOverlay(
-                        scene = currentScene,
+                        scene = shown,
                         node = selNode,
                         tool = currentGizmoTool,
                         activeAxis = renderer.activeGizmoAxis,
@@ -623,6 +640,13 @@ private class FilamentSession private constructor(
     private var currentSkybox: Skybox? = null
     private val envCubemapCache = HashMap<EnvironmentPreset, Texture>()
     private var currentColorGrading: ColorGrading? = null
+
+    private class SkinnedRenderable(val nodeId: String, val entity: Int, val jointCount: Int, val restBounds: AABB)
+
+    private val skinned = ArrayList<SkinnedRenderable>()
+    private var lastSkinScene: StudioScene? = null
+    private var lastShowPose = true
+    private var bonesDirty = false
 
     var lastStructureSignature: Int = 0
         private set
@@ -703,8 +727,40 @@ private class FilamentSession private constructor(
         }
     }
 
-    fun syncSceneIfNeeded(scene: StudioScene, showGrid: Boolean) {
+    fun syncSceneIfNeeded(scene: StudioScene, showGrid: Boolean, showPose: Boolean) {
         if (destroyed) return
+        syncNodesIfNeeded(scene, showGrid)
+        if (bonesDirty || scene !== lastSkinScene || showPose != lastShowPose) {
+            bonesDirty = false
+            lastSkinScene = scene
+            lastShowPose = showPose
+            syncBones(scene, showPose)
+        }
+    }
+
+    /** Moves the bones of skinned renderables; a pose change never rebuilds the GLB. */
+    private fun syncBones(scene: StudioScene, showPose: Boolean) {
+        if (skinned.isEmpty()) return
+        val rm = engine.renderableManager
+        val nodeById = scene.nodes.associateBy { it.id }
+        for (item in skinned) {
+            val node = nodeById[item.nodeId] ?: continue
+            val skin = RiggingEngine.skinFor(node, nodeById) ?: continue
+            if (skin.jointCount != item.jointCount || !rm.hasComponent(item.entity)) continue
+            val matrices = if (showPose) RiggingEngine.jointMatrices(node, skin, nodeById)
+            else RiggingEngine.identityMatrices(skin.jointCount)
+            val instance = rm.getInstance(item.entity)
+            rm.setBonesAsMatrices(instance, matrices, skin.jointCount, 0)
+            // Without this a posed limb could be culled by the box of the rest shape.
+            val bounds = RiggingEngine.skinnedBounds(item.restBounds, matrices)
+            val center = bounds.center
+            val half = bounds.extents
+            val box = com.google.android.filament.Box(center.x, center.y, center.z, half.x, half.y, half.z)
+            rm.setAxisAlignedBoundingBox(instance, box)
+        }
+    }
+
+    private fun syncNodesIfNeeded(scene: StudioScene, showGrid: Boolean) {
         if (scene === lastCheckedScene && showGrid == lastCheckedShowGrid && currentAsset != null) return
         lastCheckedScene = scene
         lastCheckedShowGrid = showGrid
@@ -728,6 +784,7 @@ private class FilamentSession private constructor(
                     assetLoader.destroyAsset(oldAsset)
                     currentAsset = null
                 }
+                skinned.clear()
 
                 val asset = assetLoader.createAsset(ByteBuffer.wrap(glbBytes))
                 if (asset != null) {
@@ -749,6 +806,15 @@ private class FilamentSession private constructor(
                             rm.setReceiveShadows(ri, !isGrid && (nodeMat?.receiveShadows ?: true))
                         }
                     }
+                    val byId = scene.nodes.associateBy { it.id }
+                    for (n in scene.nodes) {
+                        val mesh = n.mesh
+                        if (!n.visible || mesh == null) continue
+                        val skin = RiggingEngine.skinFor(n, byId) ?: continue
+                        val ent = asset.getFirstEntityByName(n.id)
+                        if (ent != 0) skinned.add(SkinnedRenderable(n.id, ent, skin.jointCount, mesh.computeAABB()))
+                    }
+                    bonesDirty = true
                     filamentScene.addEntities(asset.entities)
                     currentAsset = asset
                 }
@@ -1390,6 +1456,7 @@ private class FilamentSession private constructor(
     private fun computeStructureSignature(scene: StudioScene, showGrid: Boolean): Int {
         var h = if (showGrid) 1009 else 37
         h = h * 31 + scene.nodes.size
+        val nodeById = scene.nodes.associateBy { it.id }
         for (node in scene.nodes) {
             if (!node.visible) continue
             h = h * 31 + node.id.hashCode()
@@ -1403,6 +1470,11 @@ private class FilamentSession private constructor(
                     h = h * 31 + geometryHash(mesh.normals) { mesh.normals.contentHashCode() }
                     h = h * 31 + geometryHash(mesh.uvs) { mesh.uvs.contentHashCode() }
                     h = h * 31 + geometryHash(mesh.indices) { mesh.indices.contentHashCode() }
+                    // Binding, unbinding or re-weighting changes the vertex joints in the GLB.
+                    RiggingEngine.skinFor(node, nodeById)?.let { skin ->
+                        h = h * 31 + skin.contentHash
+                        h = h * 31 + skin.boneIds.hashCode()
+                    }
                 }
             }
         }
@@ -1495,6 +1567,33 @@ private fun FilamentBloomBlendMode.toFilamentBloomBlendMode(): View.BloomOptions
 // =============================================================================
 // Lightweight Compose Canvas 3D Projection Overlay Helpers
 // =============================================================================
+
+/** Edit and sculpt modes show the modelled shape, so what is touched is what is edited. */
+internal fun InteractionMode.showsPose(): Boolean =
+    this == InteractionMode.OBJECT || this == InteractionMode.POSE
+
+/** Bones have no geometry in the rendered scene, so pose mode draws them over it. */
+private fun DrawScope.drawBonesOverlay(
+    scene: StudioScene,
+    selectedNodeId: String?,
+    vp: Mat4,
+    width: Float,
+    height: Float
+) {
+    for (node in scene.nodes) {
+        val bone = node.bone ?: continue
+        if (!node.visible) continue
+        val world = scene.getWorldMatrix(node.id)
+        val head = projectWorldToCanvas(world.transformPoint(bone.headOffset), vp, width, height) ?: continue
+        val tail = projectWorldToCanvas(world.transformPoint(bone.tailOffset), vp, width, height) ?: continue
+        val selected = node.id == selectedNodeId
+        val color = if (selected) Color(0xFFFFC107) else Color(0xFFE8EAF0)
+        drawLine(Color(0xB0000000), head, tail, strokeWidth = 5.dp.toPx(), cap = StrokeCap.Round)
+        drawLine(color, head, tail, strokeWidth = 2.5.dp.toPx(), cap = StrokeCap.Round)
+        drawCircle(color, radius = (if (selected) 6.dp else 4.dp).toPx(), center = head)
+        drawCircle(color, radius = 2.5.dp.toPx(), center = tail)
+    }
+}
 
 private fun projectWorldToCanvas(world: Vec3, vp: Mat4, width: Float, height: Float): Offset? {
     val clip = vp * Vec4(world.x, world.y, world.z, 1f)
@@ -1631,6 +1730,57 @@ private class SelectedOutlineCache(
 ) {
     val edgeCount: Int get() = edgeV0.size
     val triCount: Int get() = triFrontFacing.size
+}
+
+/** The same edges with face normals and bounds taken from [posed], which shares the topology. */
+private fun SelectedOutlineCache.reposed(posed: MeshData): SelectedOutlineCache {
+    val aabb = posed.computeAABB()
+    val mn = aabb.min
+    val mx = aabb.max
+    val corners = floatArrayOf(
+        mn.x, mn.y, mn.z, mx.x, mn.y, mn.z, mx.x, mx.y, mn.z, mn.x, mx.y, mn.z,
+        mn.x, mn.y, mx.z, mx.x, mn.y, mx.z, mx.x, mx.y, mx.z, mn.x, mx.y, mx.z
+    )
+    val normals = FloatArray(triNormals.size)
+    val centers = FloatArray(triCenters.size)
+    val verts = posed.vertices
+    val indices = posed.indices
+    val vCount = posed.vertexCount
+    var tri = 0
+    var i = 0
+    while (i + 2 < indices.size && tri < triFrontFacing.size) {
+        val i0 = indices[i]
+        val i1 = indices[i + 1]
+        val i2 = indices[i + 2]
+        i += 3
+        if (i0 !in 0 until vCount || i1 !in 0 until vCount || i2 !in 0 until vCount) continue
+        val b0 = i0 * 3
+        val b1 = i1 * 3
+        val b2 = i2 * 3
+        val e1x = verts[b1] - verts[b0]
+        val e1y = verts[b1 + 1] - verts[b0 + 1]
+        val e1z = verts[b1 + 2] - verts[b0 + 2]
+        val e2x = verts[b2] - verts[b0]
+        val e2y = verts[b2 + 1] - verts[b0 + 1]
+        val e2z = verts[b2 + 2] - verts[b0 + 2]
+        val t = tri * 3
+        normals[t] = e1y * e2z - e1z * e2y
+        normals[t + 1] = e1z * e2x - e1x * e2z
+        normals[t + 2] = e1x * e2y - e1y * e2x
+        for (k in 0 until 3) centers[t + k] = (verts[b0 + k] + verts[b1 + k] + verts[b2 + k]) * (1f / 3f)
+        tri++
+    }
+    return SelectedOutlineCache(
+        mesh = posed,
+        localAabbCorners = corners,
+        edgeV0 = edgeV0,
+        edgeV1 = edgeV1,
+        edgeTri0 = edgeTri0,
+        edgeTri1 = edgeTri1,
+        triNormals = normals,
+        triCenters = centers,
+        triFrontFacing = BooleanArray(triFrontFacing.size)
+    )
 }
 
 private fun buildSelectedOutlineCache(mesh: MeshData): SelectedOutlineCache {
