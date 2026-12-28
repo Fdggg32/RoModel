@@ -9,6 +9,30 @@ import org.junit.Test
 class MeshOperationsAttributeTest {
 
     @Test
+    fun insetAndSubdivisionPreserveVertexColorsAndSkinWeights() {
+        val source = PrimitiveGenerator.createBox(2f, 2f, 2f)
+        val attributed = source.copy(
+            vertexColors = FloatArray(source.vertexCount * 4) { index -> (index % 4 + 1) / 5f },
+            weights = (0 until source.vertexCount).associateWith {
+                listOf(VertexWeight("root", 0.6f), VertexWeight("arm", 0.4f))
+            }
+        )
+
+        val inset = MeshOperations.insetFaces(attributed, setOf(0), 0.25f)
+        val subdivided = MeshOperations.subdivideSimple(attributed)
+
+        for (result in listOf(inset, subdivided)) {
+            assertEquals(result.vertexCount * 4, result.vertexColors?.size)
+            assertEquals(result.vertexCount, result.weights.size)
+            assertTrue(result.vertexColors!!.all { it.isFinite() })
+            for (vertexWeights in result.weights.values) {
+                assertEquals(1f, vertexWeights.sumOf { it.weight.toDouble() }.toFloat(), 1e-5f)
+                assertEquals(setOf("root", "arm"), vertexWeights.map { it.boneId }.toSet())
+            }
+        }
+    }
+
+    @Test
     fun extrudeFacesPreservesVertexColorsAndSkinWeights() {
         val source = PrimitiveGenerator.createBox(2f, 2f, 2f)
         val colored = source.copy(
