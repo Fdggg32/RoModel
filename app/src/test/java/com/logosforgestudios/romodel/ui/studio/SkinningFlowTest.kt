@@ -120,7 +120,7 @@ class SkinningFlowTest {
         assertEquals(2 * 64, glb.bytes(skin.getInt("inverseBindMatrices")).remaining())
         assertEquals(0, glb.node(cubeId).getInt("skin"))
 
-        val attributes = glb.json.getJSONArray("meshes").getJSONObject(0)
+        val attributes = glb.json.getJSONArray("meshes").getJSONObject(glb.node(cubeId).getInt("mesh"))
             .getJSONArray("primitives").getJSONObject(0).getJSONObject("attributes")
         val joints = glb.bytes(attributes.getInt("JOINTS_0"))
         val weights = glb.bytes(attributes.getInt("WEIGHTS_0"))
