@@ -1758,12 +1758,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             val workingCopy = currentScene.deepCopy()
             val workingBones = workingCopy.nodes.filter { it.type == NodeType.BONE }
             val targetIds = targetMeshes.map { it.id }.toSet()
-            for (meshNode in workingCopy.nodes) {
+            val updatedNodes = workingCopy.nodes.map { meshNode ->
                 if (meshNode.id in targetIds && meshNode.mesh != null) {
                     RiggingEngine.autoBindWeights(meshNode, workingBones, workingCopy)
+                } else {
+                    meshNode
                 }
             }
-            workingCopy
+            workingCopy.copy(nodes = updatedNodes)
         }
     }
 
