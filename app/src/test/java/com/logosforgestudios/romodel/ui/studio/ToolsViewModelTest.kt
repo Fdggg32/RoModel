@@ -84,6 +84,9 @@ class ToolsViewModelTest {
         val meshId = state.selectedNodeId!!
         vm.addPrimitive("r6rig")
 
+        // Select the standalone cube explicitly; selecting the R6 root targets
+        // only meshes inside that rig hierarchy.
+        vm.selectNode(meshId)
         vm.autoBindSelectedRig()
 
         val boundMesh = state.scene.findNode(meshId)!!.mesh!!
