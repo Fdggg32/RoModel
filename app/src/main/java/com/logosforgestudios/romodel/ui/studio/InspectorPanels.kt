@@ -279,10 +279,18 @@ private fun nodeDisplayIcon(node: SceneNode, isExpanded: Boolean, hasChildren: B
     }
 
 @Composable
+private fun PanelClose(onClose: () -> Unit) {
+    IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
+        Icon(Icons.Rounded.Close, contentDescription = "إغلاق اللوحة", modifier = Modifier.size(20.dp))
+    }
+}
+
+@Composable
 fun HierarchyExplorerPanel(
     state: StudioUiState,
     viewModel: StudioViewModel,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClose: () -> Unit
 ) {
     val nodes = state.scene.nodes
     val postProcess = state.scene.postProcess
@@ -302,11 +310,11 @@ fun HierarchyExplorerPanel(
         tonalElevation = 1.dp
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Compact Panel Header
+            // Keep the count and dismiss action on the same row.
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                    .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -329,9 +337,10 @@ fun HierarchyExplorerPanel(
                 }
                 Text(
                     text = "${nodes.size}",
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                PanelClose(onClose)
             }
 
             // Compact Search Bar
@@ -450,7 +459,7 @@ private fun CompactSearchBar(
         shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-        modifier = modifier.height(30.dp)
+        modifier = modifier.height(42.dp)
     ) {
         Row(
             modifier = Modifier
@@ -566,7 +575,7 @@ private fun PostProcessRootRow(
         ),
         modifier = Modifier
             .fillMaxWidth()
-            .height(34.dp)
+            .height(42.dp)
             .clip(RoundedCornerShape(9.dp))
             .clickable(onClick = onSelect)
     ) {
@@ -664,13 +673,13 @@ private fun CompactHierarchyNodeRow(
                 Color.Transparent
             },
             border = if (selected) {
-                BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f))
+                BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.75f))
             } else {
                 null
             },
             modifier = Modifier
                 .fillMaxWidth()
-                .height(34.dp)
+                .height(42.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .clickable(onClick = onSelect)
         ) {
@@ -864,7 +873,7 @@ private fun MiniActionIconPill(
         shape = RoundedCornerShape(7.dp),
         color = bg,
         modifier = modifier
-            .height(24.dp)
+            .height(42.dp)
             .clip(RoundedCornerShape(7.dp))
             .combinedClickable(
                 onClick = onClick,
@@ -876,7 +885,7 @@ private fun MiniActionIconPill(
                 imageVector = icon,
                 contentDescription = label,
                 tint = fg,
-                modifier = Modifier.size(13.dp)
+                modifier = Modifier.size(18.dp)
             )
         }
     }
@@ -903,7 +912,7 @@ private fun MiniActionPill(
         onClick = onClick,
         shape = RoundedCornerShape(6.dp),
         color = bg,
-        modifier = modifier.height(22.dp)
+        modifier = modifier.size(42.dp)
     ) {
         Box(
             contentAlignment = Alignment.Center,
@@ -911,7 +920,7 @@ private fun MiniActionPill(
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 17.sp),
                 fontWeight = FontWeight.SemiBold,
                 color = fg,
                 maxLines = 1
@@ -928,10 +937,14 @@ private fun MiniActionPill(
 fun InspectorPanel(
     state: StudioUiState,
     viewModel: StudioViewModel,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClose: () -> Unit
 ) {
     CompositionLocalProvider(LocalSliderGesture provides viewModel::setSliderActive) {
-        InspectorPanelContent(state, viewModel, modifier)
+        // Reset scroll and section defaults only when switching panel destinations.
+        androidx.compose.runtime.key(state.activeTab, state.postProcessSelected) {
+            InspectorPanelContent(state, viewModel, modifier, onClose)
+        }
     }
 }
 
@@ -939,7 +952,8 @@ fun InspectorPanel(
 private fun InspectorPanelContent(
     state: StudioUiState,
     viewModel: StudioViewModel,
-    modifier: Modifier
+    modifier: Modifier,
+    onClose: () -> Unit
 ) {
     val selectedNode = remember(state.scene.nodes, state.selectedNodeId, state.sceneVersion) {
         state.selectedNodeId?.let { id -> state.scene.findNode(id) }
@@ -947,8 +961,9 @@ private fun InspectorPanelContent(
     var renamingNode by remember { mutableStateOf<SceneNode?>(null) }
     var reparentingNode by remember { mutableStateOf<SceneNode?>(null) }
 
+    val materialFirst = state.activeTab == InspectorTab.MATERIAL && selectedNode?.type == NodeType.MESH
     val subtitleLabel = when {
-        state.postProcessSelected -> "المؤثرات"
+        state.postProcessSelected -> if (state.scene.postProcess.enabled) "مفعّلة" else "متوقفة"
         selectedNode != null -> selectedNode.name
         else -> "لا يوجد تحديد"
     }
@@ -963,7 +978,7 @@ private fun InspectorPanelContent(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -984,7 +999,7 @@ private fun InspectorPanelContent(
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "الخصائص",
+                            text = if (state.postProcessSelected) "المؤثرات" else "الخصائص",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -1008,6 +1023,7 @@ private fun InspectorPanelContent(
                         }
                     )
                 }
+                PanelClose(onClose)
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
@@ -1034,8 +1050,8 @@ private fun InspectorPanelContent(
                         CollapsibleSection(
                             title = "النحت",
                             icon = Icons.Rounded.Brush,
-                            initiallyExpanded = true,
-                            autoExpandTrigger = true
+                            initiallyExpanded = !materialFirst,
+                            autoExpandTrigger = !materialFirst
                         ) {
                             SculptSectionContent(
                                 selectedNode = selectedNode,
@@ -1062,7 +1078,7 @@ private fun InspectorPanelContent(
                             CollapsibleSection(
                                 title = "المادة",
                                 icon = Icons.Rounded.Palette,
-                                initiallyExpanded = false
+                                initiallyExpanded = materialFirst
                             ) {
                                 MaterialSectionContent(
                                     selectedNode = selectedNode,
@@ -1083,7 +1099,7 @@ private fun InspectorPanelContent(
                         CollapsibleSection(
                             title = "الموضع والحجم",
                             icon = Icons.Rounded.Tune,
-                            initiallyExpanded = true
+                            initiallyExpanded = !materialFirst
                         ) {
                             TransformSectionContent(
                                 selectedNode = selectedNode,
@@ -2560,14 +2576,14 @@ private fun UnlimitedAxisRow(
                 enabled = enabled,
                 shape = RoundedCornerShape(6.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier.size(40.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Rounded.Remove,
                         contentDescription = "تقليل $axis",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(13.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -2582,7 +2598,7 @@ private fun UnlimitedAxisRow(
                 ),
                 modifier = Modifier
                     .weight(1f)
-                    .height(26.dp)
+                    .height(40.dp)
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
@@ -2632,14 +2648,14 @@ private fun UnlimitedAxisRow(
                 enabled = enabled,
                 shape = RoundedCornerShape(6.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier.size(40.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Rounded.Add,
                         contentDescription = "زيادة $axis",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(13.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -2682,7 +2698,7 @@ private fun UnlimitedAxisRow(
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(20.dp)
+                .height(32.dp)
         )
     }
 }

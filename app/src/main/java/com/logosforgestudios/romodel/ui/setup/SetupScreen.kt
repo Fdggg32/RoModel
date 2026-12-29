@@ -370,17 +370,16 @@ private fun SetupSideRail(
                         modifier = Modifier.size(48.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.ViewInAr,
-                                contentDescription = "RoModel",
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(28.dp)
+                            androidx.compose.foundation.Image(
+                                painter = androidx.compose.ui.res.painterResource(com.logosforgestudios.romodel.R.drawable.ic_romodel_launcher),
+                                contentDescription = null,
+                                modifier = Modifier.size(48.dp)
                             )
                         }
                     }
                     Column {
                         Text(
-                            text = "RoModel",
+                            text = "VORIX Studio",
                             style = MaterialTheme.typography.headlineMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )

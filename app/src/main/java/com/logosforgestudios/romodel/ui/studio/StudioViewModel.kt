@@ -1878,7 +1878,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setInspectorTab(tab: InspectorTab) {
-        _uiState.update { it.copy(activeTab = tab, inspectorExpanded = true) }
+        _uiState.update { it.copy(activeTab = tab, inspectorExpanded = true, postProcessSelected = tab == InspectorTab.POST_FX) }
     }
 
     fun toggleInspector() {
