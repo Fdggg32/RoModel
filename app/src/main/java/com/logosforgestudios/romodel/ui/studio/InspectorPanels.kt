@@ -941,7 +941,10 @@ fun InspectorPanel(
     onClose: () -> Unit
 ) {
     CompositionLocalProvider(LocalSliderGesture provides viewModel::setSliderActive) {
-        InspectorPanelContent(state, viewModel, modifier, onClose)
+        // Reset scroll and section defaults only when switching panel destinations.
+        androidx.compose.runtime.key(state.activeTab, state.postProcessSelected) {
+            InspectorPanelContent(state, viewModel, modifier, onClose)
+        }
     }
 }
 
@@ -958,6 +961,7 @@ private fun InspectorPanelContent(
     var renamingNode by remember { mutableStateOf<SceneNode?>(null) }
     var reparentingNode by remember { mutableStateOf<SceneNode?>(null) }
 
+    val materialFirst = state.activeTab == InspectorTab.MATERIAL && selectedNode?.type == NodeType.MESH
     val subtitleLabel = when {
         state.postProcessSelected -> if (state.scene.postProcess.enabled) "مفعّلة" else "متوقفة"
         selectedNode != null -> selectedNode.name
@@ -1046,8 +1050,8 @@ private fun InspectorPanelContent(
                         CollapsibleSection(
                             title = "النحت",
                             icon = Icons.Rounded.Brush,
-                            initiallyExpanded = true,
-                            autoExpandTrigger = true
+                            initiallyExpanded = !materialFirst,
+                            autoExpandTrigger = !materialFirst
                         ) {
                             SculptSectionContent(
                                 selectedNode = selectedNode,
@@ -1074,7 +1078,7 @@ private fun InspectorPanelContent(
                             CollapsibleSection(
                                 title = "المادة",
                                 icon = Icons.Rounded.Palette,
-                                initiallyExpanded = false
+                                initiallyExpanded = materialFirst
                             ) {
                                 MaterialSectionContent(
                                     selectedNode = selectedNode,
@@ -1095,7 +1099,7 @@ private fun InspectorPanelContent(
                         CollapsibleSection(
                             title = "الموضع والحجم",
                             icon = Icons.Rounded.Tune,
-                            initiallyExpanded = true
+                            initiallyExpanded = !materialFirst
                         ) {
                             TransformSectionContent(
                                 selectedNode = selectedNode,

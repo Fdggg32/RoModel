@@ -6,6 +6,11 @@ import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.Composable
+import com.logosforgestudios.romodel.engine.scene.StudioSettings
+import com.logosforgestudios.romodel.ui.hub.ProjectHubScreen
+import com.logosforgestudios.romodel.ui.settings.SettingsScreen
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
@@ -62,6 +67,34 @@ class StudioUiTest {
     @Test fun timelineCanMeasureAndResizeInAnArabicLandscapeWindow() {
         val vm = newViewModel()
         vm.addPrimitive("Cube")
+        measureArabicWindow(listOf(IntSize(312, 256), IntSize(768, 194), IntSize(850, 386))) { modifier ->
+            RuTimeline(vm.uiState.value, vm, 1, {}, {}, modifier)
+        }
+    }
+
+    @Test fun sidePanelsFitInLandscapeDocks() {
+        val vm = newViewModel()
+        vm.addPrimitive("Cube")
+        val sizes = listOf(IntSize(258, 244), IntSize(272, 318))
+        measureArabicWindow(sizes) { HierarchyExplorerPanel(vm.uiState.value, vm, it) {} }
+        measureArabicWindow(sizes) { InspectorPanel(vm.uiState.value, vm, it) {} }
+        vm.selectPostProcess()
+        measureArabicWindow(sizes) { InspectorPanel(vm.uiState.value, vm, it) {} }
+    }
+
+    @Test fun hubAndSettingsMeasureAtPhoneAndTabletWidths() {
+        val sizes = listOf(IntSize(640, 320), IntSize(850, 386), IntSize(1080, 600))
+        measureArabicWindow(sizes) { modifier ->
+            Box(modifier) {
+                ProjectHubScreen(StudioSettings(), {}, {}, onImportFile = { _, _ -> error("Unexpected import") })
+            }
+        }
+        measureArabicWindow(sizes) { modifier ->
+            Box(modifier) { SettingsScreen(StudioSettings(), {}, {}) }
+        }
+    }
+
+    private fun measureArabicWindow(sizes: List<IntSize>, render: @Composable (Modifier) -> Unit) {
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         try {
             val activity = controller.get()
@@ -69,14 +102,13 @@ class StudioUiTest {
             activity.setContent {
                 RoModelTheme {
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                        RuTimeline(vm.uiState.value, vm, 1, {}, {},
-                            Modifier.fillMaxSize().onSizeChanged { measured = it })
+                        render(Modifier.fillMaxSize().onSizeChanged { measured = it })
                     }
                 }
             }
             shadowOf(Looper.getMainLooper()).idle()
             val content = activity.findViewById<View>(android.R.id.content)
-            for (size in listOf(IntSize(312, 256), IntSize(768, 192), IntSize(850, 386))) {
+            for (size in sizes) {
                 content.measure(View.MeasureSpec.makeMeasureSpec(size.width, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(size.height, View.MeasureSpec.EXACTLY))
                 content.layout(0, 0, size.width, size.height)

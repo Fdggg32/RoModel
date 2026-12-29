@@ -41,6 +41,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -262,20 +263,29 @@ fun StudioScreen(
         viewModel.showTooltip("المنظر: " + viewName)
     }
     val panelOpen = showHierarchy || state.inspectorExpanded
-    val compactBar = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 880
-    val bottomSpace = if (state.timelineExpanded) 160.dp else 12.dp
+    val selectedNode = state.selectedNodeId?.let { state.scene.findNode(it) }
+    val hasMesh = selectedNode?.type == com.logosforgestudios.romodel.engine.scene.NodeType.MESH
     val openTab: (InspectorTab) -> Unit = {
         if (state.timelineExpanded) viewModel.toggleTimeline()
+        colorOpen = false
         showHierarchy = false
         viewModel.setInspectorTab(it)
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .clipToBounds()
             .background(Color.Black)
     ) {
+        val compactBar = maxWidth < 880.dp
+        val splitWidth = ((maxWidth - 12.dp) * 0.48f).coerceAtLeast(296.dp).coerceAtMost(maxWidth)
+        // Two toolbar rows, two dividers, ruler, summary and the selected track.
+        val dockHeight = ((maxHeight - 6.dp) * 0.48f).coerceAtLeast(194.dp).coerceAtMost(maxHeight * 0.56f)
+        val splitOpen = state.timelineExpanded && timelineMode == 1
+        val leftInset = if (splitOpen) splitWidth + 12.dp else 6.dp
+        val rightInset = if (panelOpen) (if (showHierarchy) 258.dp else 272.dp) + 72.dp else 66.dp
+        val bottomSpace = if (state.timelineExpanded && timelineMode == 0) dockHeight + 12.dp else 12.dp
         ViewportView(
             scene = state.scene,
             selectedNodeId = state.selectedNodeId,
@@ -326,7 +336,6 @@ fun StudioScreen(
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     RuScrollRow {
                         val tool = state.gizmoTool
-                        val selected = state.selectedNodeId != null
                         RuItem(Icons.Rounded.NearMe, "تحديد", { viewModel.setGizmoTool(GizmoTool.SELECT) }, active = tool == GizmoTool.SELECT)
                         RuItem(Icons.Rounded.OpenWith, "تحريك", { viewModel.setGizmoTool(GizmoTool.MOVE) }, active = tool == GizmoTool.MOVE)
                         RuItem(Icons.Rounded.OpenInFull, "تحجيم", { viewModel.setGizmoTool(GizmoTool.SCALE) }, active = tool == GizmoTool.SCALE)
@@ -343,8 +352,13 @@ fun StudioScreen(
                         }, active = state.snapToGrid)
                         RuItem(Icons.Rounded.CenterFocusStrong, "تركيز", onFrameCamera)
                         RuDivider()
-                        RuItem(Icons.Rounded.Palette, "اللون", { colorOpen = !colorOpen }, active = colorOpen, enabled = selected)
-                        RuItem(Icons.Rounded.Texture, "المادة", { openTab(InspectorTab.MATERIAL) }, enabled = selected)
+                        RuItem(Icons.Rounded.Palette, "اللون", {
+                            if (state.timelineExpanded) viewModel.toggleTimeline()
+                            colorOpen = !colorOpen
+                        }, active = colorOpen && hasMesh, enabled = hasMesh)
+                        RuItem(Icons.Rounded.Texture, "المادة", { openTab(InspectorTab.MATERIAL) },
+                            active = state.inspectorExpanded && !state.postProcessSelected && state.activeTab == InspectorTab.MATERIAL && hasMesh,
+                            enabled = hasMesh)
                         RuItem(if (state.showGrid) Icons.Rounded.GridOn else Icons.Rounded.GridOff, "الأرضية", { viewModel.toggleGrid() }, active = state.showGrid)
                         RuItem(Icons.Rounded.Contrast, "تظليل", {
                             val index = SHADING_PILLS.indexOfFirst { it.mode == state.shadingMode }
@@ -365,7 +379,7 @@ fun StudioScreen(
         Box(
             modifier = Modifier
                 .align(AbsoluteAlignment.TopLeft)
-                .padding(top = 64.dp, start = 6.dp, end = 6.dp)
+                .absolutePadding(top = 64.dp, left = leftInset, right = 6.dp)
         ) {
             ModeSelectorPill(
                 mode = state.interactionMode,
@@ -387,7 +401,7 @@ fun StudioScreen(
                             onPlay = { viewModel.togglePlay() },
                             onStats = { statsExpanded = !statsExpanded }
                         )
-                        if (settings.showStatsOverlay && statsExpanded) PerfPanel()
+                        if (settings.showStatsOverlay && statsExpanded && state.statusMessage.isNullOrBlank()) PerfPanel()
                     }
                 }
             }
@@ -399,7 +413,7 @@ fun StudioScreen(
         }
 
         androidx.compose.animation.AnimatedVisibility(
-            visible = !state.statusMessage.isNullOrBlank(),
+            visible = !state.statusMessage.isNullOrBlank() && !colorOpen,
             enter = fadeIn(tween(160)) + slideInVertically { -it },
             exit = fadeOut(tween(180)) + slideOutVertically { -it },
             modifier = Modifier
@@ -413,7 +427,7 @@ fun StudioScreen(
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = bottomSpace, start = 12.dp, end = 12.dp)
+                .absolutePadding(bottom = bottomSpace, left = leftInset, right = rightInset)
         ) {
             if (isEditMode) {
                 EditModeActionBar(
@@ -495,6 +509,7 @@ fun StudioScreen(
             },
             onTimeline = {
                 if (!state.timelineExpanded) {
+                    colorOpen = false
                     showHierarchy = false
                     if (state.inspectorExpanded) viewModel.toggleInspector()
                 }
@@ -515,7 +530,6 @@ fun StudioScreen(
         )
 
         // Actions for the selected object, sliding up from the bottom
-        val selectedNode = state.selectedNodeId?.let { state.scene.findNode(it) }
         val barMemory = remember { arrayOf(selectedNode) }
         if (selectedNode != null) barMemory[0] = selectedNode
         androidx.compose.animation.AnimatedVisibility(
@@ -553,7 +567,7 @@ fun StudioScreen(
         }
 
         androidx.compose.animation.AnimatedVisibility(
-            visible = colorOpen && state.selectedNodeId != null,
+            visible = colorOpen && hasMesh,
             enter = fadeIn(tween(180)) + slideInVertically(tween(220, easing = LinearOutSlowInEasing)) { -it / 3 },
             exit = fadeOut(tween(140)) + slideOutVertically(tween(160)) { -it / 3 },
             modifier = Modifier.align(Alignment.TopCenter).padding(top = 62.dp)
@@ -584,10 +598,14 @@ fun StudioScreen(
                 onMode = { timelineMode = it },
                 onClose = { viewModel.toggleTimeline() },
                 modifier = when (timelineMode) {
-                    1 -> Modifier.fillMaxWidth(0.48f).fillMaxHeight()
+                    1 -> Modifier.width(splitWidth).fillMaxHeight()
                     2 -> Modifier.fillMaxSize()
-                    else -> Modifier.fillMaxWidth().fillMaxHeight(0.52f)
-                }.padding(top = when (timelineMode) { 1 -> 64.dp; 2 -> 6.dp; else -> 0.dp })
+                    else -> Modifier.fillMaxWidth().height(dockHeight)
+                }.padding(top = when (timelineMode) {
+                    1 -> 64.dp
+                    2 -> 6.dp
+                    else -> 0.dp
+                })
             )
         }
 
@@ -1584,8 +1602,8 @@ private fun EditModeActionBar(
                     label = action.label,
                     active = false,
                     tintOverride = MaterialTheme.colorScheme.primary,
-                    sizeDp = 32,
-                    iconSizeDp = 17,
+                    sizeDp = 44,
+                    iconSizeDp = 21,
                     onClick = { onMeshOp(action.opId) },
                     onShowTooltip = onShowTooltip
                 )
@@ -1611,7 +1629,7 @@ private fun SculptQuickActionBar(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f))
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+            modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -1619,8 +1637,8 @@ private fun SculptQuickActionBar(
                 icon = RoModelIcons.Subdivide,
                 label = "تقسيم المجسم (تفاصيل أكثر)",
                 tintOverride = MaterialTheme.colorScheme.primary,
-                sizeDp = 34,
-                iconSizeDp = 18,
+                sizeDp = 44,
+                iconSizeDp = 21,
                 onClick = onSubdivide,
                 onShowTooltip = onShowTooltip
             )
@@ -1629,8 +1647,8 @@ private fun SculptQuickActionBar(
                 label = if (invert) "الفرشاة: طرح (-)" else "الفرشاة: إضافة (+)",
                 active = invert,
                 useSecondaryAccent = true,
-                sizeDp = 34,
-                iconSizeDp = 18,
+                sizeDp = 44,
+                iconSizeDp = 21,
                 onClick = onToggleInvert,
                 onShowTooltip = onShowTooltip
             )
@@ -1638,16 +1656,16 @@ private fun SculptQuickActionBar(
                 icon = RoModelIcons.Mirror,
                 label = if (symmetryX) "تناظر X: مفعل" else "تناظر X: متوقف",
                 active = symmetryX,
-                sizeDp = 34,
-                iconSizeDp = 18,
+                sizeDp = 44,
+                iconSizeDp = 21,
                 onClick = onToggleSymmetryX,
                 onShowTooltip = onShowTooltip
             )
             StudioTooltipIconButton(
                 icon = Icons.AutoMirrored.Rounded.Undo,
                 label = "تراجع عن النحت",
-                sizeDp = 34,
-                iconSizeDp = 18,
+                sizeDp = 44,
+                iconSizeDp = 21,
                 onClick = onUndo,
                 onShowTooltip = onShowTooltip
             )

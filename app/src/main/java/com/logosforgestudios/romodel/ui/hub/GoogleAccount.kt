@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
@@ -324,8 +325,10 @@ internal fun GoogleAccountChip(onMessage: (String) -> Unit, onRestored: () -> Un
     Box {
         Row(
             modifier = Modifier
-                .height(34.dp)
-                .background(Color(0xFF2B2D33), RoundedCornerShape(17.dp))
+                .height(44.dp)
+                .widthIn(max = 132.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color(0xFF233146))
                 .clickable(onClick = onTap)
                 .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -341,6 +344,7 @@ internal fun GoogleAccountChip(onMessage: (String) -> Unit, onRestored: () -> Un
             }
             Text(
                 text = if (busy) "لحظة..." else if (signedIn) userName else "دخول Google",
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 color = Color.White,
                 fontSize = 13.sp,
                 maxLines = 1

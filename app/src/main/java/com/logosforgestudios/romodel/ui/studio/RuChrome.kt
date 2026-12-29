@@ -113,7 +113,7 @@ internal fun RuItem(
     val shape = RoundedCornerShape(10.dp)
     Column(
         modifier = Modifier
-            .widthIn(min = 48.dp)
+            .widthIn(min = 48.dp, max = if (compact) 48.dp else 76.dp)
             .height(48.dp)
             .clip(shape)
             .background(when {

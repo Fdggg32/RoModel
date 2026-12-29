@@ -107,7 +107,7 @@ private fun TlChip(label: String, onClick: () -> Unit) {
         modifier = Modifier
             .height(36.dp)
             .clip(RoundedCornerShape(8.dp))
-            .background(Ru.line.copy(alpha = 0.12f))
+            .background(Ru.line.copy(alpha = 0.65f))
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center
@@ -163,6 +163,7 @@ internal fun RuTimeline(
         else tracks.filter { it.nodeId == id }.flatMap { t -> t.keyframes.map { (it.timeSec * fps).roundToInt() } }.distinct()
     }
     var durationText by remember { mutableStateOf<String?>(null) }
+    var showKeyHelp by remember { mutableStateOf(false) }
     val scroll = rememberScrollState()
 
     RuLtr {
@@ -184,7 +185,8 @@ internal fun RuTimeline(
                     TlButton(Icons.Rounded.FastForward, "المفتاح التالي", { viewModel.setFrame((keyFrames.firstOrNull { it > frame } ?: total).toFloat()) })
                     TlButton(Icons.Rounded.SkipNext, "للنهاية", { viewModel.setFrame(total.toFloat()) })
                     TlButton(Icons.Rounded.Repeat, "تكرار", { viewModel.toggleClipLoop() }, active = clip?.loop != false)
-                    TlMenu("⋯", listOf<Pair<String, () -> Unit>>(
+                    TlMenu("خيارات ▾", listOf<Pair<String, () -> Unit>>(
+                        "طريقة إضافة المفاتيح" to { showKeyHelp = true },
                         "تغيير المدة" to { durationText = total.toString() },
                         "أسرع مرتين" to { viewModel.scaleClipTime(0.5f) },
                         "أبطأ مرتين" to { viewModel.scaleClipTime(2f) },
@@ -229,7 +231,7 @@ internal fun RuTimeline(
                                     if (id == null) {
                                         TlButton(Icons.Rounded.Add, "إضافة مفتاح", { viewModel.insertKeyframe() })
                                     } else {
-                                        TlMenu("⋯", listOf<Pair<String, () -> Unit>>(
+                                        TlMenu("•••", listOf<Pair<String, () -> Unit>>(
                                             "إضافة مفتاح" to { viewModel.selectNode(id); viewModel.insertKeyframe() },
                                             "حذف المفتاح الحالي" to { viewModel.selectNode(id); viewModel.deleteKeyframe() },
                                             "حذف كل مفاتيحه" to { viewModel.selectNode(id); viewModel.clearNodeKeys() }
@@ -267,6 +269,15 @@ internal fun RuTimeline(
                 })
             }
         }
+    }
+
+    if (showKeyHelp) {
+        AlertDialog(
+            onDismissRequest = { showKeyHelp = false },
+            title = { Text("إضافة مفاتيح التحريك") },
+            text = { Text("حدّد مجسمًا واضغط «+ مفتاح». حرّك مؤشر الوقت، ثم غيّر موضع المجسم واضغط «+ مفتاح» مرة أخرى. اضغط تشغيل لمعاينة الحركة.") },
+            confirmButton = { TextButton(onClick = { showKeyHelp = false }) { Text("حسنًا") } }
+        )
     }
 
     val editing = durationText
