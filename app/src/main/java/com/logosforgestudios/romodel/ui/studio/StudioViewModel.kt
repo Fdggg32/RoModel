@@ -189,6 +189,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     )
     val uiState: StateFlow<StudioUiState> = _uiState.asStateFlow()
 
+    /** Optional hook registered by the active viewport to frame the camera on demand. */
+    var onFrameCameraRequest: (() -> Unit)? = null
+
     // -------------------------------------------------------------------------
     // Project Persistence
     // -------------------------------------------------------------------------

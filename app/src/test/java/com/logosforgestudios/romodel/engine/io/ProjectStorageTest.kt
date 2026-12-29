@@ -148,4 +148,47 @@ class ProjectStorageTest {
         ProjectStorage.deleteProject(app, id)
         assertTrue(!legacy.exists())
     }
+
+    @Test
+    fun cloudArchiveRestoresTextureWithoutOriginalAndSkipsOlderVersions() {
+        val scene = create()
+        val id = scene.metadata.id
+        val source = File(ProjectStorage.texturesDir(app), "initial.png")
+        source.parentFile!!.mkdirs()
+        val bitmap = android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888)
+        source.outputStream().use { assertTrue(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) }
+        val image = source.readBytes()
+        val uri = android.net.Uri.fromFile(source).toString()
+        val nodes = scene.nodes.map { it.copy(material = it.material.copy(albedoTextureUri = uri)) }
+        ProjectStorage.saveProject(app, scene.copy(nodes = nodes))
+        val file = ProjectStorage.projectFile(app, id)
+        val archive = ProjectBackup.pack(app, file)
+        assertEquals(1, org.json.JSONObject(archive.toString(Charsets.UTF_8))
+            .getJSONObject("embeddedTextureFiles").length())
+        assertTrue(source.delete())
+        ProjectStorage.deleteProject(app, id)
+        assertTrue(ProjectBackup.restore(app, id, archive))
+        val restored = ProjectStorage.loadProject(app, id)!!
+        val local = android.net.Uri.parse(restored.nodes.first().material.albedoTextureUri!!)
+        assertArrayEquals(image, File(local.path!!).readBytes())
+        assertTrue(!file.readText().contains("embeddedTextureFiles"))
+        val old = org.json.JSONObject(archive.toString(Charsets.UTF_8))
+        old.getJSONObject("metadata").put("modifiedAtEpochMs", 1L)
+        val before = file.readBytes()
+        assertTrue(!ProjectBackup.restore(app, id, old.toString().toByteArray()))
+        assertArrayEquals(before, file.readBytes())
+    }
+
+    @Test
+    fun cloudRestoreRefusesBrokenSceneWithoutReplacingLocal() {
+        val id = create().metadata.id
+        val file = ProjectStorage.projectFile(app, id)
+        val before = file.readBytes()
+        val broken = org.json.JSONObject(file.readText())
+        broken.remove("nodes")
+        assertThrows(org.json.JSONException::class.java) {
+            ProjectBackup.restore(app, id, broken.toString().toByteArray())
+        }
+        assertArrayEquals(before, file.readBytes())
+    }
 }
