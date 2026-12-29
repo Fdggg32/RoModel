@@ -1,0 +1,53 @@
+"""Optional. Bake Arabic labels into a single alpha atlas with Pillow + libraqm.
+Install fonts-noto-core on Linux. The generated texture is committed, so CI needs no fonts.
+"""
+from pathlib import Path
+from PIL import Image, ImageFont, ImageDraw
+import itertools, struct
+
+root = Path(__file__).resolve().parent.parent
+words = """VORIX|RUST|X|Y|Z|OBJ|3D|+|-|.|/|%|مكعب|كرة|أسطوانة|مخروط|حلقة|سطح|هرم|كبسولة
+مدار|تحريك|تدوير|تحجيم|نحت|إضافة|حفظ|تم الحفظ|تعذّر الحفظ|تعذّر فتح المشروع|مشروع|المشاريع|جديد|فتح|حالي
+إضافة مجسم|العناصر|الخامة|التحريك|الشبكة|اللون|لامع|مطفي|تثبيت على الأرض|حر|الكل|رفع|خفض|نسخ|حذف|تحديد|تركيز|بدون تحديد
+تشغيل|إيقاف|تسجيل البداية|تسجيل النهاية|البداية|النهاية|مسح الحركة|سجّل وضع البداية والنهاية|تم تسجيل الوضع|تصدير المجسمات
+تم التصدير إلى التنزيلات|تعذّر التصدير|يتطلب أندرويد ١٠|لا توجد مجسمات ظاهرة|وصلت إلى حد المجسمات|المساعدة|طريقة الاستخدام
+اسحب في الفراغ لتدوير الكاميرا|قرّب بإصبعين أو اسحبهما لنقل المشهد|اختر أداة ثم اسحب فوق المجسم|اضغط على مجسم لتحديده|الحفظ تلقائي على هذا الجهاز
+اختر مجسمًا أولًا|اضغط على مجسم أو أضف واحدًا|لقطات الحركة|المشهد|معاينة|إغلاق|المجسمات|إعادة الضبط|تمت الاستعادة|ابدأ بمشهد فارغ
+منظور|الفرشاة|المحور|الملفات|عرض|للتقريب|عودة|محلي|السطح|تم النسخ|الموضع|الدوران|الحجم|لون المجسم|الحد الأقصى|خطأ في العرض"""
+labels=list(dict.fromkeys(words.replace("\n","|").split("|")+list("0123456789")))
+fonts = [ImageFont.truetype("/usr/share/fonts/truetype/noto/NotoSans"+name+".ttf",40) for name in ("-Bold","Arabic-Regular")]
+W,H=1024,2048
+atlas=Image.new("L",(W,H))
+draw=ImageDraw.Draw(atlas)
+draw.rectangle((0,0,3,3),fill=255)
+entries=[]
+x,y,row=6,1,0
+for word in labels:
+    ar=not word.isascii()
+    font=fonts[ar]
+    bbox=font.getbbox(word,anchor="ls")
+    w,h=bbox[2]-bbox[0]+4,bbox[3]-bbox[1]+4
+    if x+w>=W: x,y,row=1,y+row+2,0
+    assert w<W and y+h<H
+    draw.text((x+2-bbox[0],y+2-bbox[1]),word,255,font=font,anchor="ls")
+    entries.append((word,x,y,w,h,bbox[1]-2))
+    row=max(row,h)
+    x+=w+2
+data=bytearray(struct.pack("<HHH",W,H,len(entries)))
+for text,x,y,w,h,top in entries:
+    raw=text.encode()
+    data+=struct.pack("<HHHHhB",x,y,w,h,top,len(raw))+raw
+# PackBits-style rows with repeated values for empty space.
+pixels=atlas.tobytes()
+i=0
+while i<len(pixels):
+    j=i+1
+    while j<min(i+128,len(pixels)) and pixels[j]==pixels[i]: j+=1
+    if j-i>=3: data+=bytes((127+j-i,pixels[i]))
+    else:
+        j=i+1
+        while j<min(i+128,len(pixels)) and not (j+2<len(pixels) and pixels[j]==pixels[j+1]==pixels[j+2]): j+=1
+        data+=bytes((j-i-1,))+pixels[i:j]
+    i=j
+(root/"assets/labels.rle").write_bytes(data)
+print(len(labels),"labels", y+row, "rows",len(data),"bytes")

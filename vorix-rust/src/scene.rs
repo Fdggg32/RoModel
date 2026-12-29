@@ -1,0 +1,303 @@
+use crate::mesh::{Mesh, Shape};
+use glam::{vec3, EulerRot, Mat4, Quat, Vec2, Vec3};
+use serde::{Deserialize, Serialize};
+use std::{
+    fmt::Write as _,
+    fs,
+    io::{self, Write},
+    path::Path,
+    sync::Arc,
+};
+pub const MAX: usize = 40;
+pub const COLORS: [u32; 12] = [
+    0x62aaff, 0x38decb, 0x85dd94, 0xf5d36b, 0xff9160, 0xfb697b, 0xce83ff, 0x987efa, 0xe4ebf4,
+    0x8ca3ba, 0x455470, 0x212a3c,
+];
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+pub struct Pose {
+    pub pos: Vec3,
+    pub rot: Vec3,
+    pub scale: Vec3,
+}
+impl Pose {
+    pub fn matrix(self) -> Mat4 {
+        Mat4::from_scale_rotation_translation(
+            self.scale,
+            Quat::from_euler(EulerRot::YXZ, self.rot.y, self.rot.x, self.rot.z),
+            self.pos,
+        )
+    }
+    fn valid(&self) -> bool {
+        self.pos.is_finite()
+            && self.pos.abs().max_element() <= 100.0
+            && self.rot.is_finite()
+            && self.rot.abs().max_element() <= 10000.0
+            && self.scale.is_finite()
+            && self.scale.min_element() >= 0.05
+            && self.scale.max_element() <= 25.
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Node {
+    pub shape: Shape,
+    pub pose: Pose,
+    pub color: usize,
+    pub gloss: bool,
+    pub visible: bool,
+    pub keys: [Option<Pose>; 2],
+    pub sculpt: Option<Arc<Mesh>>,
+}
+
+impl Node {
+    pub fn new(shape: Shape, pos: Vec3, size: f32, color: usize) -> Self {
+        Self {
+            shape,
+            color,
+            pose: Pose {
+                pos,
+                rot: Vec3::ZERO,
+                scale: Vec3::splat(size),
+            },
+            gloss: false,
+            visible: true,
+            keys: [None, None],
+            sculpt: None,
+        }
+    }
+    pub fn mesh(&self) -> &Mesh {
+        self.sculpt
+            .as_deref()
+            .unwrap_or_else(|| self.shape.geometry())
+    }
+    pub fn sampled(&self, time: Option<f32>) -> Pose {
+        if let (Some(t), [Some(a), Some(b)]) = (time, self.keys) {
+            let t = t.clamp(0., 1.);
+            let f = t * t * (3. - 2. * t);
+            Pose {
+                pos: a.pos.lerp(b.pos, f),
+                rot: a.rot.lerp(b.rot, f),
+                scale: a.scale.lerp(b.scale, f),
+            }
+        } else {
+            self.pose
+        }
+    }
+    pub fn rest(&mut self) {
+        let model = self.pose.matrix();
+        let low = self
+            .mesh()
+            .points
+            .iter()
+            .map(|p| model.transform_point3(*p).y)
+            .fold(f32::INFINITY, f32::min);
+        self.pose.pos.y = (self.pose.pos.y - low).clamp(-100., 100.);
+    }
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub struct Camera {
+    pub yaw: f32,
+    pub pitch: f32,
+    pub dist: f32,
+    pub target: Vec3,
+}
+impl Default for Camera {
+    fn default() -> Self {
+        Self {
+            yaw: 0.55,
+            pitch: 0.43,
+            dist: 6.85,
+            target: vec3(0., 0.75, 0.),
+        }
+    }
+}
+impl Camera {
+    pub fn basis(self) -> (Vec3, Vec3, Vec3) {
+        let rot = Quat::from_rotation_y(self.yaw) * Quat::from_rotation_x(-self.pitch);
+        (rot * Vec3::X, rot * Vec3::Y, rot * Vec3::Z)
+    }
+    pub fn eye(self) -> Vec3 {
+        self.target + self.basis().2 * self.dist
+    }
+    pub fn vp(self, size: Vec2) -> Mat4 {
+        Mat4::perspective_rh_gl(0.78, size.x / size.y, 0.04, 250.)
+            * Mat4::look_at_rh(self.eye(), self.target, Vec3::Y)
+    }
+    pub fn project(self, size: Vec2, p: Vec3) -> Option<Vec2> {
+        let clip = self.vp(size) * p.extend(1.);
+        if clip.w <= 0.04 {
+            return None;
+        }
+        Some(
+            ((clip.truncate().truncate() / clip.w) * Vec2::new(0.5, -0.5) + Vec2::splat(0.5))
+                * size,
+        )
+    }
+    pub fn ray(self, size: Vec2, screen: Vec2) -> Vec3 {
+        let xy =
+            (screen / size * 2. - Vec2::ONE) * Vec2::new(size.x / size.y, -1.) * 0.39_f32.tan();
+        let (right, up, back) = self.basis();
+        (right * xy.x + up * xy.y - back).normalize()
+    }
+    pub fn units(self, height: f32) -> f32 {
+        2. * self.dist * 0.39_f32.tan() / height
+    }
+    pub fn pan(&mut self, delta: Vec2, height: f32) {
+        let (right, up, _) = self.basis();
+        self.target = (self.target + (up * delta.y - right * delta.x) * self.units(height))
+            .clamp(Vec3::splat(-100.), Vec3::splat(100.));
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize, Default)]
+pub struct Scene {
+    pub nodes: Vec<Node>,
+    pub selected: Option<usize>,
+    pub camera: Camera,
+}
+impl Scene {
+    pub fn demo() -> Self {
+        let mut cube = Node::new(Shape::Cube, Vec3::ZERO, 1.62, 0);
+        cube.pose.rot.y = -0.14;
+        cube.rest();
+        let mut ring = Node::new(Shape::Ring, vec3(-2.12, 0., 1.08), 1.2, 4);
+        ring.pose.rot = vec3(1.18, 0.98, 0.);
+        ring.gloss = true;
+        ring.rest();
+        let mut ball = Node::new(Shape::Sphere, vec3(2.0, 0., -1.05), 1.18, 8);
+        ball.rest();
+        Self {
+            nodes: vec![cube, ring, ball],
+            selected: Some(0),
+            ..Self::default()
+        }
+    }
+    pub fn active(&self) -> Option<&Node> {
+        self.selected.and_then(|i| self.nodes.get(i))
+    }
+    pub fn active_mut(&mut self) -> Option<&mut Node> {
+        self.selected.and_then(|i| self.nodes.get_mut(i))
+    }
+    pub fn pick(&self, size: Vec2, p: Vec2) -> Option<(usize, Vec3)> {
+        let dir = self.camera.ray(size, p);
+        let origin = self.camera.eye();
+        let mut hit = None;
+        let mut near = f32::INFINITY;
+        for (i, node) in self.nodes.iter().enumerate().filter(|(_, n)| n.visible) {
+            let inv = node.pose.matrix().inverse();
+            let (o, d) = (inv.transform_point3(origin), inv.transform_vector3(dir));
+            if let Some(t) = node.mesh().intersect(o, d) {
+                if t < near {
+                    hit = Some((i, o + d * t));
+                    near = t;
+                }
+            }
+        }
+        hit
+    }
+    pub fn focus(&mut self) {
+        if let Some(n) = self.active() {
+            let p = n.pose;
+            let radius = n
+                .mesh()
+                .points
+                .iter()
+                .map(|v| (*v * p.scale).length())
+                .fold(0., f32::max);
+            self.camera.dist = (radius * 4.1).clamp(1., 100.);
+            self.camera.target = p.pos;
+        } else {
+            self.camera = Camera::default()
+        }
+    }
+    pub fn obj(&self) -> String {
+        let mut text = String::from("# VORIX Rust - Y up\n");
+        let mut base = 1;
+        for (i, node) in self.nodes.iter().enumerate().filter(|(_, n)| n.visible) {
+            let model = node.pose.matrix();
+            let mesh = node.mesh();
+            writeln!(text, "o {:?}_{}", node.shape, i + 1).unwrap();
+            for p in &mesh.points {
+                let v = model.transform_point3(*p);
+                writeln!(text, "v {:.6} {:.6} {:.6}", v.x, v.y, v.z).unwrap();
+            }
+            for t in mesh.indices.chunks_exact(3) {
+                writeln!(
+                    text,
+                    "f {} {} {}",
+                    base + t[0] as usize,
+                    base + t[1] as usize,
+                    base + t[2] as usize
+                )
+                .unwrap();
+            }
+            base += mesh.points.len();
+        }
+        text
+    }
+    fn validate(&mut self) -> Result<(), String> {
+        let c = self.camera;
+        if self.nodes.len() > MAX
+            || self.selected.is_some_and(|i| i >= self.nodes.len())
+            || !c.yaw.is_finite()
+            || !(-1.51..=1.51).contains(&c.pitch)
+            || !(1.0..=100.).contains(&c.dist)
+            || !c.target.is_finite()
+            || c.target.abs().max_element() > 100.
+        {
+            return Err("invalid scene".into());
+        }
+        for n in &mut self.nodes {
+            if n.color >= COLORS.len()
+                || !n.pose.valid()
+                || !n.keys.iter().flatten().all(Pose::valid)
+            {
+                return Err("invalid transform".into());
+            }
+            if let Some(s) = n.sculpt.take() {
+                let base = n.shape.geometry();
+                if s.points.len() != base.points.len()
+                    || s.points
+                        .iter()
+                        .any(|p| !p.is_finite() || p.abs().max_element() > 4.)
+                {
+                    return Err("invalid mesh".into());
+                }
+                n.sculpt = Some(Arc::new(base.deformed(s.points.clone())));
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct FileData {
+    version: u32,
+    scene: Scene,
+}
+pub fn save(path: &Path, scene: &Scene) -> io::Result<()> {
+    let data = serde_json::to_vec(&FileData {
+        version: 1,
+        scene: scene.clone(),
+    })?;
+    let tmp = path.with_extension("tmp");
+    let mut file = fs::File::create(&tmp)?;
+    file.write_all(&data)?;
+    file.sync_all()?;
+    drop(file);
+    fs::rename(tmp, path)
+}
+pub fn load(path: &Path) -> Result<Scene, String> {
+    if fs::metadata(path).map_err(|e| e.to_string())?.len() > 8 * 1024 * 1024 {
+        return Err("too large".into());
+    }
+    let data = fs::read(path).map_err(|e| e.to_string())?;
+    let mut state: FileData = serde_json::from_slice(&data).map_err(|e| e.to_string())?;
+    if state.version != 1 {
+        return Err("unsupported format".into());
+    }
+    state.scene.validate()?;
+    Ok(state.scene)
+}

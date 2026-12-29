@@ -1,0 +1,30 @@
+# VORIX Rust · Android prototype
+
+A separate Rust editor module. It has its own Android application ID, private projects, and release artifact. The existing app and its data are independent. The only shared project configuration is module inclusion in the root settings.
+
+## تجربة المحرّر
+
+- افتح **VORIX Rust**. اختر مجسمًا باللمس واسحب في الفراغ لتدوير الكاميرا. حرّك إصبعين للتنقل أو باعد بينهما للتقريب. اضغط مؤشر الاتجاهات للعودة إلى المنظور الأول.
+- اختر تحريك أو تدوير أو تحجيم ثم اسحب فوق المجسم. يمكنك تقييد الحركة بمحور أو استخدام زري الزيادة والنقصان. في وضع النحت اسحب على السطح لرفعه أو خفضه.
+- افتح العناصر لإخفاء مجسم أو إظهاره، والخامة لاختيار اللون واللمعان. يضبط زر التثبيت ارتفاع المجسم ليصل أدنى رأس إلى الأرض.
+- للحركة سجّل البداية ثم أغلق اللوحة وحرّك المجسم. افتح اللوحة مجددًا وسجّل النهاية وشغّل المعاينة. أوقفها بالزر الجانبي. المعاينة تتنقل بين وضعين ولا تستبدل الوضع المحفوظ.
+- افتح القائمة من أعلى اليسار للتبديل بين ثلاثة مشاريع محلية أو تصدير المجسمات الظاهرة بصيغة OBJ إلى التنزيلات على أندرويد ١٠ أو أحدث. يتضمن التصدير الشكل بعد النحت والتحويلات دون الألوان والحركة.
+- الحفظ محلي وتلقائي. إزالة التطبيق تمسح المشاريع الخاصة به. هذه النسخة لا تفتح ملفات التطبيق الأصلي ولا تغيّرها.
+
+## Scope
+
+Eight primitives, triangle picking, orbit/pan/zoom, object transforms, simple vertex sculpting, 12 colors, two finishes, two-pose previews, three save slots, 32 undo steps, up to 40 objects per scene. GLES 2 renders the studio on demand. The floor shadows are an approximation. Advanced mesh editing, rigging, the full timeline, asset import and the original Filament pipeline are outside this prototype.
+
+## Build
+
+Install the Android SDK with platform 37, NDK 26.3.11579264, JDK 21, Gradle 9.6 and stable Rust via rustup. Set ANDROID_HOME. Run these in the repository root on Linux or macOS.
+
+```sh
+gradle :vorix-rust:testRust :vorix-rust:assembleRelease
+```
+
+The project uses the Android test signing configuration. On CI the existing workflow collects the extra VORIX-Rust.apk alongside its regular artifact. The module needs no Java, Kotlin or C++ application source. Android NativeActivity loads libvorix.so. The Rust JNI bridge only handles publication to Downloads. No network or storage permissions are requested.
+
+## Development
+
+From this directory, run `cargo test --locked --lib` for host tests. The optional Linux preview requires EGL and GLESv2 development libraries. With Mesa installed, run `EGL_PLATFORM=surfaceless cargo run --example preview`. It produces bottom-up 1536 × 698 RGBA frames under target. The checked-in label atlas is generated from Noto Sans and Noto Sans Arabic with `python3 tools/labels.py`. Python is unnecessary for the build.
