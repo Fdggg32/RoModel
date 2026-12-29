@@ -9,6 +9,18 @@ object PerfStats {
     private var next = 0
     private var lastFrameNs = 0L
 
+    var uploadedParts = 0
+        private set
+    var supersededParts = 0
+        private set
+    var preparationMs = 0f
+        private set
+
+    fun onPrepared(durationNs: Long, superseded: Int) {
+        preparationMs = durationNs / 1e6f
+        supersededParts += superseded
+    }
+
     var rebuilds = 0
         private set
     var lastRebuildMs = 0f
@@ -16,8 +28,16 @@ object PerfStats {
     var worstRebuildMs = 0f
         private set
 
-    /** Call once per display callback; gaps over a second are pauses, not slow frames. */
-    fun onFrame(timeNs: Long) {
+    var idle = false
+        private set
+
+    /** Only count rendered frames. Exclude deliberate idle pacing from interaction latency. */
+    fun onFrame(timeNs: Long, resting: Boolean = false) {
+        idle = resting
+        if (idle) {
+            lastFrameNs = 0L
+            return
+        }
         val delta = timeNs - lastFrameNs
         if (lastFrameNs != 0L && delta in 1L..1_000_000_000L) {
             frames[next] = delta / 1e6f
@@ -27,7 +47,8 @@ object PerfStats {
         lastFrameNs = timeNs
     }
 
-    fun onSceneRebuild(durationNs: Long) {
+    fun onSceneRebuild(durationNs: Long, parts: Int = 1) {
+        uploadedParts += parts
         rebuilds++
         lastRebuildMs = durationNs / 1e6f
         worstRebuildMs = maxOf(worstRebuildMs, lastRebuildMs)
@@ -43,10 +64,14 @@ object PerfStats {
     }
 
     fun reset() {
+        idle = false
         count = 0
         next = 0
         lastFrameNs = 0L
         rebuilds = 0
+        uploadedParts = 0
+        supersededParts = 0
+        preparationMs = 0f
         lastRebuildMs = 0f
         worstRebuildMs = 0f
     }

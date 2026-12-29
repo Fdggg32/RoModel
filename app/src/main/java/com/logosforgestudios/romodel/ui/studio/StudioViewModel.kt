@@ -1828,9 +1828,6 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val dragDelta = lastSculptLocalHit?.let { prev -> localHit - prev } ?: Vec3.ZERO
         lastSculptLocalHit = localHit
 
-        val shouldPushUndo = !sculptStrokeUndoCaptured
-        sculptStrokeUndoCaptured = true
-
         val sculpted = MeshOperations.applySculptStroke(
             mesh = mesh,
             localHit = localHit,
@@ -1845,6 +1842,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             dragDelta = dragDelta
         )
 
+        if (sculpted === mesh) return
+        val shouldPushUndo = !sculptStrokeUndoCaptured
+        sculptStrokeUndoCaptured = true
         mutateScene(undoLabel = if (shouldPushUndo) "Sculpt ${state.sculptBrush.name}" else null) { scene ->
             val updatedNodes = scene.nodes.map { node ->
                 if (node.id == selectedId) node.copy(mesh = sculpted) else node

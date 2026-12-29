@@ -1439,9 +1439,10 @@ private fun PerfPanel(modifier: Modifier = Modifier) {
             val runtime = Runtime.getRuntime()
             text = String.format(
                 java.util.Locale.US,
-                "frame %.1f ms · 1%% %.1f ms\nrebuild %d · last %.0f · max %.0f ms\njava %d MB · native %d MB",
+                (if (PerfStats.idle) "سكون · " else "") + "frame %.1f ms · 1%% %.1f ms\nupload %d · last %.1f · max %.1f ms\nparts %d · skipped %d · prep %.1f ms\njava %d MB · native %d MB",
                 PerfStats.averageFrameMs(), PerfStats.worstFrameMs(),
                 PerfStats.rebuilds, PerfStats.lastRebuildMs, PerfStats.worstRebuildMs,
+                PerfStats.uploadedParts, PerfStats.supersededParts, PerfStats.preparationMs,
                 (runtime.totalMemory() - runtime.freeMemory()) shr 20,
                 android.os.Debug.getNativeHeapAllocatedSize() shr 20
             )

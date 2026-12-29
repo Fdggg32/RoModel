@@ -12,4 +12,17 @@ object FramePacing {
         val slack = minOf(interval / 10, 2_000_000L)
         return nowNs - lastRenderedNs >= interval - slack
     }
+
+    /** Leave time for temporal effects to converge. Check for input at display rate even when idle. */
+    class Activity {
+        private var lastChangeNs = Long.MIN_VALUE
+        var idle = false
+            private set
+
+        fun cap(nowNs: Long, target: Int, changed: Boolean): Int {
+            if (changed || lastChangeNs == Long.MIN_VALUE) lastChangeNs = nowNs
+            idle = nowNs - lastChangeNs >= 1_500_000_000L
+            return if (idle && (target <= 0 || target > 15)) 15 else target
+        }
+    }
 }

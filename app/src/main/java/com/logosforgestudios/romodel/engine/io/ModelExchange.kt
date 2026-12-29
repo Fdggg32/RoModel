@@ -830,7 +830,7 @@ object ModelExchange {
         // Pad final BIN chunk to 4-byte boundary with 0x00
         val binPad = (4 - (binStream.size() % 4)) % 4
         for (i in 0 until binPad) binStream.write(0)
-        val binBytes = binStream.toByteArray()
+        val binSize = binStream.size()
 
         val gltfRoot = JSONObject().apply {
             put("asset", JSONObject().apply {
@@ -852,9 +852,9 @@ object ModelExchange {
             if (samplersJson.length() > 0) put("samplers", samplersJson)
             if (accessors.length() > 0) put("accessors", accessors)
             if (bufferViews.length() > 0) put("bufferViews", bufferViews)
-            if (binBytes.isNotEmpty()) {
+            if (binSize > 0) {
                 put("buffers", JSONArray().put(JSONObject().apply {
-                    put("byteLength", binBytes.size)
+                    put("byteLength", binSize)
                 }))
             }
             if (animationsJson.length() > 0) put("animations", animationsJson)
@@ -867,10 +867,16 @@ object ModelExchange {
         val jsonPad = (4 - (rawJsonBytes.size % 4)) % 4
         val paddedJsonLen = rawJsonBytes.size + jsonPad
 
-        val hasBinChunk = binBytes.isNotEmpty()
-        val totalLength = 12 + 8 + paddedJsonLen + if (hasBinChunk) (8 + binBytes.size) else 0
+        val hasBinChunk = binSize > 0
+        val totalLength = 12 + 8 + paddedJsonLen + if (hasBinChunk) (8 + binSize) else 0
 
-        val out = ByteArrayOutputStream(totalLength)
+        // The GLB length is known exactly. Hand off the final buffer without copying either chunk.
+        val out = object : ByteArrayOutputStream(totalLength) {
+            fun result(): ByteArray {
+                check(count == totalLength && buf.size == totalLength)
+                return buf
+            }
+        }
         val headerBuf = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN)
         headerBuf.putInt(GLB_MAGIC)
         headerBuf.putInt(GLB_VERSION)
@@ -886,13 +892,13 @@ object ModelExchange {
 
         if (hasBinChunk) {
             val binChunkHeader = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
-            binChunkHeader.putInt(binBytes.size)
+            binChunkHeader.putInt(binSize)
             binChunkHeader.putInt(GLB_CHUNK_BIN)
             out.write(binChunkHeader.array())
-            out.write(binBytes)
+            binStream.writeTo(out)
         }
 
-        return out.toByteArray()
+        return out.result()
     }
 
     private fun appendStudioFloorGrid(
@@ -1609,9 +1615,7 @@ object ModelExchange {
 
     private fun intsToLittleEndianBytes(values: IntArray): ByteArray {
         val buf = ByteBuffer.allocate(values.size * 4).order(ByteOrder.LITTLE_ENDIAN)
-        for (v in values) {
-            buf.putInt(v)
-        }
+        buf.asIntBuffer().put(values)
         return buf.array()
     }
 

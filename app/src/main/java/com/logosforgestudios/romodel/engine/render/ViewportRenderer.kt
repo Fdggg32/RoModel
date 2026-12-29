@@ -169,6 +169,7 @@ class ViewportRenderer(
     var onFpsUpdate: ((Int) -> Unit)? = onFpsUpdate
 
     // Thread-safe state shared between UI/Compose thread and GL render thread
+    private val pickCache = ElementEditing.PickCache()
     private val sceneRef = AtomicReference<StudioScene?>(null)
     // Owned by the active Filament host only while the viewport is attached.
     internal var captureSurface: android.view.SurfaceView? = null
@@ -370,6 +371,7 @@ class ViewportRenderer(
      * Thread-safe scene update from ViewModel / UI thread.
      */
     fun updateScene(scene: StudioScene) {
+        pickCache.retain(scene)
         sceneRef.set(scene)
     }
 
@@ -1102,7 +1104,7 @@ class ViewportRenderer(
         val ray = camera.screenToRay(x, y, viewportWidth, viewportHeight)
         val vp = camera.getProjectionMatrix(viewportWidth.toFloat() / viewportHeight) * camera.getViewMatrix()
         return ElementEditing.pick(
-            mesh, kind, world, x, y, if (touchRadiusPx > 0f) touchRadiusPx else viewportHeight * 0.05f, camera.getEyePosition(), ray.direction
+            mesh, kind, world, x, y, if (touchRadiusPx > 0f) touchRadiusPx else viewportHeight * 0.05f, camera.getEyePosition(), ray.direction, pickCache
         ) { p ->
             val clip = vp * Vec4(p.x, p.y, p.z, 1f)
             if (clip.w <= 0.001f) null else {

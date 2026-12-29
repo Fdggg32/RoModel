@@ -35,14 +35,62 @@ object ElementEditing {
         eye: Vec3,
         rayDirection: Vec3,
         project: (Vec3) -> Pair<Float, Float>?
+    ): MeshElement? =
+        pick(mesh, kind, world, tapX, tapY, radiusPx, eye, rayDirection, PickCache(), project)
+
+    /** At most one welded mesh per viewport. Drop it as soon as its source leaves the scene. */
+    internal class PickCache {
+        @Volatile private var last: PickIndex? = null
+
+        fun index(mesh: MeshData): PickIndex = last?.takeIf { it.mesh === mesh }
+            ?: PickIndex(mesh).also { last = it }
+
+        fun retain(scene: com.logosforgestudios.romodel.engine.scene.StudioScene) {
+            val index = last ?: return
+            if (scene.nodes.none { it.mesh === index.mesh }) last = null
+        }
+    }
+
+    internal class PickIndex(val mesh: MeshData) {
+        val topology = HalfEdgeMesh.fromMeshData(mesh)
+        val first = IntArray(topology.vertexCount) { -1 }
+        val next = IntArray(mesh.vertexCount)
+
+        init {
+            for (v in mesh.vertexCount - 1 downTo 0) {
+                val group = topology.vertexOf(v)
+                next[v] = first[group]
+                first[group] = v
+            }
+        }
+    }
+
+    internal fun pick(
+        mesh: MeshData,
+        kind: ElementKind,
+        world: List<Vec3>,
+        tapX: Float,
+        tapY: Float,
+        radiusPx: Float,
+        eye: Vec3,
+        rayDirection: Vec3,
+        cache: PickCache,
+        project: (Vec3) -> Pair<Float, Float>?
     ): MeshElement? {
         if (mesh.triangleCount == 0) return null
-        val topology = HalfEdgeMesh.fromMeshData(mesh)
-        val groups = Array(topology.vertexCount) { LinkedHashSet<Int>() }
-        for (v in 0 until mesh.vertexCount) groups[topology.vertexOf(v)].add(v)
-        fun element(vararg corners: Int) = MeshElement(
-            kind, corners.toList(), corners.flatMapTo(LinkedHashSet()) { groups[topology.vertexOf(it)] }
-        )
+        val index = cache.index(mesh)
+        val topology = index.topology
+        fun element(vararg corners: Int): MeshElement {
+            val selected = LinkedHashSet<Int>()
+            for (corner in corners) {
+                var v = index.first[topology.vertexOf(corner)]
+                while (v >= 0) {
+                    selected.add(v)
+                    v = index.next[v]
+                }
+            }
+            return MeshElement(kind, corners.toList(), selected)
+        }
 
         return when (kind) {
             ElementKind.FACE -> {
@@ -50,11 +98,10 @@ object ElementEditing {
                 element(*faceAround(mesh, topology, world, hit.first))
             }
             ElementKind.VERTEX -> {
-                val screen = world.map(project)
                 val candidates = ArrayList<Pair<Float, Int>>()
-                for (group in groups) {
-                    val v = group.firstOrNull() ?: continue
-                    val p = screen[v] ?: continue
+                for (v in index.first) {
+                    if (v < 0) continue
+                    val p = project(world[v]) ?: continue
                     val d = distance(p.first - tapX, p.second - tapY)
                     if (d <= radiusPx) candidates.add(d to v)
                 }
