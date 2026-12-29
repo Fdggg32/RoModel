@@ -180,9 +180,11 @@ fun ProjectHubScreen(
     onOpenProject: (String) -> Unit,
     onSettingsChanged: (StudioSettings) -> Unit,
     onOpenSettings: () -> Unit = {},
-    onImportFile: (String, List<android.net.Uri>) -> Unit = { _, _ -> }
+    onImportFile: suspend (String, List<android.net.Uri>) -> String
 ) {
     val context = LocalContext.current
+    val compactHub = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 760
+    val sidebarWidth = if (compactHub) 152.dp else 176.dp
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -233,24 +235,21 @@ fun ProjectHubScreen(
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
             scope.launch {
-                val createdId = withContext(Dispatchers.IO) {
-                    val scene = ProjectStorage.createProjectFromTemplate(
-                        context = context,
-                        name = "ملف مستورد " + (projects.size + 1),
-                        template = HUB_TEMPLATES.first().id,
-                        unitSystem = settings.unitSystem
-                    )
-                    ProjectStorage.saveProject(context, scene)
-                    scene.metadata.id
+                try {
+                    val id = onImportFile("ملف مستورد " + (projects.size + 1), uris)
+                    refreshTrigger++
+                    onOpenProject(id)
+                } catch (cancel: kotlinx.coroutines.CancellationException) {
+                    throw cancel
+                } catch (error: Exception) {
+                    snackbarHostState.showSnackbar("فشل الاستيراد: ${error.message.orEmpty()}")
                 }
-                refreshTrigger++
-                onImportFile(createdId, uris)
             }
         }
     }
 
     Scaffold(
-        containerColor = Color(0xFF1A1B20),
+        containerColor = Color(0xFF0C111C),
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -258,23 +257,24 @@ fun ProjectHubScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp)
-                        .background(Color(0xFF212327))
+                        .height(60.dp)
+                        .background(Color(0xFF121B2A))
                         .padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
-                        modifier = Modifier.width(174.dp),
+                        modifier = Modifier.width(sidebarWidth - 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Image(
-                            painter = painterResource(id = R.mipmap.ic_launcher),
+                            painter = painterResource(id = R.drawable.ic_romodel_launcher),
                             contentDescription = null,
-                            modifier = Modifier.size(26.dp)
+                            modifier = Modifier.size(34.dp).clip(RoundedCornerShape(9.dp))
                         )
-                        Text("RoModel", color = Color.White, fontSize = 17.sp)
+                        Text("VORIX Studio", color = Color.White, fontWeight = FontWeight.Bold,
+                            maxLines = 1, fontSize = if (compactHub) 14.sp else 16.sp)
                     }
                     BasicTextField(
                         value = searchQuery,
@@ -283,25 +283,28 @@ fun ProjectHubScreen(
                             showTemplates = false
                         },
                         singleLine = true,
-                        textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
-                        cursorBrush = SolidColor(Color(0xFF335FFF)),
+                        textStyle = TextStyle(color = Color.White, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Right),
+                        cursorBrush = SolidColor(Color(0xFF325BE5)),
                         modifier = Modifier.weight(1f),
                         decorationBox = { field ->
                             Row(
                                 modifier = Modifier
-                                    .height(34.dp)
-                                    .background(Color(0xFF1A1B20), RoundedCornerShape(10.dp))
-                                    .border(1.dp, Color(0xFF34363D), RoundedCornerShape(10.dp))
+                                    .height(44.dp)
+                                    .background(Color(0xFF0C111C), RoundedCornerShape(10.dp))
+                                    .border(1.dp, Color(0xFF2B3950), RoundedCornerShape(10.dp))
                                     .padding(horizontal = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Icon(Icons.Rounded.Search, contentDescription = null, tint = Color(0xFFB9BBC2), modifier = Modifier.size(17.dp))
-                                Box(modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Rounded.Search, contentDescription = null, tint = Color(0xFFB7C6DB), modifier = Modifier.size(17.dp))
+                                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
                                     if (searchQuery.isEmpty()) {
-                                        Text("ابحث عن مشروع...", color = Color(0xFF8A8D95), fontSize = 13.sp)
+                                        Text("ابحث عن مشروع...", color = Color(0xFFA1B1C6), fontSize = 13.sp)
                                     }
                                     field()
+                                }
+                                if (searchQuery.isNotEmpty()) {
+                                    RuRoundButton(Icons.Rounded.Close, "مسح البحث") { searchQuery = "" }
                                 }
                             }
                         }
@@ -313,21 +316,21 @@ fun ProjectHubScreen(
                         onRestored = { refreshTrigger++ }
                     )
                 }
-                HorizontalDivider(color = Color(0xFF34363D))
+                HorizontalDivider(color = Color(0xFF2B3950))
 
                 Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
                     Column(
                         modifier = Modifier
-                            .width(190.dp)
+                            .width(sidebarWidth)
                             .fillMaxHeight()
-                            .background(Color(0xFF212327))
+                            .background(Color(0xFF121B2A))
                             .verticalScroll(rememberScrollState())
                             .padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        RuSideButton("مشروع جديد", Icons.Rounded.Add, Color(0xFF335FFF)) { createDialogTemplate = "Blank" }
+                        RuSideButton("مشروع جديد", Icons.Rounded.Add, Color(0xFF325BE5)) { createDialogTemplate = "Blank" }
                         Spacer(modifier = Modifier.height(2.dp))
-                        RuSideButton("فتح ملف", Icons.Rounded.FileUpload, Color(0xFF2B2D33)) {
+                        RuSideButton("فتح ملف", Icons.Rounded.FileUpload, Color(0xFF233146)) {
                             filePicker.launch(arrayOf("*/*"))
                         }
                         Spacer(modifier = Modifier.height(6.dp))
@@ -335,28 +338,28 @@ fun ProjectHubScreen(
                             showTemplates = false
                             activeFilter = HubFilter.RECENT
                         }
-                        RuNavItem("القوالب", Icons.Rounded.GridView, showTemplates) { showTemplates = true }
+                        RuNavItem("القوالب", Icons.Rounded.GridView, showTemplates) { searchQuery = ""; showTemplates = true }
                         RuNavItem("كل المشاريع", Icons.Rounded.FolderOpen, !showTemplates && activeFilter == HubFilter.ALL) {
                             showTemplates = false
                             activeFilter = HubFilter.ALL
                         }
                         Spacer(modifier = Modifier.height(4.dp))
-                        HorizontalDivider(color = Color(0xFF34363D))
+                        HorizontalDivider(color = Color(0xFF2B3950))
                         Spacer(modifier = Modifier.height(4.dp))
                         RuSideButton(
                             if (settings.unitSystem == UnitSystem.METERS) "الوحدة: أمتار" else "الوحدة: Studs",
                             Icons.Rounded.Straighten,
-                            Color(0xFF2B2D33)
+                            Color(0xFF233146)
                         ) {
                             val nextUnit = if (settings.unitSystem == UnitSystem.METERS) UnitSystem.STUDS else UnitSystem.METERS
                             onSettingsChanged(settings.copy(unitSystem = nextUnit))
                         }
                     }
 
-                    VerticalDivider(color = Color(0xFF34363D))
+                    VerticalDivider(color = Color(0xFF2B3950))
 
                     LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 148.dp),
+                        columns = GridCells.Adaptive(minSize = if (compactHub) 144.dp else 160.dp),
                         modifier = Modifier.weight(1f).fillMaxHeight().padding(horizontal = 14.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -369,13 +372,13 @@ fun ProjectHubScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Text(title, color = Color.White, fontSize = 16.sp)
+                                Text(title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                                 Text(
                                     text = count.toString(),
-                                    color = Color(0xFFB9BBC2),
+                                    color = Color(0xFFB7C6DB),
                                     fontSize = 11.sp,
                                     modifier = Modifier
-                                        .background(Color(0xFF2B2D33), RoundedCornerShape(20.dp))
+                                        .background(Color(0xFF233146), RoundedCornerShape(20.dp))
                                         .padding(horizontal = 9.dp, vertical = 2.dp)
                                 )
                             }
@@ -383,14 +386,14 @@ fun ProjectHubScreen(
                         if (showTemplates) {
                             items(items = HUB_TEMPLATES, key = { "template_" + it.id }) { spec ->
                                 RuCard(title = spec.title, subtitle = spec.subtitle, onClick = { createDialogTemplate = spec.id }) {
-                                    Icon(spec.icon, contentDescription = null, tint = Color(0xFF8FA6FF), modifier = Modifier.size(46.dp))
+                                    ProjectCover(spec.id.hashCode(), emblem = spec.icon)
                                 }
                             }
                         } else if (filteredProjects.isEmpty()) {
                             item(key = "hub_empty_state", span = { GridItemSpan(maxLineSpan) }) {
                                 Text(
                                     text = if (projects.isEmpty()) "ما في مشاريع لسا. اضغط \"مشروع جديد\"." else "ما في نتائج للبحث.",
-                                    color = Color(0xFFB9BBC2),
+                                    color = Color(0xFFB7C6DB),
                                     fontSize = 13.sp,
                                     modifier = Modifier.padding(vertical = 24.dp)
                                 )
@@ -445,7 +448,14 @@ fun ProjectHubScreen(
                                         }
                                     }
                                 ) {
-                                    Text(project.name.take(1), color = Color.White, fontSize = 44.sp)
+                                    ProjectCover(project.id.hashCode())
+                                    Text(
+                                        "العناصر " + project.objectCount + "  ·  " + formatUnitBadge(project.unitSystem),
+                                        fontSize = 11.sp, color = Color(0xFFD8E7FF), maxLines = 1,
+                                        modifier = Modifier.align(Alignment.BottomStart).padding(7.dp)
+                                            .background(Color(0xEB0B1526), RoundedCornerShape(7.dp))
+                                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                                    )
                                 }
                             }
                         }
@@ -471,7 +481,6 @@ fun ProjectHubScreen(
                             template = templateName,
                             unitSystem = unitSystem
                         )
-                        ProjectStorage.saveProject(context, scene)
                         scene.metadata.id
                     }
                     refreshTrigger++
@@ -573,15 +582,15 @@ private fun StudioBrandSidebar(
                     modifier = Modifier.size(40.dp)
                 ) {
                     Image(
-                        painter = painterResource(id = R.mipmap.ic_launcher),
-                        contentDescription = "RoModel",
+                        painter = painterResource(id = R.drawable.ic_romodel_launcher),
+                        contentDescription = "VORIX Studio",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "RoModel",
+                        text = "VORIX Studio",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -1463,12 +1472,12 @@ private fun formatRelativeTime(epochMs: Long): String {
 private fun RuRoundButton(icon: ImageVector, label: String, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .size(34.dp)
-            .background(Color(0xFF2B2D33), RoundedCornerShape(17.dp))
+            .size(44.dp).clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF233146), RoundedCornerShape(12.dp))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(18.dp))
+        Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(21.dp))
     }
 }
 
@@ -1477,13 +1486,13 @@ private fun RuSideButton(label: String, icon: ImageVector, color: Color, onClick
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(36.dp)
+            .heightIn(min = 46.dp).clip(RoundedCornerShape(10.dp))
             .background(color, RoundedCornerShape(10.dp))
             .clickable(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
-        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
         Spacer(modifier = Modifier.width(8.dp))
         Text(label, color = Color.White, fontSize = 13.sp, maxLines = 1)
     }
@@ -1494,8 +1503,8 @@ private fun RuNavItem(label: String, icon: ImageVector, selected: Boolean, onCli
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(36.dp)
-            .background(if (selected) Color(0xFF232F55) else Color.Transparent, RoundedCornerShape(10.dp))
+            .heightIn(min = 46.dp).clip(RoundedCornerShape(10.dp))
+            .background(if (selected) Color(0xFF21385D) else Color.Transparent, RoundedCornerShape(10.dp))
             .clickable(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1503,10 +1512,10 @@ private fun RuNavItem(label: String, icon: ImageVector, selected: Boolean, onCli
             modifier = Modifier
                 .width(3.dp)
                 .height(20.dp)
-                .background(if (selected) Color(0xFF335FFF) else Color.Transparent, RoundedCornerShape(2.dp))
+                .background(if (selected) Color(0xFFA6C5FF) else Color.Transparent, RoundedCornerShape(2.dp))
         )
         Spacer(modifier = Modifier.width(9.dp))
-        Icon(icon, contentDescription = null, tint = if (selected) Color(0xFF335FFF) else Color(0xFFB9BBC2), modifier = Modifier.size(17.dp))
+        Icon(icon, contentDescription = null, tint = if (selected) Color(0xFFA6C5FF) else Color(0xFFB7C6DB), modifier = Modifier.size(20.dp))
         Spacer(modifier = Modifier.width(11.dp))
         Text(label, color = Color.White, fontSize = 13.sp, maxLines = 1)
     }
@@ -1518,28 +1527,76 @@ private fun RuCard(
     subtitle: String,
     onClick: () -> Unit,
     corner: @Composable () -> Unit = {},
-    thumbnail: @Composable () -> Unit
+    thumbnail: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFF212327))
-            .border(1.dp, Color(0xFF34363D), RoundedCornerShape(14.dp))
+            .background(Color(0xFF121B2A))
+            .border(1.dp, Color(0xFF2B3950), RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(1.15f)
+                .aspectRatio(1.36f)
                 .background(Brush.verticalGradient(listOf(Color(0xFF1D1E24), Color(0xFF262B36))))
         ) {
-            Box(modifier = Modifier.align(Alignment.Center)) { thumbnail() }
+            thumbnail()
             Box(modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)) { corner() }
         }
         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-            Text(title, color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, color = Color(0xFF9A9DA5), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, color = Color(0xFFB7C6DB), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+    }
+}
+
+// A stable cover for each id, without opening project meshes or textures in the grid.
+@Composable
+private fun ProjectCover(seed: Int, emblem: ImageVector? = null) {
+    val accent = when (seed and 3) {
+        0 -> Color(0xFF75ABFF)
+        1 -> Color(0xFF58DAD2)
+        2 -> Color(0xFFAF9DFF)
+        else -> Color(0xFF68C7F5)
+    }
+    Box(Modifier.fillMaxSize().clip(RoundedCornerShape(0.dp)), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val radius = size.minDimension * 0.245f
+            val origin = Offset(center.x, center.y - if (emblem == null) radius * 0.22f else 0f)
+            drawRect(Brush.radialGradient(listOf(accent.copy(alpha = 0.28f), Color(0xFF101C30)), origin, size.width * 0.72f))
+            val step = radius * 0.54f
+            for (index in -9..9) {
+                val y = origin.y + index * step
+                val dy = size.width * 0.24f
+                for (sign in listOf(-1, 1)) {
+                    drawLine(accent.copy(alpha = 0.12f), Offset(0f, y - sign * dy),
+                        Offset(size.width, y + sign * dy), 0.7.dp.toPx())
+                }
+            }
+            if (emblem == null) {
+                fun point(x: Float, y: Float) = origin + Offset(x * radius, y * radius)
+                fun face(color: Color, vararg points: Pair<Float, Float>) {
+                    val path = androidx.compose.ui.graphics.Path()
+                    points.forEachIndexed { index, (x, y) ->
+                        val p = point(x, y)
+                        if (index == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
+                    }
+                    path.close()
+                    drawPath(path, color)
+                    drawPath(path, Color.White.copy(alpha = 0.48f), style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+                }
+                val left = -0.90f to -0.50f
+                val right = 0.90f to -0.50f
+                val bottom = 0f to 1.02f
+                val joint = 0f to -0.06f
+                face(accent.copy(alpha = 0.92f), left, joint, bottom, -0.90f to 0.58f)
+                face(accent.copy(alpha = 0.43f), joint, right, 0.90f to 0.58f, bottom)
+                face(androidx.compose.ui.graphics.lerp(accent, Color.White, 0.5f), left, 0f to -0.94f, right, joint)
+            }
+        }
+        if (emblem != null) Icon(emblem, null, Modifier.size(50.dp), tint = accent)
     }
 }

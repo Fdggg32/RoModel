@@ -79,7 +79,9 @@ object ProjectStorage {
 
     fun projectFile(context: Context, projectId: String): File {
         val safeId = sanitizeId(projectId)
-        return File(projectsDir(context), "$safeId$PROJECT_EXT")
+        val current = File(projectsDir(context), "$safeId$PROJECT_EXT")
+        if (current.isFile) return current
+        return File(projectsDir(context), "$safeId.rublend").takeIf { it.isFile } ?: current
     }
 
     /**
@@ -249,14 +251,10 @@ object ProjectStorage {
 
         val result = ArrayList<ProjectMetadata>(files.size)
         for (file in files) {
-            try {
-                val source = if (isReadableProject(file)) file else SafeFiles.backupOf(file)
-                val root = JSONObject(source.readText(Charsets.UTF_8))
-                val metaObj = root.optJSONObject("metadata") ?: continue
-                result.add(deserializeMetadata(metaObj, fallbackId = file.nameWithoutExtension))
-            } catch (_: Throwable) {
-                // Skip unreadable or corrupted project files without crashing the gallery
-            }
+            val id = file.nameWithoutExtension
+            if (file != projectFile(context, id)) continue
+            val root = readRoot(file, id) ?: readRoot(SafeFiles.backupOf(file), id) ?: continue
+            result.add(deserializeMetadata(root.getJSONObject("metadata"), id))
         }
         result.sortByDescending { it.modifiedAtEpochMs }
         return result
@@ -381,7 +379,7 @@ object ProjectStorage {
     // Template builders
     // -------------------------------------------------------------------------
 
-    private fun buildBlankTemplate(metadata: ProjectMetadata): StudioScene {
+    internal fun buildBlankTemplate(metadata: ProjectMetadata): StudioScene {
         val keyLight = SceneNode(
             id = UUID.randomUUID().toString(),
             name = "Key Sun",
@@ -1035,7 +1033,7 @@ object ProjectStorage {
         val vertices = jsonToFloatArray(obj.optJSONArray("vertices"), FloatArray(0))
         val normals = jsonToFloatArray(obj.optJSONArray("normals"), FloatArray(vertices.size))
         val expectedUvSize = (vertices.size / 3) * 2
-        val uvs = jsonToFloatArray(obj.optJSONArray("uvs"), FloatArray(expectedUvSize))
+        val uvs = jsonToFloatArray(obj.optJSONArray("uvs")?.takeIf { it.length() > 0 }, FloatArray(expectedUvSize))
         val indices = jsonToIntArray(obj.optJSONArray("indices"))
         val vertexColors = obj.optJSONArray("vertexColors")?.let { jsonToFloatArray(it, FloatArray(0)) }
 
@@ -1237,23 +1235,92 @@ object ProjectStorage {
     }
 
     private fun writeTextAtomically(target: File, content: String) {
-        SafeFiles.write(target, content.toByteArray(Charsets.UTF_8), ::isReadableProject)
-    }
-
-    private fun parseFile(file: File, fallbackId: String): StudioScene? {
-        if (!file.isFile) return null
-        return try {
-            deserializeScene(JSONObject(file.readText(Charsets.UTF_8)), fallbackId)
-        } catch (_: Exception) {
-            null
+        val id = target.nameWithoutExtension.let {
+            if (target.parentFile?.name == AUTOSAVE_DIR_NAME) it.removeSuffix("_autosave") else it
         }
+        SafeFiles.write(target, content.toByteArray(Charsets.UTF_8)) { readRoot(it, id) != null }
     }
 
-    internal fun isReadableProject(file: File): Boolean = try {
-        file.isFile && JSONObject(file.readText(Charsets.UTF_8)).has("nodes")
-    } catch (_: Exception) {
-        false
+    /** Validate the same structure before opening, backing up or restoring a scene. */
+    internal fun checkedRoot(text: String, expectedId: String? = null): JSONObject {
+        val root = JSONObject(text)
+        val meta = root.getJSONObject("metadata")
+        val id = meta.get("id") as? String ?: error("معرف مشروع غير صالح")
+        require(root.optInt("schemaVersion", 1) <= CURRENT_SCHEMA_VERSION)
+        for (name in listOf("ambientColor", "backgroundColor")) {
+            if (root.has(name)) require(root.getJSONArray(name).length() >= 3)
+        }
+        require(id.isNotBlank() && (expectedId == null || id == expectedId))
+        val nodes = root.getJSONArray("nodes")
+        val parents = HashMap<String, String?>()
+        for (i in 0 until nodes.length()) {
+            val node = nodes.getJSONObject(i)
+            val key = node.get("id") as? String ?: error("معرف عنصر غير صالح")
+            node.optJSONObject("material")?.let { material ->
+                if (material.has("baseColor")) require(material.getJSONArray("baseColor").length() >= 4)
+                if (material.has("emissiveColor")) require(material.getJSONArray("emissiveColor").length() >= 3)
+            }
+            require(key.isNotBlank() && !parents.containsKey(key))
+            parents[key] = if (node.isNull("parentId")) null else node.getString("parentId")
+            if (node.has("mesh")) {
+                val mesh = node.getJSONObject("mesh")
+                val vertices = mesh.getJSONArray("vertices")
+                val count = vertices.length() / 3
+                require(vertices.length() % 3 == 0)
+                fun checkArray(values: JSONArray) {
+                    for (k in 0 until values.length()) require(values.getDouble(k).toFloat().isFinite())
+                }
+                checkArray(vertices)
+                for (name in listOf("normals", "uvs", "vertexColors")) {
+                    if (mesh.isNull(name)) continue
+                    val array = mesh.getJSONArray(name)
+                    val length = array.length()
+                    require(when (name) {
+                        "normals" -> length == count * 3
+                        "uvs" -> length == count * 2 || length == 0
+                        else -> length == count * 3 || length == count * 4
+                    })
+                    checkArray(array)
+                }
+                val indices = mesh.getJSONArray("indices")
+                require(indices.length() % 3 == 0)
+                for (k in 0 until indices.length()) {
+                    val index = indices.getDouble(k)
+                    require(index.toInt() in 0 until count && index == index.toInt().toDouble())
+                }
+            }
+        }
+        val done = HashSet<String>()
+        for (key in parents.keys) {
+            if (key in done) continue
+            val path = HashSet<String>()
+            var current: String? = key
+            while (current != null && current !in done) {
+                require(path.add(current))
+                current = parents[current]
+            }
+            done.addAll(path)
+        }
+        if (root.has("clips")) {
+            val clips = root.getJSONArray("clips")
+            for (i in 0 until clips.length()) clips.getJSONObject(i)
+        }
+        return root
     }
+
+    private fun readRoot(file: File, expectedId: String? = null): JSONObject? = try {
+        if (file.isFile) checkedRoot(file.readText(), expectedId) else null
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun parseFile(file: File, fallbackId: String): StudioScene? = try {
+        readRoot(file, fallbackId)?.let { deserializeScene(it, fallbackId) }
+    } catch (_: Exception) {
+        null
+    }
+
+    internal fun isReadableProject(file: File): Boolean = readRoot(file) != null
 
     private inline fun <reified T : Enum<T>> parseEnum(raw: String?, fallback: T): T {
         if (raw.isNullOrBlank()) return fallback

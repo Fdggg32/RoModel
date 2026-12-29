@@ -1,5 +1,8 @@
 package com.logosforgestudios.romodel.engine.io
 
+import com.logosforgestudios.romodel.engine.anim.AnimationEngine
+import com.logosforgestudios.romodel.engine.scene.AnimationTrack
+import com.logosforgestudios.romodel.engine.scene.Keyframe
 import com.logosforgestudios.romodel.engine.math.Mat4
 import com.logosforgestudios.romodel.engine.math.Quat
 import com.logosforgestudios.romodel.engine.math.Vec3
@@ -74,8 +77,9 @@ object ModelExchange {
         val vertexCache = HashMap<Long, Int>(512)
         var anyNormalProvided = false
 
-        val reader = BufferedReader(InputStreamReader(stream, Charsets.UTF_8))
+        val reader = BufferedReader(InputStreamReader(ImportLimits.bounded(stream, ImportLimits.MODEL_BYTES), Charsets.UTF_8))
         reader.forEachLine { rawLine ->
+            require(rawLine.length <= 65_536) { ImportLimits.TOO_LARGE }
             val commentIdx = rawLine.indexOf('#')
             val line = (if (commentIdx >= 0) rawLine.substring(0, commentIdx) else rawLine).trim()
             if (line.isEmpty()) return@forEachLine
@@ -85,40 +89,43 @@ object ModelExchange {
 
             when (tokens[0]) {
                 "v" -> {
-                    if (tokens.size >= 4) {
-                        val x = tokens[1].toFloatOrNull() ?: 0f
-                        val y = tokens[2].toFloatOrNull() ?: 0f
-                        val z = tokens[3].toFloatOrNull() ?: 0f
-                        rawPositions.add(x)
-                        rawPositions.add(y)
-                        rawPositions.add(z)
-                    }
+                    require(tokens.size >= 4) { "رأس OBJ غير مكتمل" }
+                    val x = ImportLimits.number(tokens[1])
+                    val y = ImportLimits.number(tokens[2])
+                    val z = ImportLimits.number(tokens[3])
+                    require(rawPositions.size < ImportLimits.MAX_VERTICES * 3) { ImportLimits.TOO_LARGE }
+                    rawPositions.add(x)
+                    rawPositions.add(y)
+                    rawPositions.add(z)
                 }
                 "vn" -> {
-                    if (tokens.size >= 4) {
-                        val nx = tokens[1].toFloatOrNull() ?: 0f
-                        val ny = tokens[2].toFloatOrNull() ?: 1f
-                        val nz = tokens[3].toFloatOrNull() ?: 0f
-                        rawNormals.add(nx)
-                        rawNormals.add(ny)
-                        rawNormals.add(nz)
-                    }
+                    require(tokens.size >= 4) { "بيانات غير مكتملة" }
+                    val nx = ImportLimits.number(tokens[1])
+                    val ny = ImportLimits.number(tokens[2])
+                    val nz = ImportLimits.number(tokens[3])
+                    require(rawNormals.size < ImportLimits.MAX_VERTICES * 3) { ImportLimits.TOO_LARGE }
+                    rawNormals.add(nx)
+                    rawNormals.add(ny)
+                    rawNormals.add(nz)
                 }
                 "vt" -> {
-                    if (tokens.size >= 3) {
-                        val u = tokens[1].toFloatOrNull() ?: 0f
-                        val v = tokens[2].toFloatOrNull() ?: 0f
-                        rawUvs.add(u)
-                        rawUvs.add(v)
-                    }
+                    require(tokens.size >= 3) { "بيانات غير مكتملة" }
+                    val u = ImportLimits.number(tokens[1])
+                    val v = ImportLimits.number(tokens[2])
+                    require(rawUvs.size < ImportLimits.MAX_VERTICES * 2) { ImportLimits.TOO_LARGE }
+                    rawUvs.add(u)
+                    rawUvs.add(v)
                 }
                 "f" -> {
                     val cornerCount = tokens.size - 1
-                    if (cornerCount < 3) return@forEachLine
+                    require(cornerCount >= 3) { "وجه OBJ غير مكتمل" }
 
                     val posCount = rawPositions.size / 3
                     val uvCount = rawUvs.size / 2
                     val normCount = rawNormals.size / 3
+                    require(outIndices.size / 3 + cornerCount - 2 <= ImportLimits.MAX_TRIANGLES) {
+                        ImportLimits.TOO_LARGE
+                    }
                     val faceIndices = IntArray(cornerCount)
 
                     for (c in 0 until cornerCount) {
@@ -128,10 +135,8 @@ object ModelExchange {
                         val vnIdx = resolveObjIndex(parts.getOrNull(2)?.toIntOrNull(), normCount)
 
                         if (vnIdx >= 0) anyNormalProvided = true
-                        if (vIdx < 0) {
-                            faceIndices[c] = -1
-                            continue
-                        }
+                        require(vIdx >= 0 && (parts.getOrNull(1).isNullOrEmpty() || vtIdx >= 0) &&
+                            (parts.getOrNull(2).isNullOrEmpty() || vnIdx >= 0)) { "فهرس OBJ غير صالح" }
 
                         val key = packObjKey(vIdx, vtIdx, vnIdx)
                         val existing = vertexCache[key]
@@ -140,6 +145,7 @@ object ModelExchange {
                         } else {
                             val newIdx = outPositions.size / 3
                             val pBase = vIdx * 3
+                            require(outPositions.size < ImportLimits.MAX_VERTICES * 3) { ImportLimits.TOO_LARGE }
                             outPositions.add(rawPositions[pBase])
                             outPositions.add(rawPositions[pBase + 1])
                             outPositions.add(rawPositions[pBase + 2])
@@ -192,7 +198,8 @@ object ModelExchange {
             uvs = outUvs.toFloatArray(),
             indices = outIndices.toIntArray()
         )
-        return if (!anyNormalProvided && mesh.vertexCount > 0 && mesh.triangleCount > 0) {
+        require(mesh.triangleCount > 0) { "ملف OBJ لا يحتوي على أوجه" }
+        return if (!anyNormalProvided) {
             mesh.recomputeNormals()
         } else {
             mesh
@@ -306,21 +313,16 @@ object ModelExchange {
      * Parses either a binary or ASCII `.stl` payload into a [MeshData].
      */
     fun importStl(bytes: ByteArray): MeshData {
-        if (bytes.isEmpty()) {
-            return MeshData(FloatArray(0), FloatArray(0), FloatArray(0), IntArray(0))
-        }
-        return if (isBinaryStl(bytes)) {
+        require(bytes.size <= ImportLimits.MODEL_BYTES) { ImportLimits.TOO_LARGE }
+        val mesh = if (isBinaryStl(bytes)) {
             importBinaryStl(bytes)
         } else {
-            val ascii = importAsciiStl(bytes)
-            if (ascii.triangleCount > 0) {
-                ascii
-            } else if (bytes.size >= 84) {
-                importBinaryStl(bytes)
-            } else {
-                ascii
-            }
+            require(bytes.none { it == 0.toByte() }) { "ملف STL ثنائي غير مكتمل" }
+            importAsciiStl(bytes)
         }
+        require(mesh.triangleCount > 0 && mesh.vertices.all { it.isFinite() } &&
+            mesh.normals.all { it.isFinite() }) { "بيانات STL غير صالحة" }
+        return mesh
     }
 
     /**
@@ -394,9 +396,9 @@ object ModelExchange {
      * JSON chunk (nodes, hierarchy, meshes, PBR materials, accessors, animations)
      * and aligned BIN chunk (positions, normals, UVs, indices, animation keyframe buffers).
      */
-    fun exportGlb(scene: StudioScene, outFile: File): File {
+    fun exportGlb(scene: StudioScene, outFile: File, context: Context? = null): File {
         ensureParentDir(outFile)
-        val bytes = exportGlbToBytes(scene, useNodeIdsAsNames = false, includeStudioGrid = false)
+        val bytes = exportGlbToBytes(scene, context = context, fileExport = true)
         BufferedOutputStream(FileOutputStream(outFile)).use { out ->
             out.write(bytes)
         }
@@ -412,7 +414,8 @@ object ModelExchange {
         scene: StudioScene,
         useNodeIdsAsNames: Boolean = false,
         includeStudioGrid: Boolean = false,
-        context: Context? = null
+        context: Context? = null,
+        fileExport: Boolean = false
     ): ByteArray {
         val binStream = ByteArrayOutputStream(8192)
         val bufferViews = JSONArray()
@@ -486,7 +489,7 @@ object ModelExchange {
             return TextureBytesCache.getOrPut("$maxDim|$uriStr") {
                 runCatching {
                 val uri = Uri.parse(uriStr)
-                val raw = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                val raw = context.contentResolver.openInputStream(uri)?.use { ImportLimits.bounded(it, ImportLimits.MODEL_BYTES).readBytes() }
                     ?: return@runCatching null
                 if (raw.isEmpty()) return@runCatching null
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -505,7 +508,7 @@ object ModelExchange {
                     Bitmap.createScaledBitmap(bmp, nw, nh, true).also { if (it !== bmp) bmp.recycle() }
                 } else bmp
                 val baos = ByteArrayOutputStream()
-                scaled.compress(Bitmap.CompressFormat.PNG, 92, baos)
+                check(scaled.compress(Bitmap.CompressFormat.PNG, 92, baos))
                 scaled.recycle()
                 baos.toByteArray()
                 }.getOrNull()
@@ -515,7 +518,10 @@ object ModelExchange {
         fun embedTextureFromUri(uriStr: String?): Int? {
             if (uriStr.isNullOrBlank()) return null
             textureCache[uriStr]?.let { return it }
-            val loaded = loadImagePngBytes(uriStr) ?: return null
+            val loaded = loadImagePngBytes(uriStr) ?: run {
+                check(!fileExport) { "تعذر قراءة صورة خامة. أعد ربطها قبل التصدير" }
+                return null
+            }
             val bvIdx = appendBufferView(loaded.first, null)
             val imgIdx = imagesJson.length()
             imagesJson.put(JSONObject().apply {
@@ -533,18 +539,30 @@ object ModelExchange {
 
         fun embedMetallicRoughnessPacked(roughUri: String?, metalUri: String?, baseRough: Float, baseMetal: Float): Int? {
             if (roughUri.isNullOrBlank() && metalUri.isNullOrBlank()) return null
-            if (context == null) return null
+            if (context == null) {
+                check(!fileExport) { "تعذر قراءة خامة الخشونة أو المعدن" }
+                return null
+            }
             val key = "MR|${roughUri.orEmpty()}|${metalUri.orEmpty()}|$baseRough|$baseMetal"
             textureCache[key]?.let { return it }
             val packedBytes = runCatching {
                 fun decodeBmp(uriStr: String?): Bitmap? {
                     if (uriStr.isNullOrBlank()) return null
-                    val raw = context.contentResolver.openInputStream(Uri.parse(uriStr))?.use { it.readBytes() } ?: return null
-                    val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+                    val raw = context.contentResolver.openInputStream(Uri.parse(uriStr))?.use {
+                        ImportLimits.bounded(it, ImportLimits.MODEL_BYTES).readBytes()
+                    } ?: return null
+                    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(raw, 0, raw.size, opts)
+                    opts.inJustDecodeBounds = false
+                    opts.inSampleSize = 1
+                    while (maxOf(opts.outWidth, opts.outHeight) / opts.inSampleSize > 2048) opts.inSampleSize *= 2
+                    opts.inPreferredConfig = Bitmap.Config.ARGB_8888
                     return BitmapFactory.decodeByteArray(raw, 0, raw.size, opts)
                 }
                 val rBmp = decodeBmp(roughUri)
                 val mBmp = decodeBmp(metalUri)
+                if (fileExport && ((!roughUri.isNullOrBlank() && rBmp == null) ||
+                        (!metalUri.isNullOrBlank() && mBmp == null))) return@runCatching null
                 if (rBmp == null && mBmp == null) return@runCatching null
                 val targetW = (rBmp?.width ?: mBmp!!.width).coerceAtMost(1024).coerceAtLeast(1)
                 val targetH = (rBmp?.height ?: mBmp!!.height).coerceAtMost(1024).coerceAtLeast(1)
@@ -563,10 +581,13 @@ object ModelExchange {
                 }
                 val outBmp = Bitmap.createBitmap(outPx, targetW, targetH, Bitmap.Config.ARGB_8888)
                 val baos = ByteArrayOutputStream()
-                outBmp.compress(Bitmap.CompressFormat.PNG, 92, baos)
+                check(outBmp.compress(Bitmap.CompressFormat.PNG, 92, baos))
                 outBmp.recycle()
                 baos.toByteArray()
-            }.getOrNull() ?: return null
+            }.getOrNull() ?: run {
+                check(!fileExport) { "تعذر قراءة خامة الخشونة أو المعدن" }
+                return null
+            }
             val bvIdx = appendBufferView(packedBytes, null)
             val imgIdx = imagesJson.length()
             imagesJson.put(JSONObject().apply {
@@ -658,8 +679,19 @@ object ModelExchange {
                 val idxBv = appendBufferView(intsToLittleEndianBytes(mesh.indices), GL_ELEMENT_ARRAY_BUFFER)
                 val idxAcc = appendAccessor(idxBv, GL_UNSIGNED_INT, mesh.indices.size, "SCALAR")
 
+                val colorAcc = mesh.vertexColors?.let { colors ->
+                    val type = when (colors.size) {
+                        vCount * 3 -> "VEC3"
+                        vCount * 4 -> "VEC4"
+                        else -> return@let null
+                    }
+                    val values = FloatArray(colors.size) { colors[it].coerceIn(0f, 1f) }
+                    val buffer = appendBufferView(floatsToLittleEndianBytes(values), GL_ARRAY_BUFFER)
+                    appendAccessor(buffer, GL_FLOAT, vCount, type)
+                }
                 val primitive = JSONObject().apply {
                     put("attributes", JSONObject().apply {
+                        if (colorAcc != null) put("COLOR_0", colorAcc)
                         put("POSITION", posAcc)
                         put("NORMAL", normAcc)
                         put("TEXCOORD_0", uvAcc)
@@ -731,7 +763,8 @@ object ModelExchange {
 
             for (track in clip.tracks) {
                 val targetNodeIdx = nodeIndexById[track.nodeId] ?: continue
-                val sortedKeys = track.keyframes.sortedBy { it.timeSec }
+                val sortedKeys = if (fileExport) exportKeys(track, clip.fps)
+                    else track.keyframes.sortedBy { it.timeSec }
                 if (sortedKeys.isEmpty()) continue
 
                 val path = when (track.property.lowercase()) {
@@ -769,7 +802,7 @@ object ModelExchange {
                     appendAccessor(bv, GL_FLOAT, sortedKeys.size, "VEC3")
                 }
 
-                val interpolation = if (sortedKeys.all { it.easing == EasingType.STEP }) "STEP" else "LINEAR"
+                val interpolation = if (sortedKeys.size > 1 && sortedKeys.dropLast(1).all { it.easing == EasingType.STEP }) "STEP" else "LINEAR"
                 val samplerIdx = samplers.length()
                 samplers.put(JSONObject().apply {
                     put("input", timeAcc)
@@ -1262,6 +1295,36 @@ object ModelExchange {
         return Vec3(vertices[base], vertices[base + 1], vertices[base + 2])
     }
 
+    /** Bake non-linear segments at clip frame times for viewers that only support glTF samplers. */
+    internal fun exportKeys(track: AnimationTrack, fps: Int): List<Keyframe> {
+        val keys = track.keyframes.sortedBy { it.timeSec }.distinctBy { it.timeSec }
+        require(keys.all { it.timeSec.isFinite() && it.timeSec >= 0f }) { "توقيت حركة غير صالح" }
+        if (keys.size < 2 || keys.dropLast(1).all { it.easing == EasingType.STEP }) return keys
+        val rate = fps.coerceIn(1, 120)
+        val result = ArrayList<Keyframe>()
+        for (index in 0 until keys.lastIndex) {
+            val a = keys[index]
+            val b = keys[index + 1]
+            result.add(a.copy(easing = EasingType.LINEAR))
+            if (a.easing == EasingType.STEP) {
+                val before = Math.nextDown(b.timeSec)
+                if (before > a.timeSec) result.add(Keyframe(before, a.value))
+            } else if (a.easing != EasingType.LINEAR) {
+                val segment = track.copy(keyframes = listOf(a, b))
+                var frame = kotlin.math.floor(a.timeSec * rate).toLong() + 1L
+                while (frame.toFloat() / rate < b.timeSec) {
+                    require(result.size < 100_000) { "مسار الحركة طويل جدًا للتصدير" }
+                    val time = frame.toFloat() / rate
+                    frame++
+                    val value = AnimationEngine.evaluateTrackValue(segment, time) ?: continue
+                    result.add(Keyframe(time, value))
+                }
+            }
+        }
+        result.add(keys.last())
+        return result
+    }
+
     private fun resolveObjIndex(raw: Int?, count: Int): Int {
         if (raw == null || raw == 0 || count <= 0) return -1
         val idx = if (raw > 0) raw - 1 else count + raw
@@ -1333,6 +1396,7 @@ object ModelExchange {
         val rawTriCount = bb.int
         val maxPossible = (bytes.size - 84) / 50
         val triCount = min(max(0, rawTriCount), maxPossible)
+        require(triCount <= ImportLimits.MAX_TRIANGLES) { ImportLimits.TOO_LARGE }
 
         val vertices = FloatArray(triCount * 9)
         val normals = FloatArray(triCount * 9)
@@ -1385,51 +1449,51 @@ object ModelExchange {
         var currentNormal = Vec3.UP
 
         text.lineSequence().forEach { rawLine ->
+            require(rawLine.length <= 4096) { ImportLimits.TOO_LARGE }
             val line = rawLine.trim()
             when {
                 line.startsWith("facet normal", ignoreCase = true) -> {
                     val parts = line.split(Regex("\\s+"))
-                    if (parts.size >= 5) {
-                        currentNormal = Vec3(
-                            parts[2].toFloatOrNull() ?: 0f,
-                            parts[3].toFloatOrNull() ?: 1f,
-                            parts[4].toFloatOrNull() ?: 0f
-                        ).normalized()
-                    }
+                    require(parts.size >= 5 && triVerts.isEmpty()) { "وجه STL غير مكتمل" }
+                    currentNormal = Vec3(
+                        ImportLimits.number(parts[2]),
+                        ImportLimits.number(parts[3]),
+                        ImportLimits.number(parts[4])
+                    ).normalized()
                     triVerts.clear()
                 }
                 line.startsWith("vertex", ignoreCase = true) -> {
                     val parts = line.split(Regex("\\s+"))
-                    if (parts.size >= 4) {
-                        triVerts.add(
-                            Vec3(
-                                parts[1].toFloatOrNull() ?: 0f,
-                                parts[2].toFloatOrNull() ?: 0f,
-                                parts[3].toFloatOrNull() ?: 0f
-                            )
+                    require(parts.size >= 4 && triVerts.size < 3) { "وجه STL غير صالح" }
+                    triVerts.add(
+                        Vec3(
+                            ImportLimits.number(parts[1]),
+                            ImportLimits.number(parts[2]),
+                            ImportLimits.number(parts[3])
                         )
-                    }
+                    )
                 }
                 line.startsWith("endfacet", ignoreCase = true) -> {
-                    if (triVerts.size >= 3) {
-                        val p0 = triVerts[0]
-                        val p1 = triVerts[1]
-                        val p2 = triVerts[2]
-                        val n = if (currentNormal.lengthSquared() > 1e-6f) {
-                            currentNormal
-                        } else {
-                            (p1 - p0).cross(p2 - p0).normalized()
-                        }
-                        for (p in listOf(p0, p1, p2)) {
-                            verts.add(p.x); verts.add(p.y); verts.add(p.z)
-                            norms.add(n.x); norms.add(n.y); norms.add(n.z)
-                        }
+                    require(triVerts.size == 3) { "وجه STL غير مكتمل" }
+                    require(verts.size / 9 < 100_000) { ImportLimits.TOO_LARGE }
+                    val p0 = triVerts[0]
+                    val p1 = triVerts[1]
+                    val p2 = triVerts[2]
+                    val n = if (currentNormal.lengthSquared() > 1e-6f) {
+                        currentNormal
+                    } else {
+                        (p1 - p0).cross(p2 - p0).normalized()
+                    }
+                    for (p in listOf(p0, p1, p2)) {
+                        verts.add(p.x); verts.add(p.y); verts.add(p.z)
+                        norms.add(n.x); norms.add(n.y); norms.add(n.z)
                     }
                     triVerts.clear()
                 }
             }
         }
 
+        require(triVerts.isEmpty()) { "وجه STL غير مكتمل" }
         val vCount = verts.size / 3
         val indices = IntArray(vCount) { it }
         val uvs = FloatArray(vCount * 2)

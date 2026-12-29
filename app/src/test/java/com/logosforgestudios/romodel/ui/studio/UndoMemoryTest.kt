@@ -57,4 +57,23 @@ class UndoMemoryTest {
         vm.undo()
         assertEquals(original, selected.material.metallic, 0f)
     }
+
+    @Test
+    fun environmentAndEffectsRoundTripThroughHistory() {
+        val before = scene
+        vm.applyEnvironmentPreset(com.logosforgestudios.romodel.engine.scene.EnvironmentPreset.SUNSET_WARM)
+        val after = scene
+        vm.togglePostProcessEnabled()
+        vm.undo()
+        assertEquals(after.postProcess, scene.postProcess)
+        vm.undo()
+        assertEquals(before.postProcess, scene.postProcess)
+        org.junit.Assert.assertArrayEquals(before.ambientColor, scene.ambientColor, 0f)
+        org.junit.Assert.assertArrayEquals(before.backgroundColor, scene.backgroundColor, 0f)
+        vm.redo()
+        assertEquals(after.postProcess, scene.postProcess)
+        org.junit.Assert.assertArrayEquals(after.backgroundColor, scene.backgroundColor, 0f)
+        vm.redo()
+        assertEquals(!after.postProcess.enabled, scene.postProcess.enabled)
+    }
 }

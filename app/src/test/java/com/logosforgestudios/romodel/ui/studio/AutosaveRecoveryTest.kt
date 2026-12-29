@@ -8,6 +8,7 @@ import com.logosforgestudios.romodel.engine.math.Vec3
 import com.logosforgestudios.romodel.engine.scene.UnitSystem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -99,5 +100,24 @@ class AutosaveRecoveryTest {
         Thread.sleep(200)
         advance(100)
         assertEquals(count, ProjectStorage.listProjects(app).size)
+    }
+
+    @Test
+    fun failedSaveKeepsEditorOpenAndAllowsRetry() {
+        val vm = open()
+        val node = vm.uiState.value.selectedNodeId!!
+        vm.moveSelected(8f)
+        val blocker = java.io.File(file.path + ".bak/blocker")
+        blocker.parentFile!!.mkdirs()
+        blocker.writeText("busy")
+        var closed = false
+        vm.closeProject { closed = true }
+        await("failed save") { vm.uiState.value.statusMessage.orEmpty().startsWith("تعذر حفظ") }
+        assertFalse(closed)
+        assertTrue(blocker.delete())
+        assertTrue(blocker.parentFile!!.delete())
+        vm.closeProject { closed = true }
+        await("close after retry") { closed }
+        assertEquals(8f, savedX(node), 0f)
     }
 }

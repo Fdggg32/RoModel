@@ -14,6 +14,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.logosforgestudios.romodel.engine.anim.AnimationEngine
 import com.logosforgestudios.romodel.engine.io.ModelExchange
+import com.logosforgestudios.romodel.engine.io.ImportLimits
+import com.logosforgestudios.romodel.engine.scene.UnitSystem
 import com.logosforgestudios.romodel.engine.io.OpenSource
 import com.logosforgestudios.romodel.engine.io.ProjectStorage
 import com.logosforgestudios.romodel.engine.math.Quat
@@ -190,14 +192,43 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     /** Optional hook registered by the active viewport to frame the camera on demand. */
     var onFrameCameraRequest: (() -> Unit)? = null
 
-    /** Optional hook registered by the active viewport to capture a GLES3 framebuffer PNG. */
-    var onRenderViewportRequest: (((Bitmap) -> Unit) -> Unit)? = null
-
     // -------------------------------------------------------------------------
     // Project Persistence
     // -------------------------------------------------------------------------
 
-    var pendingImport: List<Uri> = emptyList()
+    private var projectSession = 0L
+
+    private var closing = false
+
+    fun closeProject(onClosed: () -> Unit) {
+        if (closing) return
+        stopPlayback()
+        val session = ++projectSession // Invalidate pending imports and loads.
+        val scene = _uiState.value.scene
+        if (!projectLoaded || scene === savedScene) {
+            projectLoaded = false
+            onClosed()
+            return
+        }
+        closing = true
+        setStatus("جارٍ حفظ المشروع")
+        viewModelScope.launch {
+            val result = withContext(storageDispatcher) {
+                runCatching { ProjectStorage.saveProject(getApplication(), scene) }
+            }
+            if (session != projectSession) return@launch
+            closing = false
+            if (result.isFailure) {
+                setStatus("تعذر حفظ المشروع. بقيت التعديلات مفتوحة، حاول مجددًا")
+            } else if (_uiState.value.scene !== scene) {
+                setStatus("تغيّر المشروع أثناء الحفظ. أعد الحفظ قبل المغادرة")
+            } else {
+                projectLoaded = false
+                savedScene = scene
+                onClosed()
+            }
+        }
+    }
 
     /** False until a project is open, so the placeholder scene is never written to disk. */
     private var projectLoaded = false
@@ -220,12 +251,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     /** Keeps unsaved work recoverable if the app is killed. Cheap no-op when nothing changed. */
     internal fun writeRecoverySnapshot() {
         val scene = _uiState.value.scene
-        if (!projectLoaded || scene === savedScene || scene === snapshotScene) return
+        if (!projectLoaded || closing || scene === savedScene || scene === snapshotScene) return
+        val session = projectSession
         snapshotScene = scene
         viewModelScope.launch {
             val result = withContext(storageDispatcher) {
                 runCatching { ProjectStorage.saveAutosave(getApplication(), scene) }
             }
+            if (session != projectSession) return@launch
             if (result.isFailure) {
                 snapshotScene = null
                 setStatus("تعذر الحفظ الاحتياطي: ${result.exceptionOrNull()?.message ?: ""}")
@@ -234,10 +267,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun loadProject(projectId: String) {
+        val session = ++projectSession
         stopPlayback()
         gizmoDragUndoCaptured = false
         sculptStrokeUndoCaptured = false
         undoManager.clear()
+        closing = false
+        snapshotScene = null
+        savedScene = null
         projectLoaded = false
 
         viewModelScope.launch {
@@ -246,6 +283,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     ProjectStorage.openProject(getApplication(), projectId)
                 }.getOrNull()
             }
+            if (session != projectSession) return@launch
             val loaded = opened?.scene
 
             val resolvedScene = ensureActiveClip(
@@ -281,15 +319,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             // Recovered or backup content still needs writing to the project file.
             savedScene = if (opened?.source == OpenSource.SAVED) _uiState.value.scene else null
             projectLoaded = true
-            val queued = pendingImport
-            pendingImport = emptyList()
-            if (queued.isNotEmpty()) importModel(queued)
         }
     }
 
     fun saveProject(silent: Boolean = false) {
-        if (!projectLoaded) return
+        if (!projectLoaded || closing) return
         if (silent && _uiState.value.scene === savedScene) return
+        val session = projectSession
         val snapshot = _uiState.value.scene.let { current ->
             current.copy(
                 metadata = current.metadata.copy(
@@ -305,6 +341,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     ProjectStorage.saveProject(getApplication(), snapshot)
                 }
             }
+            if (session != projectSession) return@launch
             if (result.isSuccess) savedScene = snapshot
             _uiState.update { state ->
                 state.copy(
@@ -313,7 +350,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     } else if (result.isSuccess) {
                         "تم حفظ \"${snapshot.metadata.name}\""
                     } else {
-                        "Save failed: ${result.exceptionOrNull()?.message ?: "unknown error"}"
+                        "تعذر الحفظ: ${result.exceptionOrNull()?.message ?: "unknown error"}"
                     }
                 )
             }
@@ -1841,7 +1878,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setInspectorTab(tab: InspectorTab) {
-        _uiState.update { it.copy(activeTab = tab, inspectorExpanded = true) }
+        _uiState.update { it.copy(activeTab = tab, inspectorExpanded = true, postProcessSelected = tab == InspectorTab.POST_FX) }
     }
 
     fun toggleInspector() {
@@ -2075,6 +2112,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setClipFps(fps: Int) {
         val clampedFps = fps.coerceIn(1, 120)
+        val before = _uiState.value
+        if (before.fps == clampedFps) return
+        undoManager.pushSnapshot("عدد الإطارات", before.scene)
         _uiState.update { state ->
             val ensured = ensureActiveClip(state.scene)
             val activeId = ensured.activeClipId ?: ensured.clips.firstOrNull()?.id
@@ -2084,6 +2124,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             state.copy(
                 scene = ensured.copy(clips = updatedClips),
                 fps = clampedFps,
+                canUndo = undoManager.canUndo,
+                canRedo = undoManager.canRedo,
                 currentFrame = state.currentFrame / state.fps.coerceAtLeast(1) * clampedFps,
                 statusMessage = "عدد الإطارات: $clampedFps"
             )
@@ -2150,41 +2192,32 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     // Undo / Redo
     // -------------------------------------------------------------------------
 
-    fun undo() {
-        sliderUndoCaptured = false
-        val state = _uiState.value
-        val undoName = undoManager.undoLabel ?: "action"
-        // History shares mesh arrays, which are never written in place.
-        val restored = undoManager.undo(state.scene) ?: return
-        val validSelection = state.selectedNodeId?.takeIf { id -> restored.findNode(id) != null }
+    fun undo() = restoreHistory(redo = false)
 
+    fun redo() = restoreHistory(redo = true)
+
+    private fun restoreHistory(redo: Boolean) {
+        sliderUndoCaptured = false
+        gizmoDragUndoCaptured = false
+        commitSculptStroke()
+        val state = _uiState.value
+        val label = if (redo) undoManager.redoLabel else undoManager.undoLabel
+        val restored = (if (redo) undoManager.redo(state.scene) else undoManager.undo(state.scene)) ?: return
+        val clip = getActiveClip(restored)
+        val fps = clip?.fps?.coerceIn(1, 120) ?: DEFAULT_FPS
+        val ids = restored.nodes.mapTo(HashSet()) { it.id }
         _uiState.update { current ->
             current.copy(
                 scene = restored,
-                selectedNodeId = validSelection,
+                fps = fps,
+                currentFrame = (current.currentFrame / current.fps.coerceAtLeast(1) * fps)
+                    .coerceIn(0f, computeTotalFrames(clip, fps)),
+                selectedNodeId = current.selectedNodeId?.takeIf { it in ids },
+                extraSelectedIds = current.extraSelectedIds.intersect(ids),
+                elementSelection = null,
                 canUndo = undoManager.canUndo,
                 canRedo = undoManager.canRedo,
-                statusMessage = "تم التراجع: $undoName",
-                sceneVersion = current.sceneVersion + 1
-            )
-        }
-    }
-
-    fun redo() {
-        sliderUndoCaptured = false
-        val state = _uiState.value
-        val redoName = undoManager.redoLabel ?: "action"
-        // History shares mesh arrays, which are never written in place.
-        val restored = undoManager.redo(state.scene) ?: return
-        val validSelection = state.selectedNodeId?.takeIf { id -> restored.findNode(id) != null }
-
-        _uiState.update { current ->
-            current.copy(
-                scene = restored,
-                selectedNodeId = validSelection,
-                canUndo = undoManager.canUndo,
-                canRedo = undoManager.canRedo,
-                statusMessage = "تمت الإعادة: $redoName",
+                statusMessage = if (redo) "تمت الإعادة: $label" else "تم التراجع: $label",
                 sceneVersion = current.sceneVersion + 1
             )
         }
@@ -2198,14 +2231,22 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val app = getApplication<Application>()
         if (Build.VERSION.SDK_INT >= 29) {
             val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
                 put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
                 put(MediaStore.MediaColumns.MIME_TYPE, mime)
                 put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/RoModel")
             }
             val uri = app.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
                 ?: error("تعذر إنشاء الملف")
-            val out = app.contentResolver.openOutputStream(uri) ?: error("تعذر كتابة الملف")
-            out.use { stream -> file.inputStream().use { it.copyTo(stream) } }
+            try {
+                val out = app.contentResolver.openOutputStream(uri) ?: error("تعذر كتابة الملف")
+                out.use { stream -> file.inputStream().use { it.copyTo(stream) } }
+                val ready = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                check(app.contentResolver.update(uri, ready, null, null) > 0) { "تعذر نشر الملف" }
+            } catch (error: Exception) {
+                runCatching { app.contentResolver.delete(uri, null, null) }
+                throw error
+            }
             return "Download/RoModel/${file.name}"
         }
         val dir = app.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: error("التخزين غير متاح")
@@ -2228,10 +2269,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun readNumber(element: org.w3c.dom.Element?, tag: String, fallback: Float): Float =
-        element?.getElementsByTagName(tag)?.item(0)?.textContent?.trim()?.toFloatOrNull() ?: fallback
+        element?.getElementsByTagName(tag)?.item(0)?.textContent?.trim()?.let(ImportLimits::number) ?: fallback
 
     private fun parseRbxmx(stream: java.io.InputStream): List<ImportedPart> {
-        val doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(stream)
+        val doc = ImportLimits.xml(stream)
+        var triangles = 0
         val items = doc.getElementsByTagName("Item")
         val parts = ArrayList<ImportedPart>()
         for (i in 0 until items.length) {
@@ -2240,7 +2282,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             if (itemClass != "Part" && itemClass != "WedgePart" && itemClass != "CornerWedgePart") continue
             val props = childElements(item).firstOrNull { it.tagName == "Properties" } ?: continue
             val byName = childElements(props).associateBy { it.getAttribute("name") }
-            val transparency = byName["Transparency"]?.textContent?.trim()?.toFloatOrNull() ?: 0f
+            val transparency = byName["Transparency"]?.textContent?.trim()?.let(ImportLimits::number) ?: 0f
             if (transparency >= 1f) continue
             val size = byName["size"] ?: byName["Size"]
             val cf = byName["CFrame"]
@@ -2283,6 +2325,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             val yaw = kotlin.math.asin((-r[6]).coerceIn(-1f, 1f))
             val roll = kotlin.math.atan2(r[3], r[0])
             val toDeg = (180.0 / Math.PI).toFloat()
+            require(parts.size < 1024) { ImportLimits.TOO_LARGE }
             parts.add(
                 ImportedPart(
                     name = byName["Name"]?.textContent ?: "Part",
@@ -2315,6 +2358,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 )
             )
+            triangles += parts.last().mesh.triangleCount
+            require(triangles <= ImportLimits.MAX_TRIANGLES) { ImportLimits.TOO_LARGE }
         }
         return parts
     }
@@ -2331,50 +2376,66 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         } ?: error("الصيغ المدعومة: OBJ و STL و RBXMX")
         val fileName = model.first
         val baseName = fileName.substringBeforeLast('.')
-        val input = resolver.openInputStream(model.second) ?: error("تعذر فتح الملف")
 
         var color = floatArrayOf(0.78f, 0.80f, 0.84f, 1.0f)
         val mtl = files.firstOrNull { it.first.endsWith(".mtl", ignoreCase = true) }
-        if (mtl != null) {
-            val text = resolver.openInputStream(mtl.second)?.bufferedReader()?.use { it.readText() } ?: ""
-            val kd = text.lineSequence()
-                .map { it.trim() }
-                .firstOrNull { it.startsWith("Kd ") }
-                ?.split(' ')
-                ?.mapNotNull { it.toFloatOrNull() }
-            if (kd != null && kd.size >= 3) color = floatArrayOf(kd[0], kd[1], kd[2], 1.0f)
+        if (mtl != null && fileName.endsWith(".obj", ignoreCase = true)) {
+            resolver.openInputStream(mtl.second)?.use { source ->
+                val text = ImportLimits.bounded(source, 1024 * 1024).bufferedReader().readText()
+                val kd = text.lineSequence().map { it.trim() }.firstOrNull { it.startsWith("Kd ") }
+                    ?.split(Regex("\\s+"), limit = 5)
+                if (kd != null && kd.size >= 4) {
+                    color = FloatArray(4) { if (it == 3) 1f else ImportLimits.number(kd[it + 1]) }
+                }
+            }
         }
 
+        val input = resolver.openInputStream(model.second) ?: error("تعذر فتح الملف")
         val parts = input.use { stream ->
             when {
                 fileName.endsWith(".rbxmx", ignoreCase = true) -> parseRbxmx(stream)
                 fileName.endsWith(".obj", ignoreCase = true) ->
                     listOf(ImportedPart(baseName, ModelExchange.importObj(stream, fileName), color))
-                else -> listOf(ImportedPart(baseName, ModelExchange.importStl(stream.readBytes())))
+                else -> listOf(ImportedPart(baseName, ModelExchange.importStl(ImportLimits.bounded(stream, ImportLimits.MODEL_BYTES).readBytes())))
             }
         }
-        if (parts.isEmpty() || parts.all { it.mesh.vertexCount == 0 }) error("الملف لا يحتوي على مجسم")
+        if (parts.isEmpty() || parts.all { it.mesh.triangleCount == 0 }) error("الملف لا يحتوي على مجسم")
         return parts
     }
 
+    private fun importedNodes(scene: StudioScene, parts: List<ImportedPart>): List<SceneNode> {
+        val names = scene.nodes.mapTo(HashSet()) { it.name }
+        return parts.map { part ->
+            var name = part.name
+            var suffix = 2
+            while (!names.add(name)) name = "${part.name}_${suffix++}"
+            SceneNode(
+                id = UUID.randomUUID().toString(),
+                name = name,
+                type = NodeType.MESH,
+                mesh = part.mesh,
+                material = MaterialData(name = "${name}_Mat", baseColor = part.color, opacity = part.opacity),
+                transform = part.transform ?: Transform(position = Vec3(0f, 0.5f, 0f))
+            )
+        }
+    }
+
+    suspend fun importAsProject(name: String, uris: List<Uri>, unit: UnitSystem): String =
+        withContext(Dispatchers.IO) {
+            val parts = readImport(uris)
+            val scene = ProjectStorage.buildBlankTemplate(ProjectMetadata(name = name, unitSystem = unit))
+            val result = scene.copy(nodes = scene.nodes + importedNodes(scene, parts))
+            ProjectStorage.saveProject(getApplication(), result).id
+        }
+
     fun importModel(uris: List<Uri>) {
+        if (!projectLoaded || closing) return setStatus("انتظر اكتمال فتح المشروع")
+        val session = projectSession
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) { runCatching { readImport(uris) } }
+            if (session != projectSession) return@launch
             result.onSuccess { parts ->
-                var scene = _uiState.value.scene
-                val added = parts.map { part ->
-                    val base = createMeshNode(scene, part.name, part.mesh)
-                    val node = base.copy(
-                        material = MaterialData(
-                            name = "${base.name}_Mat",
-                            baseColor = part.color,
-                            opacity = part.opacity
-                        ),
-                        transform = part.transform ?: base.transform
-                    )
-                    scene = scene.copy(nodes = scene.nodes + node)
-                    node
-                }
+                val added = importedNodes(_uiState.value.scene, parts)
                 mutateScene(
                     undoLabel = "استيراد",
                     newSelectedId = added.first().id,
@@ -2407,7 +2468,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 when (normalized) {
                     "OBJ" -> ModelExchange.exportObj(scene, outFile)
                     "STL" -> ModelExchange.exportStl(scene, outFile)
-                    "GLB" -> ModelExchange.exportGlb(scene, outFile)
+                    "GLB" -> ModelExchange.exportGlb(scene, outFile, getApplication<Application>())
                     else -> ModelExchange.exportRbxmx(scene, outFile)
                 }
 
@@ -2421,21 +2482,31 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun renderViewportPng() {
-        val hook = onRenderViewportRequest
-        if (hook != null) {
-            hook { bitmap ->
-                saveRenderedBitmap(bitmap)
+    fun renderViewportPng(capture: ((Bitmap?) -> Unit) -> Unit) {
+        val session = projectSession
+        val name = _uiState.value.scene.metadata.name
+        setStatus("جارٍ التقاط الصورة")
+        capture { bitmap ->
+            if (session != projectSession) {
+                bitmap?.recycle()
+            } else if (bitmap == null) {
+                setStatus("تعذر التقاط المشهد، انتظر ظهور المجسم ثم أعد المحاولة")
+            } else {
+                viewModelScope.launch(Dispatchers.IO) {
+                    try {
+                        saveRenderedBitmap(bitmap, name)
+                    } finally {
+                        bitmap.recycle()
+                    }
+                }
             }
-        } else {
-            setStatus("جارٍ التقاط الصورة")
         }
     }
 
-    fun saveRenderedBitmap(bitmap: Bitmap): File? {
+    fun saveRenderedBitmap(bitmap: Bitmap, name: String = _uiState.value.scene.metadata.name): File? {
         return runCatching {
             val exportsDir = ensureExportsDir()
-            val safeName = sanitizeFilename(_uiState.value.scene.metadata.name)
+            val safeName = sanitizeFilename(name)
             val outFile = File(exportsDir, "${safeName}_Render_${timestampSuffix()}.png")
             FileOutputStream(outFile).use { stream ->
                 val ok = bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)

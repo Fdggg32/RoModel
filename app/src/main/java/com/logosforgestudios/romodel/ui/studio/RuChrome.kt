@@ -1,6 +1,13 @@
 package com.logosforgestudios.romodel.ui.studio
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -67,11 +74,11 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 internal object Ru {
-    val blue = Color(0xFF315DFE)
-    val panel = Color(0xF5151921)
+    val blue = Color(0xFF325BE5)
+    val panel = Color(0xFA101A2B)
     val text = Color(0xFFF2F3F5)
-    val dim = Color(0x59F2F3F5)
-    val line = Color(0x33FFFFFF)
+    val dim = Color(0xFF8492A8)
+    val line = Color(0xFF354760)
 }
 
 @Composable
@@ -81,7 +88,7 @@ internal fun RuLtr(content: @Composable () -> Unit) {
 
 @Composable
 internal fun RuPanel(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Surface(modifier = modifier, shape = RoundedCornerShape(14.dp), color = Ru.panel, contentColor = Ru.text) {
+    Surface(modifier = modifier, shape = RoundedCornerShape(14.dp), color = Ru.panel, contentColor = Ru.text, border = BorderStroke(1.dp, Ru.line), shadowElevation = 3.dp) {
         content()
     }
 }
@@ -93,21 +100,39 @@ internal fun RuItem(
     onClick: () -> Unit,
     active: Boolean = false,
     enabled: Boolean = true,
-    color: Color = Ru.text
+    color: Color = Ru.text,
+    compact: Boolean = false,
+    primary: Boolean = false
 ) {
-    val tint = if (enabled) color else Ru.dim
+    val tint = when {
+        !enabled -> Ru.dim
+        primary -> Color.White
+        active -> Color(0xFFBFDCFF)
+        else -> color
+    }
+    val shape = RoundedCornerShape(10.dp)
     Column(
         modifier = Modifier
-            .width(48.dp)
-            .height(44.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (active) Ru.blue else Color.Transparent)
-            .clickable(enabled = enabled, onClick = onClick),
+            .widthIn(min = 48.dp, max = if (compact) 48.dp else 76.dp)
+            .height(48.dp)
+            .clip(shape)
+            .background(when {
+                primary -> Ru.blue
+                active -> Color(0xFF203C68)
+                else -> Color.Transparent
+            })
+            .then(if (active) Modifier.border(1.dp, Color(0xFF679DFF), shape) else Modifier)
+            .semantics { selected = active }
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Icon(imageVector = icon, contentDescription = label, tint = tint, modifier = Modifier.size(20.dp))
-        Text(text = label, color = tint, fontSize = 10.5.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(icon, contentDescription = if (compact) label else null, tint = tint,
+            modifier = Modifier.size(if (compact) 22.dp else 20.dp))
+        if (!compact) Text(label, color = tint, fontSize = 11.sp, lineHeight = 16.sp,
+            fontWeight = if (active || primary) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -129,9 +154,17 @@ internal fun RuRow(modifier: Modifier = Modifier, content: @Composable () -> Uni
 
 @Composable
 internal fun RuScrollRow(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val scroll = rememberScrollState()
     RuPanel(modifier) {
         Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()).padding(3.dp),
+            modifier = Modifier.drawWithContent {
+                drawContent()
+                if (scroll.maxValue > 0 && scroll.maxValue < Int.MAX_VALUE) {
+                    val scale = size.width / (size.width + scroll.maxValue)
+                    drawRect(Color(0xFF8DBBFF), Offset(scroll.value * scale, size.height - 2.dp.toPx()),
+                        androidx.compose.ui.geometry.Size(size.width * scale, 2.dp.toPx()))
+                }
+            }.horizontalScroll(scroll).padding(3.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) { content() }
@@ -150,33 +183,28 @@ internal fun RuRail(modifier: Modifier = Modifier, content: @Composable () -> Un
 }
 
 @Composable
-internal fun RuPlayPill(isPlaying: Boolean, fps: Int, showFps: Boolean, onPlay: () -> Unit, modifier: Modifier = Modifier) {
+internal fun RuPlayback(
+    playing: Boolean, showPlay: Boolean, fps: Int?, expanded: Boolean,
+    onPlay: () -> Unit, onStats: () -> Unit, modifier: Modifier = Modifier
+) {
+    if (!showPlay && fps == null) return
     RuRow(modifier) {
-        Row(
-            modifier = Modifier
-                .height(36.dp)
-                .clip(RoundedCornerShape(11.dp))
-                .background(Ru.blue)
-                .clickable(onClick = onPlay)
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        if (showPlay) Row(
+            Modifier.height(42.dp).clip(RoundedCornerShape(10.dp)).background(Ru.blue)
+                .clickable(role = Role.Button, onClick = onPlay).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Icon(
-                imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(18.dp)
-            )
-            Text(text = if (isPlaying) "إيقاف" else "تشغيل", color = Color.White, fontSize = 13.sp)
+            Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, Modifier.size(18.dp))
+            Text(if (playing) "إيقاف مؤقت" else "تشغيل", fontSize = 13.sp)
         }
-        if (showFps) {
-            Text(
-                text = fps.toString() + " fps",
-                color = Ru.text.copy(alpha = 0.6f),
-                fontSize = 12.sp,
-                modifier = Modifier.padding(horizontal = 10.dp)
-            )
+        if (fps != null) Row(
+            Modifier.height(42.dp).clip(RoundedCornerShape(10.dp))
+                .clickable(role = Role.Button, onClickLabel = if (expanded) "إخفاء الأداء" else "تفاصيل الأداء", onClick = onStats)
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(fps.toString() + " FPS", color = Color(0xFF88E6DD), fontSize = 12.sp)
+            Icon(if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown, null, Modifier.size(18.dp))
         }
     }
 }
@@ -246,7 +274,7 @@ internal fun RuViewCube(camera: OrbitCamera, onClick: () -> Unit, modifier: Modi
 @Composable
 internal fun RuEyeButton(hidden: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     RuPanel(modifier) {
-        Box(modifier = Modifier.size(40.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Box(modifier = Modifier.size(48.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = if (hidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                 contentDescription = if (hidden) "إظهار الواجهة" else "إخفاء الواجهة",
@@ -270,7 +298,7 @@ internal fun RuSelectionBar(
     modifier: Modifier = Modifier
 ) {
     RuLtr {
-        RuRow(modifier) {
+        RuScrollRow(modifier) {
             Text(
                 text = title,
                 fontSize = 11.sp,
@@ -280,7 +308,7 @@ internal fun RuSelectionBar(
             )
             RuItem(Icons.Rounded.ContentCopy, "نسخ", onDuplicate)
             if (single) {
-                RuItem(if (locked) Icons.Rounded.Lock else Icons.Rounded.LockOpen, "قفل", onLock, active = locked)
+                RuItem(if (locked) Icons.Rounded.Lock else Icons.Rounded.LockOpen, if (locked) "فتح" else "قفل", onLock, active = locked)
                 RuItem(if (visible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (visible) "إخفاء" else "إظهار", onVisibility)
             }
             RuItem(Icons.Rounded.Delete, "حذف", onDelete, color = Color(0xFFFF6B6B))

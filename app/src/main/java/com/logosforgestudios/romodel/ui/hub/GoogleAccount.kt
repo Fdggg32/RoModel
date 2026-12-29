@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
@@ -42,7 +43,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.logosforgestudios.romodel.MainActivity
 import com.logosforgestudios.romodel.engine.io.ProjectStorage
-import com.logosforgestudios.romodel.engine.io.SafeFiles
+import com.logosforgestudios.romodel.engine.io.ImportLimits
+import com.logosforgestudios.romodel.engine.io.ProjectBackup
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -124,7 +126,7 @@ internal object GoogleAccount {
                 val message = connection.errorStream?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
                 error("HTTP " + code + " " + message.take(200))
             }
-            return connection.inputStream.use { it.readBytes() }
+            return connection.inputStream.use { ImportLimits.bounded(it, ProjectBackup.MAX_ARCHIVE).readBytes() }
         } finally {
             connection.disconnect()
         }
@@ -202,27 +204,43 @@ internal object GoogleAccount {
         val token = accessToken(context)
         val existing = driveFiles(token)
         val local = ProjectStorage.projectsDir(context).listFiles()
-            ?.filter { it.isFile && it.name.endsWith(".romodel") } ?: emptyList()
+            ?.filter { it.isFile && it.extension in setOf("romodel", "rublend") } ?: emptyList()
+        var count = 0
         for (file in local) {
-            val id = existing[file.name]
+            val projectId = file.nameWithoutExtension
+            if (file != ProjectStorage.projectFile(context, projectId)) continue
+            val name = "$projectId.romodel"
+            val id = existing[name]
+            val payload = ProjectBackup.pack(context, file)
             if (id != null) {
-                request(UPLOAD_URL + "/" + id + "?uploadType=media", "PATCH", token, "application/json", file.readBytes())
+                val remote = request(FILES_URL + "/" + id + "?alt=media", token = token)
+                val prior = ProjectStorage.checkedRoot(remote.toString(Charsets.UTF_8), projectId)
+                val next = JSONObject(payload.toString(Charsets.UTF_8))
+                val previousTime = ProjectBackup.timestamp(prior)
+                val nextTime = ProjectBackup.timestamp(next)
+                if (previousTime > nextTime) continue
+                if (previousTime == nextTime) {
+                    // Allow upgrading the same revision from a JSON-only backup.
+                    val upgrade = !prior.has("embeddedTextureFiles") && next.has("embeddedTextureFiles")
+                    if (!upgrade) continue
+                    next.remove("embeddedTextureFiles")
+                    if (prior.toString() != next.toString()) continue
+                }
+                request(UPLOAD_URL + "/" + id + "?uploadType=media", "PATCH", token, "application/json", payload)
             } else {
                 val boundary = "romodel" + System.nanoTime()
                 val meta = JSONObject()
-                    .put("name", file.name)
+                    .put("name", name)
                     .put("parents", org.json.JSONArray().put("appDataFolder"))
                 val head = "--" + boundary + "\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n" +
                     meta.toString() + "\r\n--" + boundary + "\r\nContent-Type: application/json\r\n\r\n"
-                val body = head.toByteArray() + file.readBytes() + ("\r\n--" + boundary + "--\r\n").toByteArray()
+                val body = head.toByteArray() + payload + ("\r\n--" + boundary + "--\r\n").toByteArray()
                 request(UPLOAD_URL + "?uploadType=multipart", "POST", token, "multipart/related; boundary=" + boundary, body)
             }
+            count++
         }
-        return local.size
+        return count
     }
-
-    private fun modifiedAt(text: String): Long =
-        runCatching { JSONObject(text).getJSONObject("metadata").optLong("modifiedAtEpochMs") }.getOrDefault(0L)
 
     /** Adds missing projects and replaces older copies. Nothing is deleted. */
     fun restore(context: Context): Int {
@@ -233,11 +251,7 @@ internal object GoogleAccount {
         for ((name, id) in driveFiles(token)) {
             if (!name.endsWith(".romodel") || name.contains('/') || name.startsWith(".")) continue
             val data = request(FILES_URL + "/" + id + "?alt=media", token = token)
-            val target = File(dir, name)
-            if (target.exists() && modifiedAt(target.readText()) >= modifiedAt(data.toString(Charsets.UTF_8))) continue
-            if (runCatching { JSONObject(data.toString(Charsets.UTF_8)).has("nodes") }.getOrDefault(false).not()) continue
-            SafeFiles.write(target, data, ProjectStorage::isReadableProject)
-            count++
+            if (ProjectBackup.restore(context, name.removeSuffix(".romodel"), data)) count++
         }
         return count
     }
@@ -311,8 +325,10 @@ internal fun GoogleAccountChip(onMessage: (String) -> Unit, onRestored: () -> Un
     Box {
         Row(
             modifier = Modifier
-                .height(34.dp)
-                .background(Color(0xFF2B2D33), RoundedCornerShape(17.dp))
+                .height(44.dp)
+                .widthIn(max = 132.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color(0xFF233146))
                 .clickable(onClick = onTap)
                 .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -328,6 +344,7 @@ internal fun GoogleAccountChip(onMessage: (String) -> Unit, onRestored: () -> Un
             }
             Text(
                 text = if (busy) "لحظة..." else if (signedIn) userName else "دخول Google",
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 color = Color.White,
                 fontSize = 13.sp,
                 maxLines = 1
@@ -338,7 +355,7 @@ internal fun GoogleAccountChip(onMessage: (String) -> Unit, onRestored: () -> Un
                 text = { Text("نسخ احتياطي إلى Drive") },
                 onClick = {
                     accountMenu = false
-                    startWork { "تم حفظ " + GoogleAccount.backup(context) + " مشروع في Drive" }
+                    startWork { "المشاريع الجديدة أو المحدّثة في Drive: " + GoogleAccount.backup(context) }
                 }
             )
             DropdownMenuItem(

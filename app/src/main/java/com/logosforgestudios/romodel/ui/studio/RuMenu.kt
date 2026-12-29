@@ -45,7 +45,7 @@ internal fun RuPanelHeader(title: String, onClose: () -> Unit) {
     ) {
         Text(title, color = Ru.text, fontSize = 13.sp, modifier = Modifier.weight(1f))
         Box(
-            modifier = Modifier.size(28.dp).clip(CircleShape).clickable(onClick = onClose),
+            modifier = Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onClose),
             contentAlignment = Alignment.Center
         ) {
             Icon(Icons.Rounded.Close, contentDescription = "إغلاق", tint = Ru.text, modifier = Modifier.size(16.dp))
@@ -57,7 +57,7 @@ internal fun RuPanelHeader(title: String, onClose: () -> Unit) {
 internal fun RuCellButton(label: String, modifier: Modifier = Modifier, selected: Boolean = false, onClick: () -> Unit) {
     Box(
         modifier = modifier
-            .height(32.dp)
+            .height(42.dp)
             .clip(RoundedCornerShape(9.dp))
             .background(if (selected) Ru.blue else RuCell)
             .clickable(onClick = onClick)
@@ -78,7 +78,7 @@ internal fun RuToggle(label: String, checked: Boolean, onToggle: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(34.dp)
+            .height(44.dp)
             .clip(RoundedCornerShape(9.dp))
             .background(RuCell)
             .clickable(onClick = onToggle)

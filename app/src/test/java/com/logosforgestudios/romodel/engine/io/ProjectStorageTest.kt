@@ -109,4 +109,86 @@ class ProjectStorageTest {
         assertArrayEquals("old".toByteArray(), target.readBytes())
         assertTrue(folder.root.list()!!.none { it.endsWith(".tmp") })
     }
+
+    @Test
+    fun incompleteJsonAndInvalidGeometryUseBackupButEmptySceneIsValid() {
+        val scene = create()
+        val id = scene.metadata.id
+        val file = ProjectStorage.projectFile(app, id)
+        ProjectStorage.saveProject(app, scene)
+        val root = org.json.JSONObject(file.readText())
+        val original = root.remove("nodes") as org.json.JSONArray
+        fun reject() {
+            file.writeText(root.toString())
+            assertEquals(OpenSource.BACKUP, ProjectStorage.openProject(app, id)?.source)
+            assertTrue(ProjectStorage.listProjects(app).any { it.id == id })
+        }
+        reject()
+        root.put("nodes", "wrong")
+        reject()
+        root.put("nodes", original)
+        val mesh = (0 until original.length()).map { original.getJSONObject(it) }
+            .first { it.has("mesh") }.getJSONObject("mesh")
+        mesh.getJSONArray("indices").put(0, -1)
+        reject()
+        root.put("nodes", org.json.JSONArray())
+        file.writeText(root.toString())
+        assertEquals(OpenSource.SAVED, ProjectStorage.openProject(app, id)?.source)
+        assertTrue(ProjectStorage.loadProject(app, id)!!.nodes.isEmpty())
+    }
+
+    @Test
+    fun legacyProjectUsesItsActualFileForOpenAndDelete() {
+        val scene = create("Blank")
+        val id = scene.metadata.id
+        val file = ProjectStorage.projectFile(app, id)
+        val legacy = File(file.parentFile, "$id.rublend")
+        assertTrue(file.renameTo(legacy))
+        assertEquals(id, ProjectStorage.loadProject(app, id)?.metadata?.id)
+        ProjectStorage.deleteProject(app, id)
+        assertTrue(!legacy.exists())
+    }
+
+    @Test
+    fun cloudArchiveRestoresTextureWithoutOriginalAndSkipsOlderVersions() {
+        val scene = create()
+        val id = scene.metadata.id
+        val source = File(ProjectStorage.texturesDir(app), "initial.png")
+        source.parentFile!!.mkdirs()
+        val bitmap = android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888)
+        source.outputStream().use { assertTrue(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) }
+        val image = source.readBytes()
+        val uri = android.net.Uri.fromFile(source).toString()
+        val nodes = scene.nodes.map { it.copy(material = it.material.copy(albedoTextureUri = uri)) }
+        ProjectStorage.saveProject(app, scene.copy(nodes = nodes))
+        val file = ProjectStorage.projectFile(app, id)
+        val archive = ProjectBackup.pack(app, file)
+        assertEquals(1, org.json.JSONObject(archive.toString(Charsets.UTF_8))
+            .getJSONObject("embeddedTextureFiles").length())
+        assertTrue(source.delete())
+        ProjectStorage.deleteProject(app, id)
+        assertTrue(ProjectBackup.restore(app, id, archive))
+        val restored = ProjectStorage.loadProject(app, id)!!
+        val local = android.net.Uri.parse(restored.nodes.first().material.albedoTextureUri!!)
+        assertArrayEquals(image, File(local.path!!).readBytes())
+        assertTrue(!file.readText().contains("embeddedTextureFiles"))
+        val old = org.json.JSONObject(archive.toString(Charsets.UTF_8))
+        old.getJSONObject("metadata").put("modifiedAtEpochMs", 1L)
+        val before = file.readBytes()
+        assertTrue(!ProjectBackup.restore(app, id, old.toString().toByteArray()))
+        assertArrayEquals(before, file.readBytes())
+    }
+
+    @Test
+    fun cloudRestoreRefusesBrokenSceneWithoutReplacingLocal() {
+        val id = create().metadata.id
+        val file = ProjectStorage.projectFile(app, id)
+        val before = file.readBytes()
+        val broken = org.json.JSONObject(file.readText())
+        broken.remove("nodes")
+        assertThrows(org.json.JSONException::class.java) {
+            ProjectBackup.restore(app, id, broken.toString().toByteArray())
+        }
+        assertArrayEquals(before, file.readBytes())
+    }
 }

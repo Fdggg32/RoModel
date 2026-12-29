@@ -5,20 +5,9 @@ import com.logosforgestudios.romodel.engine.scene.AnimationClip
 import com.logosforgestudios.romodel.engine.scene.SceneNode
 import com.logosforgestudios.romodel.engine.scene.StudioScene
 
-/**
- * Immutable deep-copied snapshot of a [StudioScene]'s nodes and animation clips.
- */
-data class SceneSnapshot(
-    val label: String,
-    val nodes: List<SceneNode>,
-    val clips: List<AnimationClip>
-)
+/** Track editable scene state without rolling back project identity or save timestamps. */
+private data class SceneSnapshot(val label: String, val scene: StudioScene)
 
-/**
- * Bounded undo/redo history manager for RoModel scenes.
- * Stores deep-copied [SceneSnapshot] entries up to [maxSteps] (default 40) so subsequent
- * edits to meshes, transforms, rigs, or animation clips never mutate historical states.
- */
 class UndoManager(
     maxSteps: Int = DEFAULT_MAX_STEPS
 ) {
@@ -45,83 +34,25 @@ class UndoManager(
     val redoLabel: String?
         get() = redoStack.lastOrNull()?.label
 
-    /**
-     * Deep-copies [scene]'s nodes and clips and pushes a [SceneSnapshot] onto the undo stack.
-     * Clears the redo stack and evicts the oldest entry if the stack exceeds [maxSteps].
-     */
     fun pushSnapshot(label: String, scene: StudioScene) {
-        pushSnapshot(label, scene.nodes, scene.clips)
-    }
-
-    /**
-     * Deep-copies [nodes] and [clips] and pushes a [SceneSnapshot] onto the undo stack.
-     * Clears the redo stack and evicts the oldest entry if the stack exceeds [maxSteps].
-     */
-    fun pushSnapshot(
-        label: String,
-        nodes: List<SceneNode>,
-        clips: List<AnimationClip>
-    ) {
-        val snapshot = createSnapshot(label, nodes, clips)
-        undoStack.addLast(snapshot)
+        undoStack.addLast(createSnapshot(label, scene))
         trimToLimit(undoStack)
         redoStack.clear()
     }
 
-    /**
-     * Undoes the most recent action: saves a deep copy of [currentNodes]/[currentClips]
-     * onto the redo stack and returns a deep copy of the restored [SceneSnapshot],
-     * or `null` if the undo stack is empty.
-     */
-    fun undo(
-        currentNodes: List<SceneNode>,
-        currentClips: List<AnimationClip>
-    ): SceneSnapshot? {
-        if (undoStack.isEmpty()) return null
+    fun undo(scene: StudioScene) = restore(scene, undoStack, redoStack)
 
-        val target = undoStack.removeLast()
-        val redoEntry = createSnapshot(target.label, currentNodes, currentClips)
-        redoStack.addLast(redoEntry)
-        trimToLimit(redoStack)
+    fun redo(scene: StudioScene) = restore(scene, redoStack, undoStack)
 
-        return createSnapshot(target.label, target.nodes, target.clips)
-    }
-
-    /**
-     * Convenience overload that applies [undo] directly to [scene] and returns the updated
-     * [StudioScene], or `null` if there is nothing to undo.
-     */
-    fun undo(scene: StudioScene): StudioScene? {
-        val restored = undo(scene.nodes, scene.clips) ?: return null
-        return scene.copy(nodes = restored.nodes, clips = restored.clips)
-    }
-
-    /**
-     * Re-applies the most recently undone action: saves a deep copy of
-     * [currentNodes]/[currentClips] onto the undo stack and returns a deep copy of the
-     * restored [SceneSnapshot], or `null` if the redo stack is empty.
-     */
-    fun redo(
-        currentNodes: List<SceneNode>,
-        currentClips: List<AnimationClip>
-    ): SceneSnapshot? {
-        if (redoStack.isEmpty()) return null
-
-        val target = redoStack.removeLast()
-        val undoEntry = createSnapshot(target.label, currentNodes, currentClips)
-        undoStack.addLast(undoEntry)
-        trimToLimit(undoStack)
-
-        return createSnapshot(target.label, target.nodes, target.clips)
-    }
-
-    /**
-     * Convenience overload that applies [redo] directly to [scene] and returns the updated
-     * [StudioScene], or `null` if there is nothing to redo.
-     */
-    fun redo(scene: StudioScene): StudioScene? {
-        val restored = redo(scene.nodes, scene.clips) ?: return null
-        return scene.copy(nodes = restored.nodes, clips = restored.clips)
+    private fun restore(
+        scene: StudioScene,
+        source: ArrayDeque<SceneSnapshot>,
+        destination: ArrayDeque<SceneSnapshot>
+    ): StudioScene? {
+        val target = source.removeLastOrNull() ?: return null
+        destination.addLast(createSnapshot(target.label, scene))
+        trimToLimit(destination)
+        return target.scene.copy(metadata = scene.metadata)
     }
 
     /**
@@ -143,14 +74,14 @@ class UndoManager(
         }
     }
 
-    private fun createSnapshot(
-        label: String,
-        nodes: List<SceneNode>,
-        clips: List<AnimationClip>
-    ): SceneSnapshot = SceneSnapshot(
-        label = label,
-        nodes = nodes.map(::snapshotOf),
-        clips = clips.map { deepCopyClip(it) }
+    private fun createSnapshot(label: String, scene: StudioScene) = SceneSnapshot(
+        label, scene.copy(
+            nodes = scene.nodes.map(::snapshotOf),
+            clips = scene.clips.map(::deepCopyClip),
+            ambientColor = scene.ambientColor.copyOf(),
+            backgroundColor = scene.backgroundColor.copyOf(),
+            postProcess = scene.postProcess.deepCopy()
+        )
     )
 
     /** Mesh arrays are never written after creation, so snapshots share them instead of copying. */
