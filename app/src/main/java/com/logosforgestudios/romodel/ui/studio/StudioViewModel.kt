@@ -194,6 +194,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val scene: StudioScene,
         val label: String,
         val triangles: Int,
+        val showEdges: Boolean,
         internal val source: List<SceneNode>,
         internal val revision: Int,
         internal val commit: () -> Unit
@@ -217,7 +218,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun presentResult(
         preview: Boolean, node: SceneNode, mesh: MeshData, label: String,
-        hidden: SceneNode? = null, commit: () -> Unit
+        hidden: SceneNode? = null, showEdges: Boolean = false, commit: () -> Unit
     ) {
         if (!preview) return commit()
         val state = _uiState.value
@@ -228,7 +229,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 else -> it
             }
         })
-        pending.value = MeshPreview(scene, label, mesh.triangleCount, state.scene.nodes, state.sceneVersion, commit)
+        pending.value = MeshPreview(scene, label, mesh.triangleCount, showEdges, state.scene.nodes, state.sceneVersion, commit)
         clearStatusMessage()
     }
 
@@ -245,6 +246,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun closeProject(onClosed: () -> Unit) {
         if (closing) return
+        cancelMeshPreview()
         stopPlayback()
         val session = ++projectSession // Invalidate pending imports and loads.
         val scene = _uiState.value.scene
@@ -1111,6 +1113,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     ) {
         if (meshBusy || pending.value != null) return setStatus("أنهِ العملية الحالية أولًا")
         val before = _uiState.value
+        val session = projectSession
+        if (closing) return
         if (before.isPlaying) return setStatus("أوقف التشغيل قبل تعديل المجسم")
         if (cost <= syncMeshCost) {
             val result = work() ?: return setStatus(failure)
@@ -1126,6 +1130,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             } finally {
                 meshBusy = false
             }
+            if (session != projectSession || closing) return@launch
             val now = _uiState.value
             val scene = now.scene
             when {
@@ -1233,10 +1238,19 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
         val toBase = state.scene.getWorldMatrix(base.id).inverse() * state.scene.getWorldMatrix(cutter.id)
         runMeshWork(
-            cost = (baseMesh.triangleCount + cutterMesh.triangleCount) * 3,
+            cost = maxOf((baseMesh.triangleCount + cutterMesh.triangleCount) * 3,
+                baseMesh.triangleCount * cutterMesh.triangleCount / 64),
             nodes = listOf(base, cutter),
-            failure = "تعذرت العملية. تحقق من إغلاق السطحين وأن الناتج غير فارغ",
-            work = { MeshBoolean.apply(baseMesh, transformed(cutterMesh, toBase), op) }
+            failure = "تعذرت العملية. تأكد من إغلاق السطحين وتداخلهما للطرح أو التقاطع",
+            work = {
+                val second = transformed(cutterMesh, toBase)
+                // Do not hide a distant cutter for a subtraction that cannot change the base.
+                val a = baseMesh.computeAABB()
+                val b = second.computeAABB()
+                val separate = a.max.x < b.min.x || b.max.x < a.min.x || a.max.y < b.min.y ||
+                    b.max.y < a.min.y || a.max.z < b.min.z || b.max.z < a.min.z
+                if (separate && op != BooleanOp.UNION) null else MeshBoolean.apply(baseMesh, second, op)
+            }
         ) { result ->
             val label = when (op) {
                 BooleanOp.UNION -> "اتحاد"
@@ -1337,7 +1351,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             failure = "لم يقطع المسار سطحًا ظاهرًا صالحًا",
             work = { Knife.path(mesh, matrix, stroke) }
         ) { cut ->
-            presentResult(preview, node, cut.mesh, "سكين") {
+            presentResult(preview, node, cut.mesh, "سكين", showEdges = true) {
                 replaceMesh(node, cut.mesh, "سكين")
                 setInteractionMode(InteractionMode.EDIT_EDGE)
                 selectEdges(cut.edges)
@@ -1374,7 +1388,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         if (vertices.isEmpty()) return setStatus("حدد عناصر أولًا")
         if (node.locked) return setStatus("\"${node.name}\" مقفل")
         runMeshWork(mesh.triangleCount, listOf(node), failure, { change(mesh, vertices) }) {
-            presentResult(preview, node, it, label) {
+            presentResult(preview, node, it, label, showEdges = true) {
                 replaceMesh(node, it, label)
                 after()
             }

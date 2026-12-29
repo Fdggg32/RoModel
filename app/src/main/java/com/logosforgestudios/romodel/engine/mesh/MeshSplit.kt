@@ -30,9 +30,19 @@ internal class MeshSplit(private val mesh: MeshData, private val topology: HalfE
      * vertices, plus [edges] renumbered to match.
      */
     fun build(triangles: List<Int>, edges: List<Pair<Int, Int>>): Pair<MeshData, List<Pair<Int, Int>>> {
-        val remap = LinkedHashMap<Int, Int>()
-        for (v in triangles.sorted()) remap.getOrPut(v) { remap.size }
-        val used = remap.keys.toIntArray()
+        // Retain the original order without sorting the full index buffer on every knife segment.
+        val remap = IntArray(oldCount + added.size) { -1 }
+        var count = 0
+        for (v in triangles) if (remap[v] < 0) {
+            remap[v] = 0
+            count++
+        }
+        val used = IntArray(count)
+        var next = 0
+        for (v in remap.indices) if (remap[v] >= 0) {
+            used[next] = v
+            remap[v] = next++
+        }
 
         fun blend(data: FloatArray, stride: Int) = FloatArray(used.size * stride) {
             val v = used[it / stride]
@@ -70,10 +80,10 @@ internal class MeshSplit(private val mesh: MeshData, private val topology: HalfE
             vertices = blend(mesh.vertices, 3),
             normals = normals,
             uvs = blend(mesh.uvs, 2),
-            indices = IntArray(triangles.size) { remap.getValue(triangles[it]) },
+            indices = IntArray(triangles.size) { remap[triangles[it]] },
             vertexColors = mesh.vertexColors?.let { blend(it, it.size / oldCount) },
             weights = weights
         )
-        return result to edges.map { remap.getValue(it.first) to remap.getValue(it.second) }
+        return result to edges.map { remap[it.first] to remap[it.second] }
     }
 }

@@ -387,4 +387,19 @@ class ElementEditViewModelTest {
         vm.undo()
         assertTrue(state.scene.findNode(cutter)!!.visible)
     }
+
+    @Test fun distantSubtractionDoesNotConsumeOrHideTheCutter() {
+        val first = node.id
+        val before = mesh
+        vm.addPrimitive("cube")
+        val second = node.id
+        vm.updateTransform(pos = Vec3(100f, 0f, 0f), pushUndo = true)
+        vm.selectNode(first)
+        vm.toggleMultiSelect()
+        vm.selectNode(second)
+        vm.booleanSelected(BooleanOp.DIFFERENCE, preview = true)
+        assertTrue(vm.meshPreview.value == null)
+        assertEquals(before, state.scene.findNode(first)!!.mesh)
+        assertTrue(state.scene.findNode(second)!!.visible)
+    }
 }

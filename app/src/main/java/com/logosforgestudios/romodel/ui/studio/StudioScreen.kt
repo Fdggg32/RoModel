@@ -139,7 +139,7 @@ fun StudioScreen(
     var toolDialog by remember { mutableStateOf<MeshTool?>(null) }
     var original by remember(preview) { mutableStateOf(false) }
     var wire by remember(preview) {
-        mutableStateOf(preview?.label == "سكين" || preview?.label == "قطع حلقي")
+        mutableStateOf(preview != null && (preview?.showEdges == true || state.shadingMode == ShadingMode.WIREFRAME))
     }
     androidx.activity.compose.BackHandler(enabled = preview != null) { viewModel.cancelMeshPreview() }
     toolDialog?.let { tool ->
@@ -314,7 +314,11 @@ fun StudioScreen(
             onTapElement = { viewModel.tapElement(it) },
             knifeActive = state.knifeActive && preview == null,
             onKnife = { viewModel.knifeCut(it, preview = true) },
-            shadingMode = if (wire) ShadingMode.WIREFRAME else state.shadingMode,
+            shadingMode = when {
+                wire -> ShadingMode.WIREFRAME
+                preview != null && state.shadingMode == ShadingMode.WIREFRAME -> ShadingMode.SOLID
+                else -> state.shadingMode
+            },
             interactionMode = if (preview == null) state.interactionMode else InteractionMode.OBJECT,
             gizmoTool = if (preview == null) state.gizmoTool else GizmoTool.SELECT,
             showGrid = state.showGrid,
