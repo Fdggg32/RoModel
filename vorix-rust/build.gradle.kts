@@ -12,7 +12,7 @@ android {
         versionName = "0.1.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
-    sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("rust-libs"))
+    sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("rust-libs").get().asFile)
     // This is a side-by-side test application. Use the existing CI test key when available.
     signingConfigs.getByName("debug") {
         val ciKey = rootProject.file("debug.keystore")
