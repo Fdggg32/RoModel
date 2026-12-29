@@ -327,4 +327,64 @@ class ElementEditViewModelTest {
         assertNotEquals(before, edited)
         assertEquals(edited, mesh)
     }
+
+    @Test fun previewCancelAndConfirmUseOneUndoStep() {
+        val before = mesh
+        vm.subdivideSurface(2, preview = true)
+        assertEquals(before, mesh)
+        assertEquals(192, vm.meshPreview.value!!.triangles)
+        vm.cancelMeshPreview()
+        assertEquals(before, mesh)
+        vm.subdivideSurface(2, preview = true)
+        vm.confirmMeshPreview()
+        assertEquals(192, mesh.triangleCount)
+        vm.undo()
+        assertEquals(before, mesh)
+        vm.redo()
+        assertEquals(192, mesh.triangleCount)
+    }
+
+    @Test fun stalePreviewCannotOverwriteNewGeometry() {
+        vm.subdivideSurface(preview = true)
+        vm.runMeshOp("flipnormals")
+        val current = mesh
+        vm.confirmMeshPreview()
+        assertEquals(current, mesh)
+        assertTrue(vm.meshPreview.value == null)
+    }
+
+    @Test fun selectedFaceOnlyGetsQuickOperations() {
+        vm.setInteractionMode(InteractionMode.EDIT_FACE)
+        for (op in listOf("extrude", "inset")) {
+            val before = mesh
+            vm.tapElement(null)
+            vm.runMeshOp(op)
+            assertEquals(before, mesh)
+            val top = mesh.computeAABB().max.y
+            vm.tapElement(pickAt(ElementKind.FACE, Vec3(0.1f, top, 0.2f)))
+            vm.runMeshOp(op)
+            assertEquals(if (op == "extrude") 20 else 24, mesh.triangleCount)
+            assertTrue(HalfEdgeMesh.fromMeshData(mesh).isClosedManifold)
+            vm.undo()
+            assertEquals(before, mesh)
+        }
+    }
+
+    @Test fun booleanPreviewNeverHidesTheCutterUntilConfirmed() {
+        val first = node.id
+        vm.addPrimitive("cube")
+        val cutter = node.id
+        vm.applyGizmoDelta(0, 0.4f)
+        vm.commitGizmoDrag()
+        vm.selectNode(first)
+        vm.toggleMultiSelect()
+        vm.selectNode(cutter)
+        vm.booleanSelected(BooleanOp.DIFFERENCE, preview = true)
+        assertTrue(state.scene.findNode(cutter)!!.visible)
+        assertTrue(!vm.meshPreview.value!!.scene.findNode(cutter)!!.visible)
+        vm.confirmMeshPreview()
+        assertTrue(!state.scene.findNode(cutter)!!.visible)
+        vm.undo()
+        assertTrue(state.scene.findNode(cutter)!!.visible)
+    }
 }

@@ -17,7 +17,8 @@ object Bridge {
     /** A loop as render vertices, in the winding direction of the faces around it. */
     private class Loop(val render: IntArray, val ids: List<Int>)
 
-    fun bridge(mesh: MeshData, elements: List<MeshElement>): MeshData? {
+    fun bridge(mesh: MeshData, elements: List<MeshElement>, segments: Int = 1): MeshData? {
+        if (segments !in 1..8) return null
         if (elements.isEmpty() || elements.any { e -> e.corners.any { it !in 0 until mesh.vertexCount } }) return null
         val topology = HalfEdgeMesh.fromMeshData(mesh)
         fun ids(element: MeshElement) = element.corners.mapTo(HashSet()) { topology.vertexOf(it) }
@@ -56,13 +57,14 @@ object Bridge {
         val (a, b) = chosen
         if (a.ids.any { it in b.ids } || a.ids.toSet().size < a.ids.size || b.ids.toSet().size < b.ids.size) return null
 
-        return strip(mesh, remaining, topology, a.render, b.render.reversedArray())
+        return strip(mesh, remaining, topology, a.render, b.render.reversedArray(), segments)
     }
 
     private class Corner(val source: Int, val u: Float, val v: Float)
 
     /** [p] runs with its border, [q] against its own, so both turn the same way. */
-    private fun strip(before: MeshData, mesh: MeshData, topology: HalfEdgeMesh, p: IntArray, q: IntArray): MeshData? {
+    private fun strip(before: MeshData, mesh: MeshData, topology: HalfEdgeMesh, p: IntArray, q: IntArray, segments: Int): MeshData? {
+        if (mesh.triangleCount + (p.size + q.size).toLong() * (2 * segments - 1) > 200_000) return null
         fun at(v: Int) = ElementEditing.position(mesh.vertices, v)
 
         /** Fraction of the loop's length at each vertex, ending with 1. */
@@ -76,18 +78,26 @@ object Bridge {
         val pf = fractions(p)
 
         // Start the second loop where the two line up best, so the strip does not twist.
+        fun nearest(values: FloatArray, target: Float): Int {
+            val result = values.binarySearch(target)
+            if (result >= 0) return result
+            val hi = -result - 1
+            return if (hi == 0 || (hi < values.size && values[hi] - target < target - values[hi - 1])) hi else hi - 1
+        }
         var turned = q
         var best = Float.MAX_VALUE
-        for (shift in q.indices) {
+        val shifts = if (q.size.toLong() * (p.size + q.size) <= 200_000L) q.indices.toList()
+            else q.indices.sortedBy { (at(q[it]) - at(p[0])).lengthSquared() }.take(12)
+        for (shift in shifts) {
             val candidate = IntArray(q.size) { q[(it + shift) % q.size] }
             val qf = fractions(candidate)
             var cost = 0f
             for (i in p.indices) {
-                val j = (0..q.size).minByOrNull { kotlin.math.abs(qf[it] - pf[i]) }!! % q.size
+                val j = nearest(qf, pf[i]) % q.size
                 cost += (at(candidate[j]) - at(p[i])).lengthSquared()
             }
             for (j in q.indices) {
-                val i = (0..p.size).minByOrNull { kotlin.math.abs(pf[it] - qf[j]) }!! % p.size
+                val i = nearest(pf, qf[j]) % p.size
                 cost += (at(p[i]) - at(candidate[j])).lengthSquared()
             }
             if (cost < best) {
@@ -116,6 +126,7 @@ object Bridge {
         val normals = triangles.map { t ->
             (at(t[1].source) - at(t[0].source)).cross(at(t[2].source) - at(t[0].source)).normalized()
         }
+        if (normals.any { it.lengthSquared() < 0.5f }) return null
         val around = HashMap<Int, MutableList<Int>>()
         triangles.forEachIndexed { t, corners ->
             for (c in corners) around.getOrPut(topology.vertexOf(c.source)) { ArrayList() }.add(t)
@@ -147,6 +158,40 @@ object Bridge {
         val allUvs = extended.uvs.copyOf()
         uvs.forEachIndexed { k, value -> allUvs[mesh.vertexCount * 2 + k] = value }
         val kept = (0 until mesh.triangleCount).map { t -> IntArray(3) { mesh.indices[t * 3 + it] } }
-        return MergeDissolve.finish(before, extended.copy(uvs = allUvs), kept + strip, emptySet())
+        val surface = extended.copy(uvs = allUvs)
+        // Reject overlapping borders before subdividing, while matching triangles are detectable.
+        val plain = MergeDissolve.finish(before, surface, kept + strip, emptySet()) ?: return null
+        if (segments == 1) return plain
+
+        // Slice the ruled strip at constant V. Each shared edge gets the same slot on both sides.
+        val split = MeshSplit(surface, HalfEdgeMesh.fromMeshData(surface))
+        val indices = ArrayList<Int>()
+        mesh.indices.forEach { indices.add(it) }
+        for (tri in strip) {
+            val k = (0..2).first { allUvs[2 * tri[it] + 1] == allUvs[2 * tri[(it + 1) % 3] + 1] }
+            val a = tri[k]
+            val b = tri[(k + 1) % 3]
+            val tip = tri[(k + 2) % 3]
+            var left = a
+            var right = b
+            for (i in 1 until segments) {
+                val forward = allUvs[2 * a + 1] == 0f
+                val slot = if (forward) i else segments - i
+                fun sample(v: Int) = if (forward) split.point(v, tip, slot.toFloat() / segments, slot)
+                    else split.point(tip, v, slot.toFloat() / segments, slot)
+                val nextLeft = sample(a)
+                val nextRight = sample(b)
+                indices.addAll(listOf(left, right, nextRight, left, nextRight, nextLeft))
+                left = nextLeft
+                right = nextRight
+            }
+            indices.addAll(listOf(left, right, tip))
+        }
+        val result = split.build(indices, emptyList()).first
+        val checked = HalfEdgeMesh.fromMeshData(result)
+        val reference = HalfEdgeMesh.fromMeshData(plain)
+        return result.takeIf { checked.degenerateTriangleCount <= reference.degenerateTriangleCount &&
+            checked.nonManifoldEdgeCount <= reference.nonManifoldEdgeCount &&
+            checked.boundaryLoops().size == reference.boundaryLoops().size }
     }
 }

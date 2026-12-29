@@ -11,15 +11,15 @@ internal class MeshSplit(private val mesh: MeshData, private val topology: HalfE
 
     private val oldCount = mesh.vertexCount
     private val added = ArrayList<Point>()
-    private val cache = HashMap<Pair<Int, Int>, Int>()
+    private val cache = HashMap<Triple<Int, Int, Int>, Int>()
 
     /** Vertex at fraction [t] of the way from [u] to [v]. Each side of a seam gets its own copy. */
-    fun point(u: Int, v: Int, t: Float): Int {
+    fun point(u: Int, v: Int, t: Float, slot: Int = 0): Int {
         // Same direction for every copy of an edge, so both sides of a seam land on one position.
         val flip = topology.vertexOf(u) > topology.vertexOf(v)
         val from = if (flip) v else u
         val to = if (flip) u else v
-        return cache.getOrPut(from to to) {
+        return cache.getOrPut(Triple(from, to, slot)) {
             added.add(Point(from, to, if (flip) 1f - t else t))
             oldCount + added.size - 1
         }

@@ -189,6 +189,49 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     )
     val uiState: StateFlow<StudioUiState> = _uiState.asStateFlow()
 
+    // A pending result is rendered separately. Project save, recovery and history still see the original.
+    class MeshPreview internal constructor(
+        val scene: StudioScene,
+        val label: String,
+        val triangles: Int,
+        internal val source: List<SceneNode>,
+        internal val revision: Int,
+        internal val commit: () -> Unit
+    )
+
+    private val pending = MutableStateFlow<MeshPreview?>(null)
+    val meshPreview: StateFlow<MeshPreview?> = pending.asStateFlow()
+
+    fun cancelMeshPreview() { pending.value = null }
+
+    fun confirmMeshPreview() {
+        val candidate = pending.value ?: return
+        pending.value = null
+        val state = _uiState.value
+        if (candidate.revision != state.sceneVersion || candidate.source !== state.scene.nodes ||
+            state.scene.metadata.id != candidate.scene.metadata.id) {
+            return setStatus("تغيّر المشهد. أعد المعاينة قبل التطبيق")
+        }
+        candidate.commit()
+    }
+
+    private fun presentResult(
+        preview: Boolean, node: SceneNode, mesh: MeshData, label: String,
+        hidden: SceneNode? = null, commit: () -> Unit
+    ) {
+        if (!preview) return commit()
+        val state = _uiState.value
+        val scene = state.scene.copy(nodes = state.scene.nodes.map {
+            when (it.id) {
+                node.id -> it.copy(mesh = mesh)
+                hidden?.id -> it.copy(visible = false)
+                else -> it
+            }
+        })
+        pending.value = MeshPreview(scene, label, mesh.triangleCount, state.scene.nodes, state.sceneVersion, commit)
+        clearStatusMessage()
+    }
+
     /** Optional hook registered by the active viewport to frame the camera on demand. */
     var onFrameCameraRequest: (() -> Unit)? = null
 
@@ -267,6 +310,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun loadProject(projectId: String) {
+        cancelMeshPreview()
         val session = ++projectSession
         stopPlayback()
         gizmoDragUndoCaptured = false
@@ -1065,7 +1109,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         work: () -> T?,
         apply: (T) -> Unit
     ) {
-        if (meshBusy) return setStatus("انتظر حتى تنتهي العملية الحالية")
+        if (meshBusy || pending.value != null) return setStatus("أنهِ العملية الحالية أولًا")
+        val before = _uiState.value
+        if (before.isPlaying) return setStatus("أوقف التشغيل قبل تعديل المجسم")
         if (cost <= syncMeshCost) {
             val result = work() ?: return setStatus(failure)
             return apply(result)
@@ -1080,9 +1126,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             } finally {
                 meshBusy = false
             }
-            val scene = _uiState.value.scene
+            val now = _uiState.value
+            val scene = now.scene
             when {
                 result == null -> setStatus(failure)
+                now.sceneVersion != before.sceneVersion || now.selectedNodeId != before.selectedNodeId ||
+                    now.extraSelectedIds != before.extraSelectedIds || now.interactionMode != before.interactionMode ||
+                    now.elementSelection !== before.elementSelection || now.knifeActive != before.knifeActive ||
+                    now.isPlaying -> setStatus("تغيّر المشهد أو التحديد، فأُلغيت العملية")
                 nodes.any { scene.findNode(it.id) !== it } -> setStatus("تغير المجسم أثناء التنفيذ، فأُلغيت العملية")
                 else -> apply(result)
             }
@@ -1098,19 +1149,22 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /** Cuts an edge loop from the single picked edge and leaves the new loop selected. */
-    fun loopCutSelected() {
+    fun loopCutSelected(count: Int = 1, position: Float = 0.5f, preview: Boolean = false) {
         val edge = _uiState.value.activeElements.singleOrNull()?.takeIf { it.kind == ElementKind.EDGE }
             ?: return setStatus("حدد حافة واحدة للقطع الحلقي")
         var loop = emptyList<Pair<Int, Int>>()
-        editSelection("قطع حلقي", "لا توجد حلقة رباعية تمر بهذه الحافة", after = { selectEdges(loop) }) { mesh, _ ->
-            LoopCut.cut(mesh, edge.corners[0], edge.corners[1])?.also { loop = it.loop }?.mesh
+        editSelection("قطع حلقي", "لا توجد حلقة رباعية تمر بهذه الحافة", preview = preview, after = { selectEdges(loop) }) { mesh, _ ->
+            LoopCut.cut(mesh, edge.corners[0], edge.corners[1], count, position)?.also { loop = it.loop }?.mesh
         }
     }
 
-    fun bridgeSelected() {
+    fun bridgeSelected(segments: Int = 1, preview: Boolean = false) {
         val elements = _uiState.value.activeElements
-        editSelection("جسر", "حدد وجهين متباعدين، أو حافة من كل فتحة من فتحتين") { mesh, _ ->
-            Bridge.bridge(mesh, elements)
+        if (elements.size < 2 || (elements.first().kind == ElementKind.FACE && elements.size != 2)) {
+            return setStatus("حدد وجهين منفصلين أو حافة من كل فتحة")
+        }
+        editSelection("جسر", "تعذر الجسر. تحقق من وجود فتحتين منفصلتين دون تداخل", preview = preview) { mesh, _ ->
+            Bridge.bridge(mesh, elements, segments)
         }
     }
 
@@ -1120,39 +1174,49 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /** Bevels the picked edges, or every sharp edge when none is picked. */
-    fun bevelSelectedEdges() {
+    fun bevelSelectedEdges(width: Float = 0.15f, segments: Int = _uiState.value.bevelSegments, preview: Boolean = false) {
         val state = _uiState.value
         val node = state.selectedNodeId?.let { state.scene.findNode(it) } ?: return
         val mesh = node.mesh ?: return
         if (node.locked) return setStatus("\"${node.name}\" مقفل")
         val edges = state.activeElements.filter { it.kind == ElementKind.EDGE }.map { it.corners[0] to it.corners[1] }
         runMeshWork(
-            cost = mesh.triangleCount * state.bevelSegments,
+            cost = mesh.triangleCount * segments,
             nodes = listOf(node),
             failure = "تعذر الشطف: اختر حوافاً بين وجهين دون إتلاف المجسم",
-            work = { EdgeBevel.bevel(mesh, edges, state.bevelSegments) }
-        ) { replaceMesh(node, it, "شطف") }
+            work = { EdgeBevel.bevel(mesh, edges, segments, width) }
+        ) { result ->
+            presentResult(preview, node, result, "شطف") {
+                replaceMesh(node, result, "شطف")
+                _uiState.update { it.copy(bevelSegments = segments) }
+            }
+        }
     }
 
-    /** One Catmull-Clark level over the whole edited mesh. */
-    fun subdivideSurface() {
+    /** Multiple levels still occupy one undo step. */
+    fun subdivideSurface(levels: Int = 1, preview: Boolean = false) {
         val state = _uiState.value
         val node = state.selectedNodeId?.let { state.scene.findNode(it) } ?: return
         val mesh = node.mesh ?: return
         if (node.locked) return setStatus("\"${node.name}\" مقفل")
+        if (levels !in 1..3) return setStatus("اختر من مستوى واحد إلى ثلاثة")
+        val minimum = mesh.triangleCount.toLong() * (1 shl (2 * levels))
+        if (minimum > CatmullClark.MAX_TRIANGLES) return setStatus("خفّض المستويات. الحد 200 ألف مثلث")
         runMeshWork(
-            cost = mesh.triangleCount * 4,
+            cost = minimum.toInt(),
             nodes = listOf(node),
-            failure = "تعذر تنعيم السطح: المجسم كثيف جداً أو غير سليم",
-            work = { CatmullClark.subdivide(mesh) }
-        ) { replaceMesh(node, it, "تنعيم السطح") }
+            failure = "تعذر التنعيم. افحص الحواف المشتركة أو خفّض عدد المستويات",
+            work = { CatmullClark.levels(mesh, levels) }
+        ) { result ->
+            presentResult(preview, node, result, "تنعيم السطح") { replaceMesh(node, result, "تنعيم السطح") }
+        }
     }
 
     /**
      * Combines the two selected objects. The first one picked receives the result; the second is
      * hidden, not deleted.
      */
-    fun booleanSelected(op: BooleanOp) {
+    fun booleanSelected(op: BooleanOp, preview: Boolean = false) {
         val state = _uiState.value
         val base = state.extraSelectedIds.singleOrNull()?.let { state.scene.findNode(it) }
         val cutter = state.selectedNodeId?.let { state.scene.findNode(it) }
@@ -1164,13 +1228,23 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         if (base.locked || cutter.locked || !base.visible || !cutter.visible) {
             return setStatus("المجسمان يجب أن يكونا ظاهرين وغير مقفلين")
         }
+        if (maxOf(baseMesh.triangleCount, cutterMesh.triangleCount) > MeshBoolean.MAX_TRIANGLES) {
+            return setStatus("الحد لكل مجسم 5000 مثلث. خفّض الكثافة قبل العملية")
+        }
         val toBase = state.scene.getWorldMatrix(base.id).inverse() * state.scene.getWorldMatrix(cutter.id)
         runMeshWork(
             cost = (baseMesh.triangleCount + cutterMesh.triangleCount) * 3,
             nodes = listOf(base, cutter),
-            failure = "تعذرت العملية: يلزم مجسمان مغلقان متقاطعان وغير كثيفين",
+            failure = "تعذرت العملية. تحقق من إغلاق السطحين وأن الناتج غير فارغ",
             work = { MeshBoolean.apply(baseMesh, transformed(cutterMesh, toBase), op) }
-        ) { applyBoolean(base, cutter, op, it) }
+        ) { result ->
+            val label = when (op) {
+                BooleanOp.UNION -> "اتحاد"
+                BooleanOp.DIFFERENCE -> "طرح " + cutter.name + " من " + base.name
+                BooleanOp.INTERSECTION -> "تقاطع"
+            }
+            presentResult(preview, base, result, label, cutter) { applyBoolean(base, cutter, op, result) }
+        }
     }
 
     private fun applyBoolean(base: SceneNode, cutter: SceneNode, op: BooleanOp, result: MeshData) {
@@ -1245,11 +1319,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun toggleKnife() {
         _uiState.update { it.copy(knifeActive = !it.knifeActive) }
-        if (_uiState.value.knifeActive) setStatus("اسحب بإصبع واحد خطاً عبر المجسم")
+        if (_uiState.value.knifeActive) setStatus("ارسم مسارًا بإصبع واحد عبر المجسم، حتى ٨ مقاطع")
     }
 
     /** Cuts the edited mesh along the stroke and leaves the new edges selected. */
-    fun knifeCut(stroke: KnifeStroke) {
+    fun knifeCut(stroke: KnifeStroke, preview: Boolean = false) {
         val state = _uiState.value
         if (!state.knifeActive || state.interactionMode.elementKind() == null) return
         val node = state.selectedNodeId?.let { state.scene.findNode(it) } ?: return
@@ -1257,16 +1331,17 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         if (!node.visible) return
         if (node.locked) return setStatus("\"${node.name}\" مقفل")
         val matrix = state.scene.getWorldMatrix(node.id)
-        val world = List(mesh.vertexCount) { matrix.transformPoint(ElementEditing.position(mesh.vertices, it)) }
         runMeshWork(
-            cost = mesh.triangleCount,
+            cost = mesh.triangleCount * (1 + stroke.bends.size) * 3,
             nodes = listOf(node),
-            failure = "الخط لم يقطع أي حافة ظاهرة",
-            work = { Knife.cut(mesh, world, stroke) }
+            failure = "لم يقطع المسار سطحًا ظاهرًا صالحًا",
+            work = { Knife.path(mesh, matrix, stroke) }
         ) { cut ->
-            replaceMesh(node, cut.mesh, "سكين")
-            setInteractionMode(InteractionMode.EDIT_EDGE)
-            selectEdges(cut.edges)
+            presentResult(preview, node, cut.mesh, "سكين") {
+                replaceMesh(node, cut.mesh, "سكين")
+                setInteractionMode(InteractionMode.EDIT_EDGE)
+                selectEdges(cut.edges)
+            }
         }
     }
 
@@ -1288,6 +1363,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private fun editSelection(
         label: String,
         failure: String,
+        preview: Boolean = false,
         after: () -> Unit = {},
         change: (MeshData, Set<Int>) -> MeshData?
     ) {
@@ -1298,8 +1374,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         if (vertices.isEmpty()) return setStatus("حدد عناصر أولًا")
         if (node.locked) return setStatus("\"${node.name}\" مقفل")
         runMeshWork(mesh.triangleCount, listOf(node), failure, { change(mesh, vertices) }) {
-            replaceMesh(node, it, label)
-            after()
+            presentResult(preview, node, it, label) {
+                replaceMesh(node, it, label)
+                after()
+            }
         }
     }
 
@@ -1677,10 +1755,21 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
 
-        val allFaces = (0 until mesh.triangleCount).toSet()
-        val (label, newMesh) = when (op.trim().lowercase(Locale.US)) {
-            "extrude" -> "سحب الوجه" to MeshOperations.extrudeFaces(mesh, allFaces, 0.25f)
-            "inset" -> "تصغير" to MeshOperations.insetFaces(mesh, allFaces, 0.2f)
+        val command = op.trim().lowercase(Locale.US)
+        if (command == "bevel" && state.interactionMode == InteractionMode.EDIT_EDGE) {
+            return bevelSelectedEdges()
+        }
+        val faces = if (command == "extrude" || command == "inset") {
+            val picked = state.activeElements.filter { it.kind == ElementKind.FACE }
+            if (picked.isEmpty() && state.interactionMode.elementKind() != null) {
+                return setStatus("انتقل إلى الأوجه وحدد وجهًا أولًا")
+            }
+            if (picked.isEmpty()) (0 until mesh.triangleCount).toSet()
+            else MeshOperations.selectedTriangles(mesh, picked).ifEmpty { return setStatus("أعد تحديد الأوجه") }
+        } else emptySet()
+        val (label, newMesh) = when (command) {
+            "extrude" -> "سحب الوجه" to MeshOperations.extrudeFaces(mesh, faces, 0.25f)
+            "inset" -> "تصغير" to MeshOperations.insetFaces(mesh, faces, 0.2f)
             "subdivide" -> "تقسيم" to MeshOperations.subdivideSimple(mesh, smooth = false)
             "bevel" -> "تنعيم الحافة" to MeshOperations.bevelMesh(mesh, 0.15f)
             "smooth" -> "تنعيم" to MeshOperations.subdivideSimple(mesh, smooth = true)

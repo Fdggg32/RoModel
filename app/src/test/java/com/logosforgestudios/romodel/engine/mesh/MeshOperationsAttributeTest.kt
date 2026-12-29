@@ -86,4 +86,28 @@ class MeshOperationsAttributeTest {
         assertNotNull(result.vertexColors)
         assertTrue(result.vertexColors!!.all { it.isFinite() })
     }
+
+    @Test fun mirrorArrayAndLegacyBevelPreserveBothColorLayoutsAndSparseWeights() {
+        val box = PrimitiveGenerator.createBox(2f, 2f, 2f)
+        for (stride in 3..4) {
+            val colors = FloatArray(box.vertexCount * stride) { it.toFloat() / 100 }
+            val src = box.copy(vertexColors = colors, weights = mapOf(0 to listOf(VertexWeight("root", 1f))))
+            val mirror = MeshOperations.mirrorMesh(src, Axis.X)
+            val array = MeshOperations.arrayDuplicate(src, 3, com.logosforgestudios.romodel.engine.math.Vec3(3f, 0f, 0f))
+            for ((data, copies) in listOf(mirror to 2, array to 3, MeshOperations.mirrorMesh(src, Axis.Y, false) to 1)) {
+                assertEquals(copies, data.weights.size)
+                repeat(copies) { i ->
+                    assertEquals(src.weights[0], data.weights[i * box.vertexCount])
+                    assertTrue(colors.contentEquals(data.vertexColors!!.copyOfRange(i * colors.size, (i + 1) * colors.size)))
+                }
+            }
+            val beveled = MeshOperations.bevelMesh(src, 0.15f)
+            assertEquals(beveled.vertexCount * stride, beveled.vertexColors!!.size)
+            assertTrue(beveled.weights.isNotEmpty())
+            val welded = MeshOperations.mergeByDistance(src)
+            assertEquals(welded.vertexCount * stride, welded.vertexColors!!.size)
+            assertEquals(1, welded.weights.size)
+            assertEquals(1f, welded.weights.values.single().single().weight, 1e-5f)
+        }
+    }
 }

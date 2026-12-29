@@ -1103,6 +1103,7 @@ private fun InspectorPanelContent(
                         ) {
                             TransformSectionContent(
                                 selectedNode = selectedNode,
+                                editing = state.interactionMode.elementKind() != null,
                                 onUpdatePosition = { pos, undo ->
                                     viewModel.updateTransform(pos = pos, pushUndo = undo)
                                 },
@@ -2257,6 +2258,7 @@ private val QUICK_MESH_OPS = listOf(
 @Composable
 private fun TransformSectionContent(
     selectedNode: SceneNode,
+    editing: Boolean,
     onUpdatePosition: (Vec3, Boolean) -> Unit,
     onUpdateRotation: (Vec3, Boolean) -> Unit,
     onUpdateScale: (Vec3, Boolean) -> Unit,
@@ -2409,10 +2411,10 @@ private fun TransformSectionContent(
                     onClick = { onMeshOp(op.opId) },
                     enabled = enabled,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    modifier = Modifier.height(28.dp)
+                    modifier = Modifier.heightIn(min = 42.dp)
                 ) {
                     Text(
-                        text = op.label,
+                        text = if (!editing && op.opId in listOf("extrude", "inset")) op.label + " للكل" else op.label,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Medium
                     )

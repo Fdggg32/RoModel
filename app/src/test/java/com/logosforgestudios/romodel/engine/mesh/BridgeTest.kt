@@ -125,4 +125,19 @@ class BridgeTest {
         }
         assertNull(Bridge.bridge(tube, rims)) // would lie on top of the tube itself
     }
+
+    @Test fun segmentedBridgeKeepsAClosedSurfaceAndInterpolatesSkin() {
+        val joined = join(box, box, Vec3(5f, 0f, 0f))
+        val weighted = joined.copy(weights = (0 until joined.vertexCount).associateWith {
+            listOf(VertexWeight(if (it < box.vertexCount) "a" else "b", 1f))
+        })
+        val picked = listOf(face(2), face(3, box.vertexCount))
+        val result = Bridge.bridge(weighted, picked, 4)!!
+        assertTrue(check(result).isClosedManifold)
+        assertTrue(result.weights.values.any { weights ->
+            weights.size == 2 && weights.all { abs(it.weight - 0.5f) < 1e-5f }
+        })
+        assertNull(Bridge.bridge(box, listOf(face(0), face(1)), 3))
+        assertNull(Bridge.bridge(weighted, picked, 0))
+    }
 }

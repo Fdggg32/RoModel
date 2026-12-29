@@ -120,4 +120,20 @@ class KnifeTest {
         assertNull(cut(box, stroke(front, Vec3(-2f, 3f, 1f), Vec3(2f, 3f, 1f))))
         assertNull(cut(box, KnifeStroke(front, Vec3(0f, 0f, -1f), Vec3(0f, 0f, -1f))))
     }
+
+    @Test fun bentGestureInsertsTheCornerOnlyOnTheVisibleFace() {
+        val source = box.copy(vertexColors = FloatArray(box.vertexCount * 4) { 0.7f },
+            weights = (0 until box.vertexCount).associateWith { listOf(VertexWeight("bone", 1f)) })
+        val bend = Vec3(0.1f, 0.42f, 1f)
+        val gesture = stroke(front, Vec3(-2f, -0.4f, 1f), Vec3(2f, -0.4f, 1f))
+            .copy(bends = listOf((bend - front).normalized()))
+        val result = Knife.path(source, com.logosforgestudios.romodel.engine.math.Mat4.identity(), gesture)!!
+        check(source, result.mesh)
+        val points = world(result.mesh)
+        assertTrue(points.any { (it - bend).length() < 1e-4f })
+        assertTrue(result.edges.size >= 2)
+        assertTrue(result.mesh.vertexColors!!.all { abs(it - 0.7f) < 1e-5f })
+        assertEquals(result.mesh.vertexCount, result.mesh.weights.size)
+        assertTrue(result.edges.all { (a, b) -> points[a].z > 0.999f && points[b].z > 0.999f })
+    }
 }

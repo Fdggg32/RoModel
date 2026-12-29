@@ -157,7 +157,7 @@ object ElementEditing {
     }
 
     /** Nearest triangle hit by the ray (either side), with its distance. */
-    private fun nearestTriangle(mesh: MeshData, world: List<Vec3>, origin: Vec3, direction: Vec3): Pair<Int, Float>? {
+    internal fun nearestTriangle(mesh: MeshData, world: List<Vec3>, origin: Vec3, direction: Vec3): Pair<Int, Float>? {
         var best = -1
         var bestT = Float.MAX_VALUE
         val dx = direction.x

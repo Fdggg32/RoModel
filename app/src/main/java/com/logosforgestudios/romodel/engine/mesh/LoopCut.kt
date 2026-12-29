@@ -5,7 +5,7 @@ import com.logosforgestudios.romodel.engine.scene.MeshData
 import kotlin.math.abs
 
 /**
- * Cuts a loop through the middle of a ring of quads.
+ * Cuts parallel loops through a ring of quads. Position is measured from the picked first corner.
  *
  * Meshes are stored as triangles, so quads are inferred: two neighbouring triangles whose union is
  * close to a rectangle. The ring stops at a triangle (which is split, leaving no T-junction) or at
@@ -34,7 +34,8 @@ object LoopCut {
     internal class Face(val corners: IntArray, val triangles: IntArray)
 
     /** Returns null when the edge (given by two render vertices) has no ring to cut. */
-    fun cut(mesh: MeshData, a: Int, b: Int): Result? {
+    fun cut(mesh: MeshData, a: Int, b: Int, count: Int = 1, position: Float = 0.5f): Result? {
+        if (count !in 1..8 || position !in 0.05f..0.95f) return null
         if (a !in 0 until mesh.vertexCount || b !in 0 until mesh.vertexCount) return null
         val topology = HalfEdgeMesh.fromMeshData(mesh)
         fun id(v: Int) = topology.vertexOf(v)
@@ -53,6 +54,9 @@ object LoopCut {
 
         // Each visited face with the position (k) of the edge the ring enters it through.
         val ring = LinkedHashMap<Face, Int>()
+        // Carry the origin of the first edge around both sides, including across UV seams.
+        val origins = hashMapOf(start to id(a))
+        val reversed = HashSet<Face>()
         var closed = false
         for (side in first) {
             if (closed) break
@@ -62,8 +66,12 @@ object LoopCut {
                 val c = face.corners
                 val k = c.indices.first { key(c[it], c[(it + 1) % c.size]) == edge }
                 if (ring.put(face, k) != null) return null // the ring crosses itself
+                val flip = origins.getValue(edge) != id(c[k])
+                if (flip) reversed.add(face)
                 if (c.size == 3) break
                 edge = key(c[(k + 2) % 4], c[(k + 3) % 4])
+                val origin = id(c[(k + if (flip) 2 else 3) % 4])
+                if (origins.getOrPut(edge) { origin } != origin) return null
                 if (edge == start) {
                     closed = true
                     break
@@ -73,12 +81,18 @@ object LoopCut {
                 face = around.firstOrNull { it !== face }
             }
         }
-        return build(mesh, topology, faces, ring)
-    }
-
-    private fun build(mesh: MeshData, topology: HalfEdgeMesh, faces: List<Face>, ring: Map<Face, Int>): Result {
+        val output = mesh.triangleCount.toLong() + count * ring.keys.sumOf { it.triangles.size.toLong() }
+        if (output > 200_000) return null
         val split = MeshSplit(mesh, topology)
-        fun middle(u: Int, v: Int) = split.point(u, v, 0.5f)
+        // At centre, spacing is exactly 1 / (count + 1). The handle translates the whole band.
+        val gap = 1f / (count + 1)
+        fun point(u: Int, v: Int, step: Int, flip: Boolean): Int {
+            if (step == 0) return u
+            if (step == count + 1) return v
+            val slot = if (flip) count + 1 - step else step
+            val t = (slot - 1 + 2f * position) * gap
+            return if (flip) split.point(v, u, t, slot) else split.point(u, v, t, slot)
+        }
 
         val triangles = ArrayList<Int>()
         fun emit(vararg v: Int) = v.forEach { triangles.add(it) }
@@ -88,17 +102,20 @@ object LoopCut {
             face.triangles.forEach { replaced.add(it) }
             val c = face.corners
             fun at(i: Int) = c[(k + i) % c.size]
-            val m = middle(at(0), at(1))
-            if (c.size == 3) {
-                emit(at(0), m, at(2))
-                emit(m, at(1), at(2))
-            } else {
-                val n = middle(at(2), at(3))
-                emit(at(0), m, n)
-                emit(at(0), n, at(3))
-                emit(m, at(1), at(2))
-                emit(m, at(2), n)
-                loop.add(m to n)
+            val flip = face in reversed
+            var left = at(0)
+            var right = at(c.size - 1)
+            for (step in 1..count + 1) {
+                val next = point(at(0), at(1), step, flip)
+                if (c.size == 3) {
+                    emit(left, next, at(2))
+                } else {
+                    val other = point(at(3), at(2), step, flip)
+                    emit(left, next, other, left, other, right)
+                    if (step <= count) loop.add(next to other)
+                    right = other
+                }
+                left = next
             }
         }
         for (t in 0 until mesh.triangleCount) {

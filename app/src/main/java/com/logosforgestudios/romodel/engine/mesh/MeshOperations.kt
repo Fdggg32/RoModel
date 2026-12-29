@@ -34,6 +34,18 @@ object MeshOperations {
 
     private data class PosKey(val qx: Int, val qy: Int, val qz: Int)
 
+    /** Match triangles inside each picked face separately, including its welded seam copies. */
+    internal fun selectedTriangles(mesh: MeshData, faces: List<MeshElement>): Set<Int> {
+        val memberships = HashMap<Int, MutableList<Set<Int>>>()
+        for (face in faces) for (v in face.indices) memberships.getOrPut(v) { ArrayList() }.add(face.indices)
+        return (0 until mesh.triangleCount).filterTo(LinkedHashSet()) { t ->
+            val offset = 3 * t
+            memberships[mesh.indices[offset]].orEmpty().any { face ->
+                mesh.indices[offset + 1] in face && mesh.indices[offset + 2] in face
+            }
+        }
+    }
+
     private fun blendWeights(vararg sources: Pair<List<VertexWeight>, Float>): List<VertexWeight> {
         val totals = LinkedHashMap<String, Float>()
         for ((weights, factor) in sources) {
@@ -435,6 +447,10 @@ object MeshOperations {
         val outUvs = ArrayList<Float>(triCount * 6)
         val outInds = ArrayList<Int>(triCount * 12)
 
+        val colors = mesh.vertexColors
+        val channels = (colors?.size ?: 0) / mesh.vertexCount
+        val bevelColors = colors?.let { FloatArray(triCount * 3 * channels) }
+        val bevelWeights = LinkedHashMap<Int, List<VertexWeight>>()
         // For each triangle, create 3 shrunk vertices
         val shrunkIndices = IntArray(triCount * 3)
         // Map directed geometric edge (ka -> kb) to list of (shrunkA, shrunkB)
@@ -476,6 +492,21 @@ object MeshOperations {
                 outNorms.add(fn[0]); outNorms.add(fn[1]); outNorms.add(fn[2])
                 outUvs.add(u + (cu - u) * f); outUvs.add(v + (cv - v) * f)
 
+                // Interpolate skin and RGB(A) with the same barycentric weights as the position.
+                val here = orig[k]
+                val next = orig[(k + 1) % 3]
+                val last = orig[(k + 2) % 3]
+                val share = f / 3f
+                if (colors != null && bevelColors != null) for (channel in 0 until channels) {
+                    bevelColors[newIdx * channels + channel] =
+                        colors[here * channels + channel] * (1f - 2f * share) +
+                            (colors[next * channels + channel] + colors[last * channels + channel]) * share
+                }
+                if (mesh.weights.isNotEmpty()) {
+                    val blended = blendWeights(mesh.weights[here].orEmpty() to (1f - 2f * share),
+                        mesh.weights[next].orEmpty() to share, mesh.weights[last].orEmpty() to share)
+                    if (blended.isNotEmpty()) bevelWeights[newIdx] = blended
+                }
                 shrunkIndices[base + k] = newIdx
                 cornerVerts.getOrPut(keys[k]) { ArrayList() }.add(newIdx)
             }
@@ -558,7 +589,9 @@ object MeshOperations {
             vertices = outVerts.toFloatArray(),
             normals = outNorms.toFloatArray(),
             uvs = outUvs.toFloatArray(),
-            indices = outInds.toIntArray()
+            indices = outInds.toIntArray(),
+            vertexColors = bevelColors,
+            weights = bevelWeights
         ).recomputeNormals()
     }
 
@@ -657,11 +690,25 @@ object MeshOperations {
             }
         }
 
+        val colors = mesh.vertexColors?.let { source ->
+            val stride = source.size / vCount
+            FloatArray(newVCount * stride).also { out ->
+                for (v in remap.indices) for (c in 0 until stride) {
+                    out[remap[v] * stride + c] += source[v * stride + c] / clusterCount[remap[v]]
+                }
+            }
+        }
+        val weights = mesh.weights.keys.filter { it in remap.indices }
+            .groupBy { remap[it] }.mapValues { (_, group) ->
+                blendWeights(*group.map { mesh.weights.getValue(it) to 1f }.toTypedArray())
+            }.filterValues { it.isNotEmpty() }
         return MeshData(
             vertices = outVerts,
             normals = outNorms,
             uvs = outUvs,
-            indices = outInds.toIntArray()
+            indices = outInds.toIntArray(),
+            vertexColors = colors,
+            weights = weights
         ).recomputeNormals()
     }
 
@@ -712,10 +759,11 @@ object MeshOperations {
         }
 
         if (!mergeOriginal) {
-            return MeshData(
+            return mesh.copy(
                 vertices = mirroredVerts,
                 normals = mirroredNorms,
                 uvs = mesh.uvs.copyOf(),
+                vertexColors = mesh.vertexColors?.copyOf(),
                 indices = mirroredInds
             ).recomputeNormals()
         }
@@ -742,8 +790,16 @@ object MeshOperations {
             vertices = combinedVerts,
             normals = combinedNorms,
             uvs = combinedUvs,
+            vertexColors = mesh.vertexColors?.let { it + it },
+            weights = repeatedWeights(mesh, 2),
             indices = combinedInds
         ).recomputeNormals()
+    }
+
+    private fun repeatedWeights(mesh: MeshData, copies: Int): Map<Int, List<VertexWeight>> = buildMap {
+        repeat(copies) { copy ->
+            for ((v, weights) in mesh.weights) put(v + copy * mesh.vertexCount, weights)
+        }
     }
 
     /**
@@ -786,7 +842,13 @@ object MeshOperations {
             vertices = outVerts,
             normals = outNorms,
             uvs = outUvs,
-            indices = outInds
+            indices = outInds,
+            vertexColors = mesh.vertexColors?.let { source ->
+                FloatArray(source.size * copies).also { out ->
+                    repeat(copies) { source.copyInto(out, it * source.size) }
+                }
+            },
+            weights = repeatedWeights(mesh, copies)
         )
     }
 

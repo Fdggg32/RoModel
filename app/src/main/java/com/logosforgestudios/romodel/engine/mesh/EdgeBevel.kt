@@ -20,7 +20,7 @@ object EdgeBevel {
      * the shortest bevelled edge. Returns null if the bevel cannot be built cleanly.
      */
     fun bevel(mesh: MeshData, edges: List<Pair<Int, Int>>, segments: Int, widthFraction: Float = 0.15f): MeshData? {
-        if (segments !in 1..12 || mesh.triangleCount == 0) return null
+        if (!widthFraction.isFinite() || segments !in 1..12 || mesh.triangleCount == 0) return null
         if (edges.any { it.first !in 0 until mesh.vertexCount || it.second !in 0 until mesh.vertexCount }) return null
         return Builder(mesh, segments).run(edges, widthFraction)
     }
