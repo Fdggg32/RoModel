@@ -215,7 +215,16 @@ internal object GoogleAccount {
                 val remote = request(FILES_URL + "/" + id + "?alt=media", token = token)
                 val prior = ProjectStorage.checkedRoot(remote.toString(Charsets.UTF_8), projectId)
                 val next = JSONObject(payload.toString(Charsets.UTF_8))
-                if (ProjectBackup.timestamp(prior) >= ProjectBackup.timestamp(next)) continue
+                val previousTime = ProjectBackup.timestamp(prior)
+                val nextTime = ProjectBackup.timestamp(next)
+                if (previousTime > nextTime) continue
+                if (previousTime == nextTime) {
+                    // Allow upgrading the same revision from a JSON-only backup.
+                    val upgrade = !prior.has("embeddedTextureFiles") && next.has("embeddedTextureFiles")
+                    if (!upgrade) continue
+                    next.remove("embeddedTextureFiles")
+                    if (prior.toString() != next.toString()) continue
+                }
                 request(UPLOAD_URL + "/" + id + "?uploadType=media", "PATCH", token, "application/json", payload)
             } else {
                 val boundary = "romodel" + System.nanoTime()

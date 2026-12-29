@@ -1245,13 +1245,21 @@ object ProjectStorage {
     internal fun checkedRoot(text: String, expectedId: String? = null): JSONObject {
         val root = JSONObject(text)
         val meta = root.getJSONObject("metadata")
-        val id = meta.getString("id")
+        val id = meta.get("id") as? String ?: error("معرف مشروع غير صالح")
+        require(root.optInt("schemaVersion", 1) <= CURRENT_SCHEMA_VERSION)
+        for (name in listOf("ambientColor", "backgroundColor")) {
+            if (root.has(name)) require(root.getJSONArray(name).length() >= 3)
+        }
         require(id.isNotBlank() && (expectedId == null || id == expectedId))
         val nodes = root.getJSONArray("nodes")
         val parents = HashMap<String, String?>()
         for (i in 0 until nodes.length()) {
             val node = nodes.getJSONObject(i)
-            val key = node.getString("id")
+            val key = node.get("id") as? String ?: error("معرف عنصر غير صالح")
+            node.optJSONObject("material")?.let { material ->
+                if (material.has("baseColor")) require(material.getJSONArray("baseColor").length() >= 4)
+                if (material.has("emissiveColor")) require(material.getJSONArray("emissiveColor").length() >= 3)
+            }
             require(key.isNotBlank() && !parents.containsKey(key))
             parents[key] = if (node.isNull("parentId")) null else node.getString("parentId")
             if (node.has("mesh")) {

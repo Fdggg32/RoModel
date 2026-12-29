@@ -1,6 +1,10 @@
 package com.logosforgestudios.romodel.engine.io
 
 import android.app.Application
+import com.logosforgestudios.romodel.engine.math.Vec3
+import com.logosforgestudios.romodel.engine.scene.AnimationTrack
+import com.logosforgestudios.romodel.engine.scene.Keyframe
+import com.logosforgestudios.romodel.engine.scene.EasingType
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
@@ -95,5 +99,16 @@ class ExchangeSafetyTest {
         val view = json.getJSONArray("bufferViews").getJSONObject(image.getInt("bufferView"))
         val start = 28 + length + view.optInt("byteOffset", 0)
         assertArrayEquals(byteArrayOf(-119, 80, 78, 71), bytes.copyOfRange(start, start + 4))
+    }
+
+    @Test
+    fun glbSamplesEasingAndPreservesHeldMotion() {
+        val keys = listOf(Keyframe(0f, Vec3.ZERO, EasingType.EASE_IN), Keyframe(1f, Vec3.ONE))
+        val track = AnimationTrack("object", "position", keys)
+        val sampled = ModelExchange.exportKeys(track, 24)
+        assertEquals(25, sampled.size)
+        assertEquals(0.125f, sampled[12].value.x, 0.00001f)
+        val hold = listOf(keys.first().copy(easing = EasingType.STEP), keys.last())
+        assertEquals(hold, ModelExchange.exportKeys(track.copy(keyframes = hold), 24))
     }
 }

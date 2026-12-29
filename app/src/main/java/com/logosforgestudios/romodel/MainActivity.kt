@@ -168,8 +168,7 @@ private fun RoModelRoot() {
     }
 
     BackHandler(enabled = !showSettings && activeProjectId != null) {
-        studioViewModel.closeProject()
-        activeProjectId = null
+        studioViewModel.closeProject { activeProjectId = null }
     }
 
     val destination: AppDestination = when {
@@ -234,8 +233,7 @@ private fun RoModelRoot() {
                                 },
                                 onOpenSettings = { showSettings = true },
                                 onBackToHub = {
-                                    studioViewModel.closeProject()
-                                    activeProjectId = null
+                                    studioViewModel.closeProject { activeProjectId = null }
                                 }
                             )
                         }

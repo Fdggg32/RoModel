@@ -198,11 +198,36 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     private var projectSession = 0L
 
-    fun closeProject() {
-        saveProject()
-        ++projectSession
-        projectLoaded = false
+    private var closing = false
+
+    fun closeProject(onClosed: () -> Unit) {
+        if (closing) return
         stopPlayback()
+        val session = ++projectSession // Invalidate pending imports and loads.
+        val scene = _uiState.value.scene
+        if (!projectLoaded || scene === savedScene) {
+            projectLoaded = false
+            onClosed()
+            return
+        }
+        closing = true
+        setStatus("جارٍ حفظ المشروع")
+        viewModelScope.launch {
+            val result = withContext(storageDispatcher) {
+                runCatching { ProjectStorage.saveProject(getApplication(), scene) }
+            }
+            if (session != projectSession) return@launch
+            closing = false
+            if (result.isFailure) {
+                setStatus("تعذر حفظ المشروع. بقيت التعديلات مفتوحة، حاول مجددًا")
+            } else if (_uiState.value.scene !== scene) {
+                setStatus("تغيّر المشروع أثناء الحفظ. أعد الحفظ قبل المغادرة")
+            } else {
+                projectLoaded = false
+                savedScene = scene
+                onClosed()
+            }
+        }
     }
 
     /** False until a project is open, so the placeholder scene is never written to disk. */
@@ -226,12 +251,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     /** Keeps unsaved work recoverable if the app is killed. Cheap no-op when nothing changed. */
     internal fun writeRecoverySnapshot() {
         val scene = _uiState.value.scene
-        if (!projectLoaded || scene === savedScene || scene === snapshotScene) return
+        if (!projectLoaded || closing || scene === savedScene || scene === snapshotScene) return
+        val session = projectSession
         snapshotScene = scene
         viewModelScope.launch {
             val result = withContext(storageDispatcher) {
                 runCatching { ProjectStorage.saveAutosave(getApplication(), scene) }
             }
+            if (session != projectSession) return@launch
             if (result.isFailure) {
                 snapshotScene = null
                 setStatus("تعذر الحفظ الاحتياطي: ${result.exceptionOrNull()?.message ?: ""}")
@@ -245,6 +272,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         gizmoDragUndoCaptured = false
         sculptStrokeUndoCaptured = false
         undoManager.clear()
+        closing = false
+        snapshotScene = null
+        savedScene = null
         projectLoaded = false
 
         viewModelScope.launch {
@@ -293,7 +323,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun saveProject(silent: Boolean = false) {
-        if (!projectLoaded) return
+        if (!projectLoaded || closing) return
         if (silent && _uiState.value.scene === savedScene) return
         val session = projectSession
         val snapshot = _uiState.value.scene.let { current ->
@@ -320,7 +350,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     } else if (result.isSuccess) {
                         "تم حفظ \"${snapshot.metadata.name}\""
                     } else {
-                        "Save failed: ${result.exceptionOrNull()?.message ?: "unknown error"}"
+                        "تعذر الحفظ: ${result.exceptionOrNull()?.message ?: "unknown error"}"
                     }
                 )
             }
@@ -2399,7 +2429,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
 
     fun importModel(uris: List<Uri>) {
-        if (!projectLoaded) return setStatus("انتظر اكتمال فتح المشروع")
+        if (!projectLoaded || closing) return setStatus("انتظر اكتمال فتح المشروع")
         val session = projectSession
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) { runCatching { readImport(uris) } }
