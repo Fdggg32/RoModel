@@ -26,4 +26,21 @@ class PerfStatsTest {
         PerfStats.reset()
         assertEquals(0f, PerfStats.averageFrameMs(), 0f)
     }
+
+    @Test fun idleIntervalsAndUploadWorkAreCountedSeparately() {
+        PerfStats.reset()
+        PerfStats.onFrame(1_000_000L)
+        PerfStats.onFrame(67_000_000L, resting = true)
+        PerfStats.onFrame(134_000_000L)
+        PerfStats.onFrame(144_000_000L)
+        PerfStats.onPrepared(30_000_000L, 2)
+        PerfStats.onSceneRebuild(2_000_000L, 3)
+        assertEquals(10f, PerfStats.averageFrameMs(), 0.01f)
+        assertEquals(2, PerfStats.supersededParts)
+        assertEquals(3, PerfStats.uploadedParts)
+        assertEquals(30f, PerfStats.preparationMs, 0.01f)
+        PerfStats.reset()
+        assertEquals(0, PerfStats.uploadedParts)
+        assertEquals(0, PerfStats.supersededParts)
+    }
 }

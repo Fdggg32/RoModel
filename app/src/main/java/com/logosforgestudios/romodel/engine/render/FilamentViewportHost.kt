@@ -539,7 +539,8 @@ fun FilamentViewportHost(
             // 2. Crisp Blue Selection Outline
             val selId = currentSelectedNodeId
             // The whole-object outline would hide which elements are picked in edit mode.
-            if (selId != null && currentInteractionMode.elementKind() == null) {
+            if (selId != null && currentInteractionMode.elementKind() == null &&
+                currentInteractionMode != InteractionMode.SCULPT) {
                 val selNode = currentScene.findNode(selId)
                 if (selNode != null && selNode.visible) {
                     val outlineColor = Color(currentSettings.outlineColorHex)
@@ -744,7 +745,7 @@ private class FilamentSession private constructor(
 
     /** Only this thread touches the engine. Validate the replacement before releasing the old view. */
     private fun install(batch: List<ViewportPlan.Upload>, bytes: ByteArray) {
-        if (destroyed || batch.none(plan::current)) return
+        if (destroyed || batch.none(plan::mayDisplay)) return
         val start = System.nanoTime()
         val asset = checkNotNull(assetLoader.createAsset(ByteBuffer.wrap(bytes)))
         var attached = false
@@ -753,7 +754,7 @@ private class FilamentSession private constructor(
             val rm = engine.renderableManager
             val entities = LinkedHashMap<String?, Int>()
             batch.forEachIndexed { index, upload ->
-                if (!plan.current(upload)) return@forEachIndexed
+                if (!plan.mayDisplay(upload)) return@forEachIndexed
                 val id = upload.id
                 val name = if (id == null) "__ROMODEL_FLOOR_GRID__" else "part$index"
                 val entity = asset.getFirstEntityByName(name)
@@ -798,7 +799,7 @@ private class FilamentSession private constructor(
             }
         }
         // At most one encoder job per session. The next frame takes only the latest pending
-        // edit per object. Deleted, hidden or superseded versions cannot be installed.
+        // edit per object. A slow stroke can show an intermediate sample while its final one waits.
         if (preparing || plan.pendingCount == 0) return
         val batch = plan.take()
         val input = ViewportPlan.snapshot(scene, batch)
@@ -811,8 +812,9 @@ private class FilamentSession private constructor(
                     ModelExchange.exportGlbToBytes(input, useNodeIdsAsNames = true,
                         includeStudioGrid = grid, context = appContext)
                 }
-                PerfStats.onPrepared(System.nanoTime() - start, batch.count { !plan.current(it) })
+                PerfStats.onPrepared(System.nanoTime() - start, batch.count { !plan.mayDisplay(it) })
                 install(batch, bytes)
+                plan.recordCompletion(batch)
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Exception) {

@@ -11,7 +11,16 @@ import com.logosforgestudios.romodel.engine.scene.Transform
  * token. The grid has a separate null key so a project id can never shadow it.
  */
 internal class ViewportPlan {
-    class Upload(val node: SceneNode?) {
+    class Series {
+        var missedPreview = false
+    }
+
+    class Upload(val node: SceneNode?, previous: Upload? = null) {
+        // Share only a token, never a chain of old meshes. Visibility changes discard the token.
+        val series: Series = previous?.takeIf {
+            it.node?.mesh?.indices === node?.mesh?.indices && it.node?.material == node?.material
+        }?.series ?: Series()
+        val generation: Long = (previous?.generation ?: 0L) + 1L
         val id = node?.id
         fun matches(next: SceneNode): Boolean {
             val prior = node ?: return false
@@ -37,6 +46,22 @@ internal class ViewportPlan {
     val pendingCount get() = dirty.size
 
     fun current(upload: Upload) = wanted[upload.id] === upload
+    /**
+     * With a single serial encoder a preview cannot overtake a newer upload. If multiple edits
+     * arrived during encoding, show progress while keeping the latest sample queued. A single
+     * correction, topology change, hide/delete or project switch invalidates the old work.
+     */
+    fun mayDisplay(upload: Upload): Boolean {
+        val latest = wanted[upload.id] ?: return false
+        return latest === upload || (upload.id in dirty && latest.series === upload.series &&
+            (upload.series.missedPreview || latest.generation - upload.generation >= 2L))
+    }
+
+    /** Even if exactly one new sample arrives per job, skip at most one consecutive preview. */
+    fun recordCompletion(batch: List<Upload>) {
+        for (upload in batch) upload.series.missedPreview = !mayDisplay(upload)
+    }
+
     fun matrix(id: String): Mat4 = world.getValue(id)
 
     fun update(scene: StudioScene, grid: Boolean, remove: (String?) -> Unit) {
@@ -65,7 +90,7 @@ internal class ViewportPlan {
             if (old == null || old.transform != node.transform || old.parentId != node.parentId) transformsChanged = true
             if (!drawable(node)) continue
             if (wanted[node.id]?.matches(node) != true) {
-                wanted[node.id] = Upload(node)
+                wanted[node.id] = Upload(node, wanted[node.id])
                 dirty.add(node.id)
                 structureChanged = true
             }

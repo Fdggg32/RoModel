@@ -87,4 +87,50 @@ class ViewportPlanTest {
         assertEquals("b", plan.take().single().id)
         assertEquals(0, plan.pendingCount)
     }
+
+    @Test fun slowSculptingCanPreviewButNeverResurrectOrOvertakeTheLastEdit() {
+        fun change(x: Float) = update(scene.copy(nodes = listOf(cube.copy(mesh =
+            mesh.copy(vertices = mesh.vertices.copyOf().also { it[0] = x })
+        ))))
+        change(1f)
+        val inFlight = plan.take().single()
+        change(2f)
+        assertFalse(plan.mayDisplay(inFlight))
+        change(3f)
+        assertTrue(plan.mayDisplay(inFlight))
+        assertFalse(plan.current(inFlight))
+        val last = plan.take().single()
+        assertEquals(3f, last.node!!.mesh!!.vertices[0], 0f)
+        assertFalse(plan.mayDisplay(inFlight))
+        assertTrue(plan.mayDisplay(last))
+        update(scene.copy(nodes = emptyList()))
+        change(4f)
+        change(5f)
+        change(6f)
+        assertFalse(plan.mayDisplay(last))
+        val active = plan.take().single()
+        update(scene.copy(nodes = listOf(cube.copy(mesh = mesh.copy(indices = mesh.indices.copyOf())))))
+        change(7f)
+        change(8f)
+        assertFalse(plan.mayDisplay(active))
+    }
+
+    @Test fun oneStrokeSamplePerJobDoesNotStarveTheViewport() {
+        fun change(value: Float) {
+            val edited = mesh.copy(vertices = mesh.vertices.copyOf().also { it[0] = value })
+            update(scene.copy(nodes = listOf(cube.copy(mesh = edited))))
+        }
+        change(1f)
+        val first = plan.take()
+        change(2f)
+        assertFalse(plan.mayDisplay(first.single()))
+        plan.recordCompletion(first)
+        val second = plan.take()
+        change(3f)
+        assertTrue(plan.mayDisplay(second.single()))
+        plan.recordCompletion(second)
+        val last = plan.take().single()
+        assertTrue(plan.current(last))
+        assertFalse(plan.mayDisplay(second.single()))
+    }
 }
