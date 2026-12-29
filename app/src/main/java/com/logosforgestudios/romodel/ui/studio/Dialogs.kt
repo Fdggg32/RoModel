@@ -25,6 +25,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.AddBox
 import androidx.compose.material.icons.rounded.Architecture
@@ -104,7 +107,7 @@ import com.logosforgestudios.romodel.engine.scene.UnitSystem
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private enum class ObjectCategory(val label: String) {
+internal enum class ObjectCategory(val label: String) {
     ALL("الكل"),
     PRIMITIVES("أشكال أساسية"),
     CUSTOM_PARTS("أجزاء مخصصة"),
@@ -112,7 +115,7 @@ private enum class ObjectCategory(val label: String) {
     RIGS("هياكل")
 }
 
-private data class AddableObjectSpec(
+internal data class AddableObjectSpec(
     val typeId: String,
     val displayName: String,
     val subtitle: String,
@@ -167,6 +170,15 @@ private val CUSTOM_BUILDER_SHAPES: List<String> = listOf(
     "Sphere"
 )
 
+internal fun matchingObjects(category: ObjectCategory, query: String): List<AddableObjectSpec> {
+    val term = query.trim()
+    return ADDABLE_OBJECTS.filter { item ->
+        (category == ObjectCategory.ALL || item.category == category) &&
+            (term.isEmpty() || item.displayName.contains(term, ignoreCase = true) ||
+                item.typeId.contains(term, ignoreCase = true) || item.subtitle.contains(term, ignoreCase = true))
+    }
+}
+
 @Composable
 fun AddObjectDialog(
     onDismiss: () -> Unit,
@@ -184,13 +196,8 @@ fun AddObjectDialog(
     var selectedCategory by remember { mutableStateOf(ObjectCategory.ALL) }
     var isCustomBuilderMode by remember { mutableStateOf(false) }
 
-    val filteredItems = remember(selectedCategory) {
-        if (selectedCategory == ObjectCategory.ALL) {
-            ADDABLE_OBJECTS
-        } else {
-            ADDABLE_OBJECTS.filter { it.category == selectedCategory }
-        }
-    }
+    var query by remember { mutableStateOf("") }
+    val filteredItems = remember(selectedCategory, query) { matchingObjects(selectedCategory, query) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -198,15 +205,15 @@ fun AddObjectDialog(
     ) {
         Surface(
             modifier = Modifier
-                .fillMaxWidth(0.84f)
-                .heightIn(max = 390.dp),
+                .fillMaxWidth(0.92f)
+                .heightIn(max = 470.dp),
             shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
             tonalElevation = 6.dp,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
                 // Header
                 Row(
@@ -215,8 +222,9 @@ fun AddObjectDialog(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(
+                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Surface(
                             shape = CircleShape,
@@ -259,9 +267,34 @@ fun AddObjectDialog(
                         }
                     }
 
+                    if (!isCustomBuilderMode) {
+                        BasicTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.secondary),
+                            modifier = Modifier.weight(1f),
+                            decorationBox = { field ->
+                                Row(Modifier.height(44.dp).background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(19.dp))
+                                    Box(Modifier.weight(1f)) {
+                                        if (query.isEmpty()) Text("بحث عن عنصر", style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                        field()
+                                    }
+                                    if (query.isNotEmpty()) IconButton({ query = "" }) {
+                                        Icon(Icons.Rounded.Close, "مسح البحث", Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        )
+                    }
                     IconButton(
                         onClick = onDismiss,
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
@@ -272,7 +305,7 @@ fun AddObjectDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
                 // Category filter chips + Custom Builder mode chip
                 Row(
@@ -301,7 +334,7 @@ fun AddObjectDialog(
                                 selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                 selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                             ),
-                            modifier = Modifier.height(30.dp)
+                            modifier = Modifier.height(42.dp)
                         )
                     }
 
@@ -328,13 +361,13 @@ fun AddObjectDialog(
                             selectedLabelColor = MaterialTheme.colorScheme.onTertiaryContainer,
                             selectedLeadingIconColor = MaterialTheme.colorScheme.onTertiaryContainer
                         ),
-                        modifier = Modifier.height(30.dp)
+                        modifier = Modifier.height(42.dp)
                     )
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
                 if (isCustomBuilderMode) {
                     CustomPartBuilderSection(
@@ -346,14 +379,17 @@ fun AddObjectDialog(
                             onDismiss()
                         }
                     )
+                } else if (filteredItems.isEmpty()) {
+                    Text("لا توجد نتائج في هذا القسم", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 18.dp))
                 } else {
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(minSize = 152.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f, fill = false),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(bottom = 4.dp)
                     ) {
                         items(filteredItems, key = { it.typeId }) { item ->
@@ -598,23 +634,23 @@ private fun AddObjectCard(
 ) {
     val badgeColor = when (spec.category) {
         ObjectCategory.PRIMITIVES -> MaterialTheme.colorScheme.primaryContainer
-        ObjectCategory.CUSTOM_PARTS -> MaterialTheme.colorScheme.secondaryContainer
-        ObjectCategory.LIGHTS -> MaterialTheme.colorScheme.tertiaryContainer
-        ObjectCategory.RIGS -> MaterialTheme.colorScheme.secondaryContainer
+        ObjectCategory.CUSTOM_PARTS -> MaterialTheme.colorScheme.tertiaryContainer
+        ObjectCategory.LIGHTS -> Color(0xFF453321)
+        ObjectCategory.RIGS -> Color(0xFF352952)
         ObjectCategory.ALL -> MaterialTheme.colorScheme.primaryContainer
     }
     val badgeTint = when (spec.category) {
         ObjectCategory.PRIMITIVES -> MaterialTheme.colorScheme.onPrimaryContainer
-        ObjectCategory.CUSTOM_PARTS -> MaterialTheme.colorScheme.onSecondaryContainer
-        ObjectCategory.LIGHTS -> MaterialTheme.colorScheme.onTertiaryContainer
-        ObjectCategory.RIGS -> MaterialTheme.colorScheme.onSecondaryContainer
+        ObjectCategory.CUSTOM_PARTS -> MaterialTheme.colorScheme.onTertiaryContainer
+        ObjectCategory.LIGHTS -> Color(0xFFFFCD83)
+        ObjectCategory.RIGS -> Color(0xFFCEB9FF)
         ObjectCategory.ALL -> MaterialTheme.colorScheme.onPrimaryContainer
     }
 
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.9f)),
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
@@ -628,14 +664,14 @@ private fun AddObjectCard(
             Surface(
                 shape = RoundedCornerShape(10.dp),
                 color = badgeColor,
-                modifier = Modifier.size(34.dp)
+                modifier = Modifier.size(40.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = spec.icon,
-                        contentDescription = spec.displayName,
+                        contentDescription = null,
                         tint = badgeTint,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }

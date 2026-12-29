@@ -155,7 +155,7 @@ fun SettingsScreen(
                     ) {
                         IconButton(
                             onClick = onBack,
-                            modifier = Modifier.size(38.dp)
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
@@ -165,7 +165,7 @@ fun SettingsScreen(
                             )
                         }
                         Text(
-                            text = "إعدادات RoModel",
+                            text = "إعدادات VORIX Studio",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -200,7 +200,7 @@ fun SettingsScreen(
                     selected = selectedCategory,
                     onSelect = { selectedCategory = it },
                     modifier = Modifier
-                        .width(210.dp)
+                        .width(if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 760) 174.dp else 210.dp)
                         .fillMaxHeight()
                 )
 
@@ -302,7 +302,7 @@ private fun SettingsCategoryRail(
                     ) {
                         Icon(
                             imageVector = category.icon,
-                            contentDescription = category.title,
+                            contentDescription = null,
                             tint = contentColor,
                             modifier = Modifier.size(20.dp)
                         )
@@ -321,9 +321,9 @@ private fun SettingsCategoryRail(
                             )
                             Text(
                                 text = category.subtitle,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = contentColor.copy(alpha = 0.8f),
-                                maxLines = 1,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = contentColor.copy(alpha = 0.9f),
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
@@ -435,7 +435,7 @@ private fun VideoGraphicsPane(
                 ) {
                     Column {
                         Text(
-                            text = "Google Filament 1.69.5",
+                            text = "Google Filament",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -482,22 +482,23 @@ private fun VideoGraphicsPane(
                         }
                     )
                     quickPresets.forEach { (presetName, applier) ->
+                        val active = applier(settings) == settings
                         Surface(
                             onClick = { onSettingsChanged(applier(settings)) },
                             shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                            color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, if (active) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outline),
                             modifier = Modifier.weight(1f)
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp)
+                                modifier = Modifier.height(46.dp).padding(horizontal = 4.dp)
                             ) {
                                 Text(
-                                    text = presetName,
-                                    style = MaterialTheme.typography.labelSmall,
+                                    text = if (active) "✓ " + presetName else presetName,
+                                    style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1
                                 )
                             }

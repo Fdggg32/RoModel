@@ -248,6 +248,7 @@ fun StudioScreen(
     var menuOpen by remember { mutableStateOf(false) }
     var colorOpen by remember { mutableStateOf(false) }
     var hideUi by remember { mutableStateOf(false) }
+    var statsExpanded by remember(settings.showStatsOverlay) { mutableStateOf(false) }
     var timelineMode by remember { mutableStateOf(0) }
 
     val cycleView: () -> Unit = {
@@ -261,8 +262,10 @@ fun StudioScreen(
         viewModel.showTooltip("المنظر: " + viewName)
     }
     val panelOpen = showHierarchy || state.inspectorExpanded
+    val compactBar = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 880
     val bottomSpace = if (state.timelineExpanded) 160.dp else 12.dp
     val openTab: (InspectorTab) -> Unit = {
+        if (state.timelineExpanded) viewModel.toggleTimeline()
         showHierarchy = false
         viewModel.setInspectorTab(it)
     }
@@ -317,8 +320,8 @@ fun StudioScreen(
             ) {
                 RuRow {
                     RuItem(Icons.Rounded.Menu, "القائمة", { menuOpen = !menuOpen }, active = menuOpen)
-                    RuItem(Icons.AutoMirrored.Rounded.Undo, "تراجع", { viewModel.undo() }, enabled = state.canUndo)
-                    RuItem(Icons.AutoMirrored.Rounded.Redo, "إعادة", { viewModel.redo() }, enabled = state.canRedo)
+                    RuItem(Icons.AutoMirrored.Rounded.Undo, "تراجع", { viewModel.undo() }, enabled = state.canUndo, compact = compactBar)
+                    RuItem(Icons.AutoMirrored.Rounded.Redo, "إعادة", { viewModel.redo() }, enabled = state.canRedo, compact = compactBar)
                 }
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     RuScrollRow {
@@ -352,8 +355,8 @@ fun StudioScreen(
                     }
                 }
                 RuRow {
-                    RuItem(Icons.Rounded.Add, "إضافة", { showAddDialog = true })
-                    RuItem(Icons.Rounded.ViewInAr, "مكعب", { viewModel.addPrimitive("Cube") })
+                    RuItem(Icons.Rounded.Add, "إضافة", { showAddDialog = true }, primary = true)
+                    RuItem(Icons.Rounded.ViewInAr, "مكعب", { viewModel.addPrimitive("Cube") }, compact = compactBar)
                 }
             }
         }
@@ -372,22 +375,21 @@ fun StudioScreen(
 
         if (!panelOpen) {
             RuLtr {
-                if (state.timelineExpanded || state.scene.clips.any { it.tracks.isNotEmpty() }) {
-                    RuPlayPill(
-                        isPlaying = state.isPlaying,
-                        fps = state.renderFps,
-                        showFps = settings.showStatsOverlay,
-                        onPlay = { viewModel.togglePlay() },
-                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 64.dp)
-                    )
-                } else if (settings.showStatsOverlay) {
-                    RuPanel(modifier = Modifier.align(Alignment.TopCenter).padding(top = 64.dp)) {
-                        Text(state.renderFps.toString() + " fps", fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                if (!state.timelineExpanded) {
+                    Column(Modifier.align(Alignment.TopCenter).padding(top = 64.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        RuPlayback(
+                            playing = state.isPlaying,
+                            showPlay = state.scene.clips.any { it.tracks.isNotEmpty() },
+                            fps = state.renderFps.takeIf { settings.showStatsOverlay },
+                            expanded = statsExpanded,
+                            onPlay = { viewModel.togglePlay() },
+                            onStats = { statsExpanded = !statsExpanded }
+                        )
+                        if (settings.showStatsOverlay && statsExpanded) PerfPanel()
                     }
                 }
-            }
-            if (settings.showStatsOverlay) {
-                PerfPanel(modifier = Modifier.align(Alignment.TopCenter).padding(top = 98.dp))
             }
             RuViewCube(
                 camera = renderer.camera,
@@ -460,21 +462,12 @@ fun StudioScreen(
                 .absolutePadding(top = 62.dp, bottom = 6.dp, right = 66.dp)
         ) {
             if (panelMemory[0]) {
-                RuPanel(modifier = Modifier.width(180.dp).fillMaxHeight()) {
-                    Column {
-                        RuPanelHeader("العناصر") { showHierarchy = false }
-                        HierarchyExplorerPanel(state = state, viewModel = viewModel, modifier = Modifier.fillMaxWidth().weight(1f))
-                    }
+                RuPanel(modifier = Modifier.width(258.dp).fillMaxHeight()) {
+                    HierarchyExplorerPanel(state, viewModel, Modifier.fillMaxSize()) { showHierarchy = false }
                 }
             } else {
-                RuPanel(modifier = Modifier.width(250.dp).fillMaxHeight()) {
-                    Column {
-                        RuPanelHeader("الخصائص") {
-                            showHierarchy = false
-                            viewModel.toggleInspector()
-                        }
-                        InspectorPanel(state = state, viewModel = viewModel, modifier = Modifier.fillMaxWidth().weight(1f))
-                    }
+                RuPanel(modifier = Modifier.width(272.dp).fillMaxHeight()) {
+                    InspectorPanel(state, viewModel, Modifier.fillMaxSize()) { viewModel.toggleInspector() }
                 }
             }
         }
@@ -483,11 +476,23 @@ fun StudioScreen(
         EditorSideRail(
             showHierarchy = showHierarchy,
             showInspector = state.inspectorExpanded && !state.postProcessSelected,
-            showPostFx = state.inspectorExpanded && state.activeTab == InspectorTab.POST_FX,
+            showPostFx = state.inspectorExpanded && state.postProcessSelected,
             showTimeline = state.timelineExpanded,
-            onToggleHierarchy = { if (!showHierarchy && state.inspectorExpanded) viewModel.toggleInspector(); showHierarchy = !showHierarchy },
-            onToggleInspector = { if (!state.inspectorExpanded) showHierarchy = false; viewModel.toggleInspector() },
-            onPostFx = { showHierarchy = false; viewModel.selectPostProcess() },
+            onToggleHierarchy = {
+                if (state.timelineExpanded) viewModel.toggleTimeline()
+                if (state.inspectorExpanded) viewModel.toggleInspector()
+                showHierarchy = !showHierarchy
+            },
+            onToggleInspector = {
+                if (state.inspectorExpanded && !state.postProcessSelected) viewModel.toggleInspector()
+                else openTab(InspectorTab.TRANSFORM)
+            },
+            onPostFx = {
+                if (state.timelineExpanded) viewModel.toggleTimeline()
+                showHierarchy = false
+                if (state.inspectorExpanded && state.postProcessSelected) viewModel.toggleInspector()
+                else viewModel.selectPostProcess()
+            },
             onTimeline = {
                 if (!state.timelineExpanded) {
                     showHierarchy = false
@@ -500,7 +505,7 @@ fun StudioScreen(
             onSettings = onOpenSettings,
             modifier = Modifier
                 .align(AbsoluteAlignment.CenterRight)
-                .absolutePadding(top = 62.dp, bottom = 52.dp, right = 6.dp)
+                .absolutePadding(top = 62.dp, bottom = 60.dp, right = 6.dp)
         )
 
         RuEyeButton(
@@ -579,10 +584,10 @@ fun StudioScreen(
                 onMode = { timelineMode = it },
                 onClose = { viewModel.toggleTimeline() },
                 modifier = when (timelineMode) {
-                    1 -> Modifier.fillMaxWidth(0.55f).fillMaxHeight()
+                    1 -> Modifier.fillMaxWidth(0.48f).fillMaxHeight()
                     2 -> Modifier.fillMaxSize()
                     else -> Modifier.fillMaxWidth().fillMaxHeight(0.52f)
-                }.padding(top = if (timelineMode == 0) 0.dp else 6.dp)
+                }.padding(top = when (timelineMode) { 1 -> 64.dp; 2 -> 6.dp; else -> 0.dp })
             )
         }
 
@@ -1016,7 +1021,7 @@ private fun ModeSelectorPill(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f))
     ) {
         Row(
-            modifier = Modifier.padding(start = 9.dp, end = 7.dp, top = 5.dp, bottom = 5.dp),
+            modifier = Modifier.padding(start = 12.dp, end = 10.dp, top = 11.dp, bottom = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {

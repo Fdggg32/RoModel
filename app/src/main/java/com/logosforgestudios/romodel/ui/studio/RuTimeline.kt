@@ -91,7 +91,7 @@ private val EASINGS = listOf(
 private fun TlButton(icon: ImageVector, label: String, onClick: () -> Unit, active: Boolean = false, color: Color = Ru.text) {
     Box(
         modifier = Modifier
-            .size(34.dp)
+            .size(42.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(if (active) Ru.blue else Color.Transparent)
             .clickable(onClick = onClick),
@@ -105,7 +105,7 @@ private fun TlButton(icon: ImageVector, label: String, onClick: () -> Unit, acti
 private fun TlChip(label: String, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .height(28.dp)
+            .height(36.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(Ru.line.copy(alpha = 0.12f))
             .clickable(onClick = onClick)
@@ -116,9 +116,9 @@ private fun TlChip(label: String, onClick: () -> Unit) {
     }
 }
 
-private val TL_BG = Color(0xFF0F1218)
-private val TL_BOX = Color(0xFF1C2029)
-private val TL_ROW = 24.dp
+private val TL_BG = Color(0xFF101827)
+private val TL_BOX = Color(0xFF19273B)
+private val TL_ROW = 36.dp
 
 @Composable
 private fun TlDivider() {
@@ -172,100 +172,74 @@ internal fun RuTimeline(
                 .background(TL_BG)
                 .pointerInput(Unit) { detectTapGestures { } }
         ) {
-            // Title bar
-            Row(
-                modifier = Modifier.fillMaxWidth().height(38.dp).padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("محرر التحريك", color = Ru.text, fontSize = 13.sp, maxLines = 1)
-                Spacer(modifier = Modifier.weight(1f))
-                TlButton(Icons.Rounded.RotateRight, "تدوير", { viewModel.setGizmoTool(GizmoTool.ROTATE) }, active = state.gizmoTool == GizmoTool.ROTATE)
-                TlButton(Icons.Rounded.OpenWith, "تحريك", { viewModel.setGizmoTool(GizmoTool.MOVE) }, active = state.gizmoTool == GizmoTool.MOVE)
-                TlButton(Icons.Rounded.Undo, "تراجع", { viewModel.undo() })
-                TlButton(Icons.Rounded.Redo, "إعادة", { viewModel.redo() })
+            // Keep playback, duration and docking visible even in the narrow side panel.
+            Row(Modifier.fillMaxWidth().height(44.dp).background(TL_BOX).padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                TlButton(if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (state.isPlaying) "إيقاف مؤقت" else "تشغيل", { viewModel.togglePlay() }, active = state.isPlaying)
+                TlChip(frame.toString() + " / " + total, { durationText = total.toString() })
+                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    TlButton(Icons.Rounded.SkipPrevious, "للبداية", { viewModel.setFrame(0f) })
+                    TlButton(Icons.Rounded.FastRewind, "المفتاح السابق", { viewModel.setFrame((keyFrames.lastOrNull { it < frame } ?: 0).toFloat()) })
+                    TlButton(Icons.Rounded.FastForward, "المفتاح التالي", { viewModel.setFrame((keyFrames.firstOrNull { it > frame } ?: total).toFloat()) })
+                    TlButton(Icons.Rounded.SkipNext, "للنهاية", { viewModel.setFrame(total.toFloat()) })
+                    TlButton(Icons.Rounded.Repeat, "تكرار", { viewModel.toggleClipLoop() }, active = clip?.loop != false)
+                    TlMenu("⋯", listOf<Pair<String, () -> Unit>>(
+                        "تغيير المدة" to { durationText = total.toString() },
+                        "أسرع مرتين" to { viewModel.scaleClipTime(0.5f) },
+                        "أبطأ مرتين" to { viewModel.scaleClipTime(2f) },
+                        "عكس الحركة" to { viewModel.reverseClip() }
+                    ))
+                    TlButton(Icons.Rounded.RotateRight, "تدوير", { viewModel.setGizmoTool(GizmoTool.ROTATE) }, active = state.gizmoTool == GizmoTool.ROTATE)
+                    TlButton(Icons.Rounded.OpenWith, "تحريك", { viewModel.setGizmoTool(GizmoTool.MOVE) }, active = state.gizmoTool == GizmoTool.MOVE)
+                    TlButton(Icons.Rounded.Undo, "تراجع", { viewModel.undo() })
+                    TlButton(Icons.Rounded.Redo, "إعادة", { viewModel.redo() })
+                }
                 TlButton(Icons.Rounded.VerticalSplit, "تقسيم", { onMode(if (mode == 1) 0 else 1) }, active = mode == 1)
                 TlButton(if (mode == 2) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen, "ملء الشاشة", { onMode(if (mode == 2) 0 else 2) }, active = mode == 2)
                 TlButton(Icons.Rounded.Close, "إغلاق", onClose)
             }
             TlDivider()
 
-            Row(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                // Left: transport and animated parts
-                Column(modifier = Modifier.weight(0.47f).fillMaxHeight()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().height(36.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TlMenu("⋯", listOf<Pair<String, () -> Unit>>(
-                            "تغيير المدة" to { durationText = total.toString() },
-                            "أسرع مرتين" to { viewModel.scaleClipTime(0.5f) },
-                            "أبطأ مرتين" to { viewModel.scaleClipTime(2f) },
-                            "عكس الحركة" to { viewModel.reverseClip() }
-                        ))
-                        TlButton(Icons.Rounded.SkipPrevious, "للبداية", { viewModel.setFrame(0f) })
-                        TlButton(Icons.Rounded.FastRewind, "المفتاح السابق", { viewModel.setFrame((keyFrames.lastOrNull { it < frame } ?: 0).toFloat()) })
-                        TlButton(if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "تشغيل", { viewModel.togglePlay() }, active = state.isPlaying)
-                        TlButton(Icons.Rounded.FastForward, "المفتاح التالي", { viewModel.setFrame((keyFrames.firstOrNull { it > frame } ?: total).toFloat()) })
-                        TlButton(Icons.Rounded.SkipNext, "للنهاية", { viewModel.setFrame(total.toFloat()) })
-                        TlButton(Icons.Rounded.Repeat, "تكرار", { viewModel.toggleClipLoop() }, active = clip?.loop != false)
-                        TlChip(frame.toString() + " / " + total, { durationText = total.toString() })
-                    }
-                    Box(
-                        modifier = Modifier.fillMaxWidth().height(24.dp).background(TL_BOX).padding(horizontal = 10.dp),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        Text("العناصر (" + nodes.size + ")", color = Ru.text.copy(alpha = 0.6f), fontSize = 11.sp)
-                    }
-                    Column(modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(scroll)) {
-                        rows.forEachIndexed { index, (id, name) ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(TL_ROW)
-                                    .background(
-                                        if (id != null && id == state.selectedNodeId) Ru.blue.copy(alpha = 0.28f)
-                                        else if (index % 2 == 0) Color.White.copy(alpha = 0.04f) else Color.Transparent
-                                    )
-                                    .clickable(enabled = id != null) { if (id != null) viewModel.selectNode(id) }
-                                    .padding(start = if (id == null) 8.dp else 20.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(name, color = Ru.text, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                if (id == null) {
-                                    TlButton(Icons.Rounded.Add, "إضافة مفتاح", { viewModel.insertKeyframe() })
-                                } else {
-                                    TlMenu("⋯", listOf<Pair<String, () -> Unit>>(
-                                        "إضافة مفتاح" to { viewModel.selectNode(id); viewModel.insertKeyframe() },
-                                        "حذف المفتاح الحالي" to { viewModel.selectNode(id); viewModel.deleteKeyframe() },
-                                        "حذف كل مفاتيحه" to { viewModel.selectNode(id); viewModel.clearNodeKeys() }
-                                    ))
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                val trackWidth = maxOf(112.dp, minOf(maxWidth * 0.30f, 230.dp))
+                Row(Modifier.fillMaxSize()) {
+                    Column(Modifier.width(trackWidth).fillMaxHeight()) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().height(32.dp).background(TL_BOX).padding(horizontal = 10.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            Text("التحريك · " + nodes.size, color = Ru.text.copy(alpha = 0.6f), fontSize = 11.sp)
+                        }
+                        Column(modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(scroll)) {
+                            rows.forEachIndexed { index, (id, name) ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(TL_ROW)
+                                        .background(
+                                            if (id != null && id == state.selectedNodeId) Ru.blue.copy(alpha = 0.28f)
+                                            else if (index % 2 == 0) Color.White.copy(alpha = 0.04f) else Color.Transparent
+                                        )
+                                        .clickable(enabled = id != null) { if (id != null) viewModel.selectNode(id) }
+                                        .padding(start = if (id == null) 8.dp else 20.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(name, color = Ru.text, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                    if (id == null) {
+                                        TlButton(Icons.Rounded.Add, "إضافة مفتاح", { viewModel.insertKeyframe() })
+                                    } else {
+                                        TlMenu("⋯", listOf<Pair<String, () -> Unit>>(
+                                            "إضافة مفتاح" to { viewModel.selectNode(id); viewModel.insertKeyframe() },
+                                            "حذف المفتاح الحالي" to { viewModel.selectNode(id); viewModel.deleteKeyframe() },
+                                            "حذف كل مفاتيحه" to { viewModel.selectNode(id); viewModel.clearNodeKeys() }
+                                        ))
+                                    }
                                 }
                             }
                         }
-                        if (tracks.isEmpty()) {
-                            Text(
-                                "حدد مجسم واضغط +، غيّر الوقت، حرّك المجسم، واضغط + مرة ثانية",
-                                color = Ru.text.copy(alpha = 0.6f),
-                                fontSize = 10.sp,
-                                modifier = Modifier.padding(8.dp)
-                            )
-                        }
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth().height(36.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        TlChip("+ مفتاح", { viewModel.insertKeyframe() })
-                        TlChip(fps.toString() + " fps", { viewModel.setClipFps(if (fps == 24) 30 else if (fps == 30) 60 else 24) })
-                        TlChip(if (state.autoKey) "● تسجيل تلقائي" else "○ تسجيل تلقائي", { viewModel.toggleAutoKey() })
-                    }
-                }
-
-                Box(modifier = Modifier.width(2.dp).fillMaxHeight().background(Color.White.copy(alpha = 0.14f)))
-
-                // Right: dope sheet
-                Column(modifier = Modifier.weight(0.53f).fillMaxHeight()) {
+                    Box(Modifier.width(1.dp).fillMaxHeight().background(Ru.line))
                     TimeSheet(
                         keys = keys,
                         current = state.currentFrame,
@@ -273,24 +247,24 @@ internal fun RuTimeline(
                         fps = fps,
                         scroll = scroll,
                         onSeek = { viewModel.setFrame(it.toFloat()) },
-                        modifier = Modifier.fillMaxWidth().weight(1f)
+                        modifier = Modifier.weight(1f).fillMaxHeight()
                     )
-                    TlDivider()
-                    Row(
-                        modifier = Modifier.fillMaxWidth().height(35.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        TlButton(Icons.Rounded.ChevronLeft, "إطار للخلف", { viewModel.setFrame((frame - 1).coerceAtLeast(0).toFloat()) })
-                        TlButton(Icons.Rounded.ChevronRight, "إطار للأمام", { viewModel.setFrame((frame + 1).coerceAtMost(total).toFloat()) })
-                        TlButton(Icons.Rounded.ContentCopy, "نسخ المفتاح", { viewModel.copyKeyframe() })
-                        TlButton(Icons.Rounded.ContentPaste, "لصق المفتاح", { viewModel.pasteKeyframe() })
-                        TlButton(Icons.Rounded.Delete, "حذف المفتاح", { viewModel.deleteKeyframe() })
-                        TlMenu("نوع الحركة ▾", EASINGS.map { (easing, label) ->
-                            label to { viewModel.setKeyEasing(easing) }
-                        })
-                    }
                 }
+            }
+            TlDivider()
+            Row(Modifier.fillMaxWidth().height(44.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                TlChip("+ مفتاح", { viewModel.insertKeyframe() })
+                TlChip(fps.toString() + " fps", { viewModel.setClipFps(if (fps == 24) 30 else if (fps == 30) 60 else 24) })
+                TlChip(if (state.autoKey) "● تسجيل تلقائي" else "○ تسجيل تلقائي", { viewModel.toggleAutoKey() })
+                TlButton(Icons.Rounded.ChevronLeft, "إطار للخلف", { viewModel.setFrame((frame - 1).coerceAtLeast(0).toFloat()) })
+                TlButton(Icons.Rounded.ChevronRight, "إطار للأمام", { viewModel.setFrame((frame + 1).coerceAtMost(total).toFloat()) })
+                TlButton(Icons.Rounded.ContentCopy, "نسخ المفتاح", { viewModel.copyKeyframe() })
+                TlButton(Icons.Rounded.ContentPaste, "لصق المفتاح", { viewModel.pasteKeyframe() })
+                TlButton(Icons.Rounded.Delete, "حذف المفتاح", { viewModel.deleteKeyframe() }, color = Color(0xFFFF939A))
+                TlMenu("نوع الحركة ▾", EASINGS.map { (easing, label) ->
+                    label to { viewModel.setKeyEasing(easing) }
+                })
             }
         }
     }
@@ -349,69 +323,76 @@ private fun TimeSheet(
             isAntiAlias = true
         }
     }
-    // Label every "nice" number of seconds, about eight labels across
     val seconds = total.toFloat() / fps
-    val step = listOf(0.1f, 0.25f, 0.5f, 1f, 2f, 5f, 10f, 20f, 30f).firstOrNull { seconds / it <= 8f } ?: 60f
-    val labels = (seconds / step + 0.001f).toInt()
-
-    Column(modifier) {
-        // The ruler lines up with the transport and header rows on the left
-        Canvas(modifier = Modifier.fillMaxWidth().height(60.dp).then(scrub)) {
-            val pad = 10.dp.toPx()
-            val usable = (size.width - pad * 2f).coerceAtLeast(1f)
-            paint.textSize = 11.sp.toPx()
-            drawRect(Color(0xFF1C2029), Offset(0f, 36.dp.toPx()), Size(size.width, 24.dp.toPx()))
-            for (i in 0..labels * 5) {
-                val x = pad + usable * (i * step / 5f) / seconds
-                val major = i % 5 == 0
-                drawLine(Color.White.copy(alpha = 0.3f), Offset(x, size.height - (if (major) 12.dp else 5.dp).toPx()), Offset(x, size.height), 1f)
-                if (major) {
-                    val value = (i / 5) * step
-                    val text = if (step < 1f) (Math.round(value * 100f) / 100f).toString() else value.toInt().toString()
-                    drawIntoCanvas { it.nativeCanvas.drawText(text, x + 3.dp.toPx(), size.height - 8.dp.toPx(), paint) }
+    BoxWithConstraints(modifier) {
+        val step = rulerInterval(seconds, maxWidth.value)
+        val labels = (seconds / step + 0.001f).toInt()
+        Column(Modifier.fillMaxSize()) {
+            Canvas(modifier = Modifier.fillMaxWidth().height(32.dp).then(scrub)) {
+                val pad = 10.dp.toPx()
+                val usable = (size.width - pad * 2f).coerceAtLeast(1f)
+                paint.textSize = 11.sp.toPx()
+                drawRect(TL_BOX)
+                for (i in 0..labels * 5) {
+                    val x = pad + usable * (i * step / 5f) / seconds
+                    val major = i % 5 == 0
+                    drawLine(Color.White.copy(alpha = 0.3f), Offset(x, size.height - (if (major) 12.dp else 5.dp).toPx()), Offset(x, size.height), 1f)
+                    if (major) {
+                        val value = (i / 5) * step
+                        val text = if (step < 1f) (Math.round(value * 100f) / 100f).toString() else value.toInt().toString()
+                        val left = (x + 3.dp.toPx()).coerceAtMost(size.width - paint.measureText(text) - 2.dp.toPx())
+                        drawIntoCanvas { it.nativeCanvas.drawText(text, left, size.height - 8.dp.toPx(), paint) }
+                    }
                 }
+                val x = pad + usable * current.coerceIn(0f, total.toFloat()) / total
+                drawCircle(Ru.blue, 5.dp.toPx(), Offset(x, 5.dp.toPx()))
+                drawLine(Ru.blue, Offset(x, 5.dp.toPx()), Offset(x, size.height), 2.dp.toPx())
             }
-            val x = pad + usable * current.coerceIn(0f, total.toFloat()) / total
-            drawCircle(Ru.blue, 5.dp.toPx(), Offset(x, 40.dp.toPx()))
-            drawLine(Ru.blue, Offset(x, 40.dp.toPx()), Offset(x, size.height), 2.dp.toPx())
-        }
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth().weight(1f)) {
-            val sheetHeight = maxOf(maxHeight, TL_ROW * keys.size)
-            Box(modifier = Modifier.fillMaxSize().verticalScroll(scroll)) {
-                Canvas(modifier = Modifier.fillMaxWidth().height(sheetHeight).then(scrub)) {
-                    val pad = 10.dp.toPx()
-                    val usable = (size.width - pad * 2f).coerceAtLeast(1f)
-                    val h = TL_ROW.toPx()
-                    val r = 5.dp.toPx()
-                    var row = 0
-                    while (row * h < size.height) {
-                        if (row % 2 == 0) drawRect(Color.White.copy(alpha = 0.04f), Offset(0f, row * h), Size(size.width, h))
-                        row++
-                    }
-                    for (i in 0..labels * 5) {
-                        val x = pad + usable * (i * step / 5f) / seconds
-                        drawLine(Color.White.copy(alpha = if (i % 5 == 0) 0.16f else 0.07f), Offset(x, 0f), Offset(x, size.height), 1f)
-                    }
-                    keys.forEachIndexed { i, frames ->
-                        for (f in frames) {
-                            val x = pad + usable * f.coerceIn(0, total) / total
-                            val y = i * h + h / 2f
-                            val diamond = Path().apply {
-                                moveTo(x, y - r)
-                                lineTo(x + r, y)
-                                lineTo(x, y + r)
-                                lineTo(x - r, y)
-                                close()
-                            }
-                            drawPath(diamond, if (f == current.roundToInt()) Color.White else Color(0xFF8D93A0))
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                val sheetHeight = maxOf(maxHeight, TL_ROW * keys.size)
+                Box(modifier = Modifier.fillMaxSize().verticalScroll(scroll)) {
+                    Canvas(modifier = Modifier.fillMaxWidth().height(sheetHeight).then(scrub)) {
+                        val pad = 10.dp.toPx()
+                        val usable = (size.width - pad * 2f).coerceAtLeast(1f)
+                        val h = TL_ROW.toPx()
+                        val r = 5.dp.toPx()
+                        var row = 0
+                        while (row * h < size.height) {
+                            if (row % 2 == 0) drawRect(Color.White.copy(alpha = 0.04f), Offset(0f, row * h), Size(size.width, h))
+                            row++
                         }
+                        for (i in 0..labels * 5) {
+                            val x = pad + usable * (i * step / 5f) / seconds
+                            drawLine(Color.White.copy(alpha = if (i % 5 == 0) 0.16f else 0.07f), Offset(x, 0f), Offset(x, size.height), 1f)
+                        }
+                        keys.forEachIndexed { i, frames ->
+                            for (f in frames) {
+                                val x = pad + usable * f.coerceIn(0, total) / total
+                                val y = i * h + h / 2f
+                                val diamond = Path().apply {
+                                    moveTo(x, y - r)
+                                    lineTo(x + r, y)
+                                    lineTo(x, y + r)
+                                    lineTo(x - r, y)
+                                    close()
+                                }
+                                drawPath(diamond, if (f == current.roundToInt()) Color.White else Color(0xFF8D93A0))
+                            }
+                        }
+                        val x = pad + usable * current.coerceIn(0f, total.toFloat()) / total
+                        drawLine(Ru.blue, Offset(x, 0f), Offset(x, size.height), 2.dp.toPx())
                     }
-                    val x = pad + usable * current.coerceIn(0f, total.toFloat()) / total
-                    drawLine(Ru.blue, Offset(x, 0f), Offset(x, size.height), 2.dp.toPx())
                 }
             }
         }
     }
+}
+
+// Intervals in seconds. Keep the ruler readable in both side and bottom docks.
+internal fun rulerInterval(seconds: Float, widthDp: Float): Float {
+    val slots = ((widthDp - 20f) / 56f).toInt().coerceIn(1, 24)
+    return listOf(0.1f, 0.25f, 0.5f, 1f, 2f, 5f, 10f, 20f, 30f, 60f)
+        .firstOrNull { seconds / it <= slots } ?: kotlin.math.ceil(seconds / slots)
 }
 
 private fun frameAt(x: Float, width: Int, total: Int, pad: Float): Int {
