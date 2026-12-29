@@ -109,4 +109,43 @@ class ProjectStorageTest {
         assertArrayEquals("old".toByteArray(), target.readBytes())
         assertTrue(folder.root.list()!!.none { it.endsWith(".tmp") })
     }
+
+    @Test
+    fun incompleteJsonAndInvalidGeometryUseBackupButEmptySceneIsValid() {
+        val scene = create()
+        val id = scene.metadata.id
+        val file = ProjectStorage.projectFile(app, id)
+        ProjectStorage.saveProject(app, scene)
+        val root = org.json.JSONObject(file.readText())
+        val original = root.remove("nodes") as org.json.JSONArray
+        fun reject() {
+            file.writeText(root.toString())
+            assertEquals(OpenSource.BACKUP, ProjectStorage.openProject(app, id)?.source)
+            assertTrue(ProjectStorage.listProjects(app).any { it.id == id })
+        }
+        reject()
+        root.put("nodes", "wrong")
+        reject()
+        root.put("nodes", original)
+        val mesh = (0 until original.length()).map { original.getJSONObject(it) }
+            .first { it.has("mesh") }.getJSONObject("mesh")
+        mesh.getJSONArray("indices").put(0, -1)
+        reject()
+        root.put("nodes", org.json.JSONArray())
+        file.writeText(root.toString())
+        assertEquals(OpenSource.SAVED, ProjectStorage.openProject(app, id)?.source)
+        assertTrue(ProjectStorage.loadProject(app, id)!!.nodes.isEmpty())
+    }
+
+    @Test
+    fun legacyProjectUsesItsActualFileForOpenAndDelete() {
+        val scene = create("Blank")
+        val id = scene.metadata.id
+        val file = ProjectStorage.projectFile(app, id)
+        val legacy = File(file.parentFile, "$id.rublend")
+        assertTrue(file.renameTo(legacy))
+        assertEquals(id, ProjectStorage.loadProject(app, id)?.metadata?.id)
+        ProjectStorage.deleteProject(app, id)
+        assertTrue(!legacy.exists())
+    }
 }

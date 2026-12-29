@@ -170,6 +170,38 @@ class ViewportRenderer(
 
     // Thread-safe state shared between UI/Compose thread and GL render thread
     private val sceneRef = AtomicReference<StudioScene?>(null)
+    // Owned by the active Filament host only while the viewport is attached.
+    internal var captureSurface: android.view.SurfaceView? = null
+    private var captureInFlight = false
+
+    internal fun captureFilament(onResult: (Bitmap?) -> Unit) {
+        val source = captureSurface
+        val frame = source?.holder?.surfaceFrame
+        if (source == null || frame == null || frame.isEmpty || !source.holder.surface.isValid ||
+            captureInFlight) return onResult(null)
+        val image = try {
+            Bitmap.createBitmap(frame.width(), frame.height(), Bitmap.Config.ARGB_8888)
+        } catch (_: OutOfMemoryError) {
+            return onResult(null)
+        }
+        captureInFlight = true
+        try {
+            android.view.PixelCopy.request(source, image, { result ->
+                captureInFlight = false
+                if (result == android.view.PixelCopy.SUCCESS && source === captureSurface) {
+                    onResult(image)
+                } else {
+                    image.recycle()
+                    onResult(null)
+                }
+            }, android.os.Handler(android.os.Looper.getMainLooper()))
+        } catch (_: IllegalArgumentException) {
+            captureInFlight = false
+            image.recycle()
+            onResult(null)
+        }
+    }
+
     private val pendingCaptureRef = AtomicReference<((Bitmap) -> Unit)?>(null)
 
     @Volatile

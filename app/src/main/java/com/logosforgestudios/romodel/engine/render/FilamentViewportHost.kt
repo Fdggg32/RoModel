@@ -301,6 +301,7 @@ fun FilamentViewportHost(
             }
         }
         uiHelper.attachTo(surfaceView)
+        renderer.captureSurface = surfaceView
         applyRenderScaleIfNeeded()
 
         val frameCallback = object : Choreographer.FrameCallback {
@@ -475,6 +476,7 @@ fun FilamentViewportHost(
         choreographer.postFrameCallback(frameCallback)
 
         onDispose {
+            renderer.captureSurface = null
             isRunning = false
             choreographer.removeFrameCallback(frameCallback)
             lifecycleOwner.lifecycle.removeObserver(observer)
@@ -1402,6 +1404,9 @@ private class FilamentSession private constructor(
                     h = h * 31 + geometryHash(mesh.vertices) { mesh.vertices.contentHashCode() }
                     h = h * 31 + geometryHash(mesh.normals) { mesh.normals.contentHashCode() }
                     h = h * 31 + geometryHash(mesh.uvs) { mesh.uvs.contentHashCode() }
+                    mesh.vertexColors?.let { colors ->
+                        h = h * 31 + geometryHash(colors) { colors.contentHashCode() }
+                    }
                     h = h * 31 + geometryHash(mesh.indices) { mesh.indices.contentHashCode() }
                 }
             }

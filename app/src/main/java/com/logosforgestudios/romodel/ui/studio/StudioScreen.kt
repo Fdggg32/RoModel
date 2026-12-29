@@ -665,9 +665,7 @@ fun StudioScreen(
             onDismiss = { showExportDialog = false },
             onExport = { formatId -> viewModel.exportScene(formatId) },
             onRenderPng = {
-                renderer.requestRenderPng { bitmap ->
-                    viewModel.saveRenderedBitmap(bitmap)
-                }
+                viewModel.renderViewportPng(renderer::captureFilament)
             }
         )
     }

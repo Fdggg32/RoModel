@@ -105,4 +105,18 @@ class AnimationViewModelTest {
         vm.setClipFps(state.fps / 2)
         assertEquals(seconds, state.currentFrame / state.fps, 0.05f)
     }
+
+    @Test
+    fun undoFpsKeepsPlaybackClockAndClipTogether() {
+        val original = state.fps
+        vm.setFrame(original.toFloat())
+        vm.setClipFps(48)
+        vm.undo()
+        assertEquals(original, clip.fps)
+        assertEquals(original, state.fps)
+        assertEquals(1f, state.currentFrame / state.fps, 0.001f)
+        vm.redo()
+        assertEquals(48, clip.fps)
+        assertEquals(48, state.fps)
+    }
 }

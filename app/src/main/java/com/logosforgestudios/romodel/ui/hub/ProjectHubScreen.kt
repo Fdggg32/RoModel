@@ -180,7 +180,7 @@ fun ProjectHubScreen(
     onOpenProject: (String) -> Unit,
     onSettingsChanged: (StudioSettings) -> Unit,
     onOpenSettings: () -> Unit = {},
-    onImportFile: (String, List<android.net.Uri>) -> Unit = { _, _ -> }
+    onImportFile: suspend (String, List<android.net.Uri>) -> String
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -233,18 +233,15 @@ fun ProjectHubScreen(
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
             scope.launch {
-                val createdId = withContext(Dispatchers.IO) {
-                    val scene = ProjectStorage.createProjectFromTemplate(
-                        context = context,
-                        name = "ملف مستورد " + (projects.size + 1),
-                        template = HUB_TEMPLATES.first().id,
-                        unitSystem = settings.unitSystem
-                    )
-                    ProjectStorage.saveProject(context, scene)
-                    scene.metadata.id
+                try {
+                    val id = onImportFile("ملف مستورد " + (projects.size + 1), uris)
+                    refreshTrigger++
+                    onOpenProject(id)
+                } catch (cancel: kotlinx.coroutines.CancellationException) {
+                    throw cancel
+                } catch (error: Exception) {
+                    snackbarHostState.showSnackbar("فشل الاستيراد: ${error.message.orEmpty()}")
                 }
-                refreshTrigger++
-                onImportFile(createdId, uris)
             }
         }
     }
@@ -471,7 +468,6 @@ fun ProjectHubScreen(
                             template = templateName,
                             unitSystem = unitSystem
                         )
-                        ProjectStorage.saveProject(context, scene)
                         scene.metadata.id
                     }
                     refreshTrigger++

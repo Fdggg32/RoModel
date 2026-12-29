@@ -176,4 +176,10 @@ class ToolsViewModelTest {
         assertNotNull(state.statusMessage)
         assertEquals(scene.nodes, state.scene.nodes)
     }
+
+    @Test
+    fun failedViewportCaptureShowsMessage() {
+        vm.renderViewportPng { callback -> callback(null) }
+        assertTrue(state.statusMessage.orEmpty().contains("تعذر"))
+    }
 }

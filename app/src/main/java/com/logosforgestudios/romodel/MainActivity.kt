@@ -168,7 +168,7 @@ private fun RoModelRoot() {
     }
 
     BackHandler(enabled = !showSettings && activeProjectId != null) {
-        studioViewModel.saveProject()
+        studioViewModel.closeProject()
         activeProjectId = null
     }
 
@@ -208,10 +208,8 @@ private fun RoModelRoot() {
                         is AppDestination.ProjectHub -> {
                             ProjectHubScreen(
                                 settings = settings,
-                                onImportFile = { projectId, uris ->
-                                    studioViewModel.pendingImport = uris
-                                    studioViewModel.loadProject(projectId)
-                                    activeProjectId = projectId
+                                onImportFile = { name, uris ->
+                                    studioViewModel.importAsProject(name, uris, settings.unitSystem)
                                 },
                                 onOpenProject = { projectId ->
                                     studioViewModel.loadProject(projectId)
@@ -236,7 +234,7 @@ private fun RoModelRoot() {
                                 },
                                 onOpenSettings = { showSettings = true },
                                 onBackToHub = {
-                                    studioViewModel.saveProject()
+                                    studioViewModel.closeProject()
                                     activeProjectId = null
                                 }
                             )
