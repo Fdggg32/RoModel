@@ -77,4 +77,29 @@ class ElementEditingTest {
         val moved = ElementEditing.transform(data, face.indices) { it * 2f }
         assertEquals(2.6f, moved.vertices[3], 1e-5f)
     }
+
+    @Test fun pickIndexBelongsToOneMeshAndIsReleasedWithIt() {
+        val cache = ElementEditing.PickCache()
+        val first = cache.index(box)
+        org.junit.Assert.assertSame(first, cache.index(box))
+        cache.retain(com.logosforgestudios.romodel.engine.scene.StudioScene())
+        org.junit.Assert.assertNotSame(first, cache.index(box))
+        val other = box.copy(vertices = box.vertices.copyOf())
+        org.junit.Assert.assertNotSame(cache.index(box), cache.index(other))
+    }
+
+    @Test fun smoothingUsesPackedNeighborsWithOriginalWeights() {
+        val indices = intArrayOf(0, 1, 2, 0, 2, 3)
+        val rows = SculptNeighbors.get(indices, 4)
+        assertArrayEquals(intArrayOf(0, 4, 6, 10, 12), rows.offsets)
+        assertArrayEquals(intArrayOf(1, 2, 2, 3, 0, 2, 0, 1, 0, 3, 0, 2), rows.neighbors)
+        org.junit.Assert.assertSame(rows, SculptNeighbors.get(indices, 4))
+        org.junit.Assert.assertNotSame(rows, SculptNeighbors.get(indices.copyOf(), 4))
+        val brush = com.logosforgestudios.romodel.engine.scene.SculptBrush.SMOOTH
+        org.junit.Assert.assertSame(box, MeshOperations.applySculptStroke(box, Vec3.ZERO, brush, 0.01f, 1f))
+        val input = box.vertices.copyOf()
+        val result = MeshOperations.applySculptStroke(box, Vec3.ZERO, brush, 10f, 1f, symmetryX = true)
+        assertArrayEquals(input, box.vertices, 0f)
+        assertTrue(!result.vertices.contentEquals(input))
+    }
 }

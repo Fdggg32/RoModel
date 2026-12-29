@@ -84,6 +84,13 @@ import com.logosforgestudios.romodel.engine.scene.StudioScene
 import com.logosforgestudios.romodel.engine.scene.StudioSettings
 import com.logosforgestudios.romodel.engine.scene.ToneMappingMode
 import java.nio.ByteBuffer
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -118,7 +125,7 @@ private object FilamentBootstrap {
 }
 
 /**
- * Hardware-accelerated Google Filament 1.69.5 PBR Viewport Host (Vulkan + OpenGL ES).
+ * Hardware-accelerated Google Filament PBR Viewport Host (Vulkan + OpenGL ES).
  * Renders in-memory glTF/GLB scene geometry + depth-tested 3D floor grid, incremental
  * TransformManager updates (zero GLB rebuild on gizmo drag / bone move), procedural HDRI
  * cubemap reflections, multi-light rigs, ShadingModes (PBR, Solid, MatCap, Wireframe, X-Ray),
@@ -161,8 +168,8 @@ fun FilamentViewportHost(
     val selectedNode = remember(scene, selectedNodeId) {
         selectedNodeId?.let { scene.findNode(it) }
     }
-    // Edit mode draws no outline, so nothing is built while elements are dragged.
-    val outlineNeeded = interactionMode.elementKind() == null
+    // Avoid rebuilding silhouette edges for every brush sample or vertex drag.
+    val outlineNeeded = interactionMode.elementKind() == null && interactionMode != InteractionMode.SCULPT
     val selectedOutlineCache = remember(selectedNodeId, selectedNode?.mesh, outlineNeeded) {
         selectedNode?.mesh?.takeIf { outlineNeeded }?.let { buildSelectedOutlineCache(it) }
     }
@@ -213,6 +220,10 @@ fun FilamentViewportHost(
         var frameCount = 0
         var lastFpsTimestampNs = System.nanoTime()
         var lastRenderedFrameNs = 0L
+        val activity = FramePacing.Activity()
+        var drawnScene: StudioScene? = null
+        var drawnSettings: StudioSettings? = null
+        var drawnGrid = false
         var isRunning = true
 
         var lastCamHash = 0
@@ -308,16 +319,7 @@ fun FilamentViewportHost(
             override fun doFrame(frameTimeNanos: Long) {
                 if (!isRunning) return
                 choreographer.postFrameCallback(this)
-                PerfStats.onFrame(frameTimeNanos)
-
                 val activeSettings = currentSettings
-                val targetFps = activeSettings.targetFps
-                if (!FramePacing.shouldRender(frameTimeNanos, lastRenderedFrameNs, targetFps)) return
-                lastRenderedFrameNs = frameTimeNanos
-
-                // Apply explicit user renderScale whenever settings.renderScale or surface layout changes
-                applyRenderScaleIfNeeded()
-
                 val activeScene = currentScene
                 val activeShadingMode = currentShadingMode
                 val cam = renderer.camera
@@ -336,6 +338,20 @@ fun FilamentViewportHost(
                 camHash = camHash * 31 + cam.farPlane.toBits()
                 camHash = camHash * 31 + surfaceWidth
                 camHash = camHash * 31 + surfaceHeight
+
+                val changed = !hasLastCamSnapshot || camHash != lastCamHash ||
+                    activeScene !== drawnScene || activeSettings !== drawnSettings ||
+                    activeShadingMode.ordinal != lastShadingOrd || drawnGrid != currentShowGrid ||
+                    session.uploadsPending || session.lastStructureSignature != lastStructSig ||
+                    currentSelectedNodeId != lastSelectedId || currentElements !== lastElements ||
+                    currentGizmoTool.ordinal != lastGizmoOrd || renderer.activeGizmoAxis != lastActiveGizmoAxis
+                val cap = activity.cap(frameTimeNanos, activeSettings.targetFps, changed)
+                if (!FramePacing.shouldRender(frameTimeNanos, lastRenderedFrameNs, cap)) return
+                lastRenderedFrameNs = frameTimeNanos
+                drawnScene = activeScene
+                drawnSettings = activeSettings
+                drawnGrid = currentShowGrid
+                applyRenderScaleIfNeeded()
 
                 if (!hasLastCamSnapshot || camHash != lastCamHash) {
                     hasLastCamSnapshot = true
@@ -367,6 +383,7 @@ fun FilamentViewportHost(
                         session.filamentRenderer.render(session.view)
                         session.filamentRenderer.endFrame()
 
+                        PerfStats.onFrame(frameTimeNanos, activity.idle)
                         frameCount++
                         val elapsedNs = frameTimeNanos - lastFpsTimestampNs
                         if (elapsedNs >= FILAMENT_FPS_INTERVAL_NS) {
@@ -522,7 +539,8 @@ fun FilamentViewportHost(
             // 2. Crisp Blue Selection Outline
             val selId = currentSelectedNodeId
             // The whole-object outline would hide which elements are picked in edit mode.
-            if (selId != null && currentInteractionMode.elementKind() == null) {
+            if (selId != null && currentInteractionMode.elementKind() == null &&
+                currentInteractionMode != InteractionMode.SCULPT) {
                 val selNode = currentScene.findNode(selId)
                 if (selNode != null && selNode.visible) {
                     val outlineColor = Color(currentSettings.outlineColorHex)
@@ -602,7 +620,7 @@ fun FilamentViewportHost(
 }
 
 /**
- * Encapsulates Filament 1.69.5 engine resources, in-memory GLB structure rebuilding,
+ * Encapsulates Filament engine resources, in-memory GLB structure rebuilding,
  * zero-rebuild TransformManager updates, procedural cubemap IBL/Skybox synchronization,
  * and mobile-optimized PostProcessSettings + ShadingMode application.
  */
@@ -619,7 +637,14 @@ private class FilamentSession private constructor(
     val resourceLoader: ResourceLoader
 ) {
     var swapChain: SwapChain? = null
-    private var currentAsset: FilamentAsset? = null
+    // Several flat renderables can share an initial GLB, but edits retire just one entity.
+    private class Group(val asset: FilamentAsset, var live: Int)
+    private class Resident(val group: Group, val entity: Int)
+    private val parts = HashMap<String?, Resident>()
+    private val plan = ViewportPlan()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var preparing = false
+    val uploadsPending get() = preparing || plan.pendingCount > 0
     private val activeLightEntities = ArrayList<Int>()
     private var currentIndirectLight: IndirectLight? = null
     private var currentSkybox: Skybox? = null
@@ -705,79 +730,101 @@ private class FilamentSession private constructor(
         }
     }
 
+    private fun retire(id: String?) {
+        val old = parts.remove(id) ?: return
+        filamentScene.remove(old.entity)
+        if (--old.group.live == 0) assetLoader.destroyAsset(old.group.asset)
+    }
+
+    private fun position(id: String, entity: Int) {
+        val manager = engine.transformManager
+        if (manager.hasComponent(entity)) {
+            manager.setTransform(manager.getInstance(entity), plan.matrix(id).m)
+        }
+    }
+
+    /** Only this thread touches the engine. Validate the replacement before releasing the old view. */
+    private fun install(batch: List<ViewportPlan.Upload>, bytes: ByteArray) {
+        if (destroyed || batch.none(plan::mayDisplay)) return
+        val start = System.nanoTime()
+        val asset = checkNotNull(assetLoader.createAsset(ByteBuffer.wrap(bytes)))
+        var attached = false
+        try {
+            resourceLoader.loadResources(asset)
+            val rm = engine.renderableManager
+            val entities = LinkedHashMap<String?, Int>()
+            batch.forEachIndexed { index, upload ->
+                if (!plan.mayDisplay(upload)) return@forEachIndexed
+                val id = upload.id
+                val name = if (id == null) "__ROMODEL_FLOOR_GRID__" else "part$index"
+                val entity = asset.getFirstEntityByName(name)
+                check(entity != 0 && rm.hasComponent(entity)) { "Missing viewport primitive $index" }
+                val ri = rm.getInstance(entity)
+                rm.setCastShadows(ri, upload.node?.material?.castShadows == true)
+                rm.setReceiveShadows(ri, upload.node?.material?.receiveShadows == true)
+                if (id != null) position(id, entity)
+                entities[id] = entity
+            }
+            asset.releaseSourceData()
+            val group = Group(asset, entities.size)
+            filamentScene.addEntities(entities.values.toIntArray())
+            attached = true
+            for ((id, entity) in entities) {
+                retire(id)
+                parts[id] = Resident(group, entity)
+            }
+            lastStructureSignature++
+            PerfStats.onSceneRebuild(System.nanoTime() - start, entities.size)
+        } finally {
+            if (!attached) assetLoader.destroyAsset(asset)
+        }
+    }
+
     fun syncSceneIfNeeded(scene: StudioScene, showGrid: Boolean) {
         if (destroyed) return
-        if (scene === lastCheckedScene && showGrid == lastCheckedShowGrid && currentAsset != null) return
-        lastCheckedScene = scene
-        lastCheckedShowGrid = showGrid
-        val structSig = computeStructureSignature(scene, showGrid)
-        if (structSig != lastStructureSignature || currentAsset == null) {
-            lastStructureSignature = structSig
-            lastTransformSignature = computeTransformSignature(scene)
-
-            val rebuildStart = System.nanoTime()
-            runCatching {
-                val glbBytes = ModelExchange.exportGlbToBytes(
-                    scene = scene,
-                    useNodeIdsAsNames = true,
-                    includeStudioGrid = showGrid,
-                    context = appContext
-                )
-                if (glbBytes.isEmpty()) return
-
-                currentAsset?.let { oldAsset ->
-                    filamentScene.removeEntities(oldAsset.entities)
-                    assetLoader.destroyAsset(oldAsset)
-                    currentAsset = null
+        if (scene !== lastCheckedScene || showGrid != lastCheckedShowGrid) {
+            lastCheckedScene = scene
+            lastCheckedShowGrid = showGrid
+            plan.update(scene, showGrid, ::retire)
+            if (plan.structureChanged) lastStructureSignature++
+            if (plan.transformsChanged) {
+                lastTransformSignature++
+                val tm = engine.transformManager
+                tm.openLocalTransformTransaction()
+                try {
+                    for ((id, part) in parts) if (id != null) position(id, part.entity)
+                } finally {
+                    tm.commitLocalTransformTransaction()
                 }
-
-                val asset = assetLoader.createAsset(ByteBuffer.wrap(glbBytes))
-                if (asset != null) {
-                    resourceLoader.loadResources(asset)
-                    asset.releaseSourceData()
-                    val gridEntity = asset.getFirstEntityByName("__ROMODEL_FLOOR_GRID__")
-                    val rm = engine.renderableManager
-                    val nodeByEntity = HashMap<Int, com.logosforgestudios.romodel.engine.scene.SceneNode>()
-                    for (n in scene.nodes) {
-                        val ent = asset.getFirstEntityByName(n.id)
-                        if (ent != 0) nodeByEntity[ent] = n
-                    }
-                    for (ent in asset.entities) {
-                        if (rm.hasComponent(ent)) {
-                            val ri = rm.getInstance(ent)
-                            val isGrid = (ent == gridEntity)
-                            val nodeMat = nodeByEntity[ent]?.material
-                            rm.setCastShadows(ri, !isGrid && (nodeMat?.castShadows ?: true))
-                            rm.setReceiveShadows(ri, !isGrid && (nodeMat?.receiveShadows ?: true))
-                        }
-                    }
-                    filamentScene.addEntities(asset.entities)
-                    currentAsset = asset
-                }
-            }.onFailure { err ->
-                Log.w(FILAMENT_TAG, "Skipped malformed mesh during GLB sync: ${err.message}")
             }
-            PerfStats.onSceneRebuild(System.nanoTime() - rebuildStart)
-            return
         }
-
-        val transSig = computeTransformSignature(scene)
-        if (transSig != lastTransformSignature) {
-            lastTransformSignature = transSig
-            val asset = currentAsset ?: return
-            val tm = engine.transformManager
-            tm.openLocalTransformTransaction()
+        // At most one encoder job per session. The next frame takes only the latest pending
+        // edit per object. A slow stroke can show an intermediate sample while its final one waits.
+        if (preparing || plan.pendingCount == 0) return
+        val batch = plan.take()
+        val input = ViewportPlan.snapshot(scene, batch)
+        val grid = batch.first().node == null
+        preparing = true
+        scope.launch {
             try {
-                for (node in scene.nodes) {
-                    if (!node.visible) continue
-                    val entity = asset.getFirstEntityByName(node.id)
-                    if (entity != 0 && tm.hasComponent(entity)) {
-                        val ti = tm.getInstance(entity)
-                        tm.setTransform(ti, node.transform.toMatrix().m)
-                    }
+                val start = System.nanoTime()
+                val bytes = withContext(Dispatchers.Default) {
+                    ModelExchange.exportGlbToBytes(input, useNodeIdsAsNames = true,
+                        includeStudioGrid = grid, context = appContext)
                 }
+                PerfStats.onPrepared(System.nanoTime() - start, batch.count { !plan.mayDisplay(it) })
+                install(batch, bytes)
+                plan.recordCompletion(batch)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                plan.retrySeparately(batch)
+                Log.w(FILAMENT_TAG, "Viewport update failed; retaining the previous geometry", error)
+            } catch (error: OutOfMemoryError) {
+                plan.retrySeparately(batch)
+                Log.w(FILAMENT_TAG, "Not enough memory for this viewport update", error)
             } finally {
-                tm.commitLocalTransformTransaction()
+                preparing = false
             }
         }
     }
@@ -1061,7 +1108,7 @@ private class FilamentSession private constructor(
             // Skybox visibility toggle
             filamentScene.skybox = if (pp.showSkybox) currentSkybox else null
 
-            // Color Grading & Tone Mapping (all 7 Filament 1.69.5 tone mappers)
+            // Color Grading & Tone Mapping (all 7 Filament tone mappers)
             val toneMapper: ToneMapper = when {
                 isSolid || isMatCap -> ToneMapper.ACES()
                 else -> when (pp.toneMapping) {
@@ -1255,12 +1302,9 @@ private class FilamentSession private constructor(
     fun destroy() {
         if (destroyed) return
         destroyed = true
+        scope.cancel()
         runCatching {
-            currentAsset?.let { asset ->
-                filamentScene.removeEntities(asset.entities)
-                assetLoader.destroyAsset(asset)
-                currentAsset = null
-            }
+            for (id in parts.keys.toList()) retire(id)
             for (entity in activeLightEntities) {
                 filamentScene.remove(entity)
                 engine.destroyEntity(entity)
@@ -1387,55 +1431,6 @@ private class FilamentSession private constructor(
         3 -> Triple(u, -1f, -v)   // -Y
         4 -> Triple(u, -v, 1f)    // +Z
         else -> Triple(-u, -v, -1f) // -Z
-    }
-
-    private fun computeStructureSignature(scene: StudioScene, showGrid: Boolean): Int {
-        var h = if (showGrid) 1009 else 37
-        h = h * 31 + scene.nodes.size
-        for (node in scene.nodes) {
-            if (!node.visible) continue
-            h = h * 31 + node.id.hashCode()
-            h = h * 31 + node.type.ordinal
-            h = h * 31 + (node.parentId?.hashCode() ?: 0)
-            if (node.type == NodeType.MESH) {
-                h = h * 31 + node.material.hashCode()
-                val mesh = node.mesh
-                if (mesh != null) {
-                    h = h * 31 + geometryHash(mesh.vertices) { mesh.vertices.contentHashCode() }
-                    h = h * 31 + geometryHash(mesh.normals) { mesh.normals.contentHashCode() }
-                    h = h * 31 + geometryHash(mesh.uvs) { mesh.uvs.contentHashCode() }
-                    mesh.vertexColors?.let { colors ->
-                        h = h * 31 + geometryHash(colors) { colors.contentHashCode() }
-                    }
-                    h = h * 31 + geometryHash(mesh.indices) { mesh.indices.contentHashCode() }
-                }
-            }
-        }
-        return h
-    }
-
-    // Arrays are replaced, never edited in place, so each one is hashed once.
-    private val geometryHashes = java.util.WeakHashMap<Any, Int>()
-
-    private inline fun geometryHash(array: Any, hash: () -> Int): Int =
-        geometryHashes[array] ?: hash().also { geometryHashes[array] = it }
-
-    private fun computeTransformSignature(scene: StudioScene): Int {
-        var h = 17
-        for (node in scene.nodes) {
-            if (!node.visible) continue
-            h = h * 31 + node.id.hashCode()
-            h = h * 31 + node.transform.position.x.toBits()
-            h = h * 31 + node.transform.position.y.toBits()
-            h = h * 31 + node.transform.position.z.toBits()
-            h = h * 31 + node.transform.rotationDeg.x.toBits()
-            h = h * 31 + node.transform.rotationDeg.y.toBits()
-            h = h * 31 + node.transform.rotationDeg.z.toBits()
-            h = h * 31 + node.transform.scale.x.toBits()
-            h = h * 31 + node.transform.scale.y.toBits()
-            h = h * 31 + node.transform.scale.z.toBits()
-        }
-        return h
     }
 
     private fun computeLightEnvSignature(scene: StudioScene, shadingMode: ShadingMode, shadowMapSize: Int): Int {

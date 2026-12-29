@@ -119,6 +119,8 @@ class ToolsViewModelTest {
         val before = node.mesh!!
         val p = state.scene.getWorldMatrix(node.id)
             .transformPoint(Vec3(before.vertices[0], before.vertices[1], before.vertices[2]))
+        vm.applySculptAt(Vec3(10000f, 10000f, 10000f))
+        assertEquals(before, selected.mesh)
         vm.applySculptAt(p)
         vm.commitSculptStroke()
         assertNotEquals(before, selected.mesh)

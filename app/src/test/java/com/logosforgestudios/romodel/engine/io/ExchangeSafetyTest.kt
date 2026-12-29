@@ -111,4 +111,34 @@ class ExchangeSafetyTest {
         val hold = listOf(keys.first().copy(easing = EasingType.STEP), keys.last())
         assertEquals(hold, ModelExchange.exportKeys(track.copy(keyframes = hold), 24))
     }
+
+    @Test fun viewportEncodesOnlyTheEditedMeshAndHasExactChunkLengths() {
+        val box = PrimitiveGenerator.createBox(2f, 2f, 2f)
+        val scene = StudioScene(nodes = List(32) { SceneNode(id = "n$it", name = "box", mesh = box) })
+        val plan = com.logosforgestudios.romodel.engine.render.ViewportPlan()
+        plan.update(scene, false) {}
+        while (plan.pendingCount > 0) plan.take()
+        val edited = scene.copy(nodes = scene.nodes.map {
+            if (it.id == "n4") it.copy(material = it.material.copy(roughness = 0.25f)) else it
+        })
+        plan.update(edited, true) {}
+        fun encode(grid: Boolean): ByteArray {
+            val snapshot = com.logosforgestudios.romodel.engine.render.ViewportPlan.snapshot(edited, plan.take())
+            val bytes = ModelExchange.exportGlbToBytes(snapshot, useNodeIdsAsNames = true, includeStudioGrid = grid)
+            val header = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+            assertEquals(bytes.size, header.getInt(8))
+            val length = header.getInt(12)
+            assertEquals(bytes.size, 28 + length + header.getInt(20 + length))
+            val json = JSONObject(String(bytes, 20, length, Charsets.UTF_8))
+            assertFalse(json.has("animations"))
+            val nodes = json.getJSONArray("nodes")
+            assertEquals(1, nodes.length())
+            assertEquals(if (grid) "__ROMODEL_FLOOR_GRID__" else "part0", nodes.getJSONObject(0).getString("name"))
+            return bytes
+        }
+        val part = encode(false)
+        val full = ModelExchange.exportGlbToBytes(edited)
+        assertTrue("part=${part.size} full=${full.size}", part.size * 10 < full.size)
+        encode(true)
+    }
 }

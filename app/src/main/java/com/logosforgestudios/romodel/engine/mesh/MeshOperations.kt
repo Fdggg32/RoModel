@@ -930,9 +930,9 @@ object MeshOperations {
         dragDelta: Vec3 = Vec3.ZERO
     ): MeshData {
         val vCount = mesh.vertexCount
-        if (vCount == 0 || radius <= 1e-6f || abs(strength) <= 1e-6f) return mesh.deepCopy()
+        if (vCount == 0 || radius <= 1e-6f || abs(strength) <= 1e-6f) return mesh
 
-        val outVerts = mesh.vertices.copyOf()
+        var outVerts = mesh.vertices
         val signedStrength = if (invert) -strength else strength
 
         // Build mirror hit list for active symmetry axes
@@ -951,33 +951,20 @@ object MeshOperations {
             }
         }
 
-        val adj: Array<MutableList<Int>>? = if (brush == SculptBrush.SMOOTH) {
-            Array<MutableList<Int>>(vCount) { ArrayList(6) }.also { table ->
-                var i = 0
-                while (i + 2 < mesh.indices.size) {
-                    val a = mesh.indices[i]; val b = mesh.indices[i + 1]; val c = mesh.indices[i + 2]
-                    i += 3
-                    table[a].add(b); table[a].add(c)
-                    table[b].add(a); table[b].add(c)
-                    table[c].add(a); table[c].add(b)
-                }
-            }
-        } else null
-
         for ((hit, dDelta) in hits) {
-            applySculptPass(
+            outVerts = applySculptPass(
                 mesh = mesh,
-                outVerts = outVerts,
+                source = outVerts,
                 hit = hit,
                 dragDelta = dDelta,
                 brush = brush,
                 radius = radius,
                 strength = signedStrength,
-                falloffType = falloff,
-                adj = adj
+                falloffType = falloff
             )
         }
 
+        if (outVerts === mesh.vertices) return mesh
         return mesh.copy(vertices = outVerts).recomputeNormals()
     }
 
@@ -989,15 +976,14 @@ object MeshOperations {
 
     private fun applySculptPass(
         mesh: MeshData,
-        outVerts: FloatArray,
+        source: FloatArray,
         hit: Vec3,
         dragDelta: Vec3,
         brush: SculptBrush,
         radius: Float,
         strength: Float,
-        falloffType: SculptFalloff,
-        adj: Array<MutableList<Int>>?
-    ) {
+        falloffType: SculptFalloff
+    ): FloatArray {
         val vCount = mesh.vertexCount
         val rSq = radius * radius
 
@@ -1006,9 +992,9 @@ object MeshOperations {
         var weightSum = 0f
         for (v in 0 until vCount) {
             val p = v * 3
-            val dx = outVerts[p] - hit.x
-            val dy = outVerts[p + 1] - hit.y
-            val dz = outVerts[p + 2] - hit.z
+            val dx = source[p] - hit.x
+            val dy = source[p + 1] - hit.y
+            val dz = source[p + 2] - hit.z
             val dSq = dx * dx + dy * dy + dz * dz
             if (dSq >= rSq) continue
             val t = 1f - sqrt(dSq) / radius
@@ -1016,17 +1002,21 @@ object MeshOperations {
             avgNx += mesh.normals[p] * w
             avgNy += mesh.normals[p + 1] * w
             avgNz += mesh.normals[p + 2] * w
-            avgPx += outVerts[p] * w
-            avgPy += outVerts[p + 1] * w
-            avgPz += outVerts[p + 2] * w
+            avgPx += source[p] * w
+            avgPy += source[p + 1] * w
+            avgPz += source[p + 2] * w
             weightSum += w
         }
-        if (weightSum <= 1e-6f) return
+        if (weightSum <= 1e-6f) return source
         val nLen = sqrt(avgNx * avgNx + avgNy * avgNy + avgNz * avgNz)
         if (nLen > 1e-8f) { avgNx /= nLen; avgNy /= nLen; avgNz /= nLen } else { avgNx = 0f; avgNy = 1f; avgNz = 0f }
         avgPx /= weightSum; avgPy /= weightSum; avgPz /= weightSum
 
-        val snapVerts = if (brush == SculptBrush.SMOOTH) outVerts.copyOf() else outVerts
+        val smooth = brush == SculptBrush.SMOOTH
+        val adj = if (smooth) SculptNeighbors.get(mesh.indices, vCount) else null
+        // The first pass can read the input directly. Mirrored smoothing needs a stable snapshot.
+        val outVerts = if (source === mesh.vertices || smooth) source.copyOf() else source
+        val snapVerts = source
 
         for (v in 0 until vCount) {
             val p = v * 3
@@ -1098,16 +1088,17 @@ object MeshOperations {
                     outVerts[p + 2] = vz - avgNz * signedDist * blend
                 }
                 SculptBrush.SMOOTH -> {
-                    val nbs = adj!![v]
-                    if (nbs.isNotEmpty()) {
+                    val start = adj!!.offsets[v]
+                    val end = adj.offsets[v + 1]
+                    if (start != end) {
                         var sx = 0f; var sy = 0f; var sz = 0f
-                        for (nb in nbs) {
-                            val np = nb * 3
+                        for (i in start until end) {
+                            val np = adj.neighbors[i] * 3
                             sx += snapVerts[np]
                             sy += snapVerts[np + 1]
                             sz += snapVerts[np + 2]
                         }
-                        val inv = 1f / nbs.size
+                        val inv = 1f / (end - start)
                         val blend = (falloff * abs(strength)).coerceIn(0f, 1f)
                         outVerts[p] = vx + (sx * inv - vx) * blend
                         outVerts[p + 1] = vy + (sy * inv - vy) * blend
@@ -1116,5 +1107,6 @@ object MeshOperations {
                 }
             }
         }
+        return outVerts
     }
 }

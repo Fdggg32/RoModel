@@ -27,4 +27,14 @@ class FramePacingTest {
         assertEquals(30, drawnPerSecond(120, 30))
         assertEquals(120, drawnPerSecond(120, 0))
     }
+
+    @org.junit.Test fun idleCapWakesImmediatelyAndRespectsLowerLimits() {
+        val activity = FramePacing.Activity()
+        org.junit.Assert.assertEquals(0, activity.cap(1L, 0, false))
+        org.junit.Assert.assertEquals(120, activity.cap(1_499_000_000L, 120, false))
+        org.junit.Assert.assertEquals(15, activity.cap(1_501_000_000L, 120, false))
+        org.junit.Assert.assertEquals(10, activity.cap(1_502_000_000L, 10, false))
+        org.junit.Assert.assertEquals(120, activity.cap(1_503_000_000L, 120, true))
+        org.junit.Assert.assertFalse(activity.idle)
+    }
 }
