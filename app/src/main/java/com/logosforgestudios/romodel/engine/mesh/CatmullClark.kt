@@ -13,6 +13,14 @@ object CatmullClark {
 
     const val MAX_TRIANGLES = 200_000
 
+    /** Each valid triangle yields at least four triangles per level. Check before allocating. */
+    fun levels(mesh: MeshData, count: Int): MeshData? {
+        if (count !in 1..3 || mesh.triangleCount.toLong() * (1 shl (2 * count)) > MAX_TRIANGLES) return null
+        var current = mesh
+        repeat(count) { current = subdivide(current) ?: return null }
+        return current
+    }
+
     /** Returns null for non-manifold meshes and results over [MAX_TRIANGLES]. */
     fun subdivide(mesh: MeshData): MeshData? {
         if (mesh.triangleCount == 0) return null

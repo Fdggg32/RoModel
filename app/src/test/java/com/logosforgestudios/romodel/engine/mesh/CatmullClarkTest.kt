@@ -90,4 +90,13 @@ class CatmullClarkTest {
     fun refusesMeshesThatAreTooDense() {
         assertNull(CatmullClark.subdivide(PrimitiveGenerator.createUVSphere(segments = 200, rings = 150)))
     }
+
+    @Test fun multiLevelLimitAndTopology() {
+        val two = CatmullClark.levels(box, 2)!!
+        assertTrue(check(two).isClosedManifold)
+        assertEquals(192, two.triangleCount)
+        assertNull(CatmullClark.levels(box, 0))
+        assertNull(CatmullClark.levels(box, 4))
+        assertNull(CatmullClark.levels(box.copy(indices = IntArray(10_000)), 3))
+    }
 }

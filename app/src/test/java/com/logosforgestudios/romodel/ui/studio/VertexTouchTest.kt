@@ -33,6 +33,8 @@ class VertexTouchTest {
     private val node get() = state.scene.findNode(state.selectedNodeId!!)!!
     private val mesh get() = node.mesh!!
     private var time = 1000L
+    private val strokes = mutableListOf<com.logosforgestudios.romodel.engine.mesh.KnifeStroke>()
+    private var pathVisible = false
 
     @Before
     fun setUp() {
@@ -57,9 +59,9 @@ class VertexTouchTest {
             onGizmoDragEnd = { vm.commitGizmoDrag(); sync() },
             onSculptStroke = { _, _ -> },
             onSculptStrokeEnd = {},
-            isKnifeActive = { false },
-            onKnifeLine = {},
-            onKnife = {}
+            isKnifeActive = { state.knifeActive },
+            onKnifeLine = { pathVisible = it != null },
+            onKnife = { strokes.add(it) }
         )
         sync()
     }
@@ -215,6 +217,23 @@ class VertexTouchTest {
         vm.applyGizmoDelta(0, 0.3f) // object mode still moves the object
         assertTrue(node.transform.position.x > 0.2f)
         assertEquals(before, mesh)
+    }
+
+    @Test fun bentTouchIsOneStrokeAndCancellationDoesNotCommit() {
+        mode(InteractionMode.EDIT_EDGE)
+        vm.toggleKnife()
+        for (finish in listOf(MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_UP)) {
+            val down = time
+            send(MotionEvent.ACTION_DOWN, 100f, 1100f, down)
+            send(MotionEvent.ACTION_MOVE, 320f, 950f, down)
+            send(MotionEvent.ACTION_MOVE, 540f, 800f, down)
+            send(MotionEvent.ACTION_MOVE, 760f, 950f, down)
+            assertTrue(pathVisible)
+            send(finish, 980f, 1100f, down)
+            assertTrue(!pathVisible)
+            if (finish == MotionEvent.ACTION_CANCEL) assertTrue(strokes.isEmpty())
+        }
+        assertEquals(1, strokes.single().bends.size)
     }
 
     private companion object {

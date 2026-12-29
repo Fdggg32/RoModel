@@ -77,7 +77,7 @@ fun ViewportView(
 
     val currentKnifeActive by rememberUpdatedState(knifeActive)
     val currentOnKnife by rememberUpdatedState(onKnife)
-    var knifeLine by remember { mutableStateOf<Pair<Offset, Offset>?>(null) }
+    var knifeLine by remember { mutableStateOf<List<Offset>?>(null) }
 
     var filamentFailed by remember { mutableStateOf(false) }
 
@@ -153,7 +153,10 @@ fun ViewportView(
             modifier = Modifier.fillMaxSize()
         )
         Canvas(Modifier.fillMaxSize()) {
-            knifeLine?.let { (from, to) -> drawLine(Color(0xFFFFC107), from, to, strokeWidth = 2.dp.toPx()) }
+            knifeLine?.let { path ->
+                path.zipWithNext { a, b -> drawLine(Color(0xFFFFC107), a, b, strokeWidth = 2.dp.toPx()) }
+                path.forEach { drawCircle(Color.White, 3.dp.toPx(), it) }
+            }
         }
         }
     }
@@ -180,7 +183,7 @@ internal class ViewportTouchController(
     private val onSculptStroke: (nodeId: String, worldHitPos: Vec3) -> Unit,
     private val onSculptStrokeEnd: () -> Unit,
     private val isKnifeActive: () -> Boolean,
-    private val onKnifeLine: (Pair<Offset, Offset>?) -> Unit,
+    private val onKnifeLine: (List<Offset>?) -> Unit,
     private val onKnife: (KnifeStroke) -> Unit
 ) {
     private enum class GestureMode {
@@ -196,6 +199,7 @@ internal class ViewportTouchController(
     private var activeGizmoAxis = -1
     private var activeSculptNodeId: String? = null
 
+    private val knifeSamples = ArrayList<Offset>()
     private var downX = 0f
     private var downY = 0f
     private var downTimeMs = 0L
@@ -225,6 +229,8 @@ internal class ViewportTouchController(
                 val tool = getGizmoTool()
 
                 if (isKnifeActive() && interaction.elementKind() != null && selId != null) {
+                    knifeSamples.clear()
+                    knifeSamples.add(Offset(downX, downY))
                     mode = GestureMode.KNIFE
                     return true
                 }
@@ -314,7 +320,16 @@ internal class ViewportTouchController(
 
                     when (mode) {
                         GestureMode.KNIFE -> {
-                            if (movedBeyondSlop) onKnifeLine(Offset(downX, downY) to Offset(x, y))
+                            if (movedBeyondSlop) {
+                                val p = Offset(x, y)
+                                onKnifeLine(simplifyKnife(knifeSamples + p, touchSlop * 1.5f))
+                                if ((p - knifeSamples.last()).getDistance() >= touchSlop) knifeSamples.add(p)
+                                if (knifeSamples.size > 256) {
+                                    val reduced = simplifyKnife(knifeSamples, touchSlop.toFloat())
+                                    knifeSamples.clear()
+                                    knifeSamples.addAll(reduced)
+                                }
+                            }
                         }
 
                         GestureMode.SCULPT -> {
@@ -368,7 +383,12 @@ internal class ViewportTouchController(
                     (event.eventTime - downTimeMs) < 320L
 
                 if (mode == GestureMode.KNIFE && movedBeyondSlop) {
-                    renderer.knifeStroke(downX, downY, event.x, event.y)?.let(onKnife)
+                    val points = simplifyKnife(knifeSamples + Offset(event.x, event.y), touchSlop * 1.5f)
+                    val strokes = points.zipWithNext { a, b -> renderer.knifeStroke(a.x, a.y, b.x, b.y) }
+                        .filterNotNull()
+                    if (strokes.isNotEmpty() && strokes.size == points.size - 1) {
+                        onKnife(strokes.first().copy(to = strokes.last().to, bends = strokes.dropLast(1).map { it.to }))
+                    }
                 }
                 finishSingleFingerActionIfNeeded()
                 mode = GestureMode.NONE
@@ -414,6 +434,33 @@ internal class ViewportTouchController(
     }
 
     private fun absVal(v: Float): Float = if (v < 0f) -v else v
+}
+
+/** Keep the most pronounced bends, removing finger jitter and bounding the number of mesh passes. */
+internal fun simplifyKnife(points: List<Offset>, tolerance: Float): List<Offset> {
+    if (points.size <= 2) return points.toList()
+    val keep = mutableListOf(0, points.lastIndex)
+    while (keep.size < 9) {
+        var best = tolerance
+        var index = -1
+        for ((a, b) in keep.zipWithNext()) {
+            val d = points[b] - points[a]
+            val len = (d.x * d.x + d.y * d.y).coerceAtLeast(1e-6f)
+            for (i in a + 1 until b) {
+                val p = points[i] - points[a]
+                val t = ((p.x * d.x + p.y * d.y) / len).coerceIn(0f, 1f)
+                val distance = (p - d * t).getDistance()
+                if (distance > best) {
+                    best = distance
+                    index = i
+                }
+            }
+        }
+        if (index < 0) break
+        keep.add(index)
+        keep.sort()
+    }
+    return keep.map { points[it] }
 }
 
 internal fun elementPivot(scene: StudioScene, nodeId: String?, elements: List<MeshElement>): Vec3? {

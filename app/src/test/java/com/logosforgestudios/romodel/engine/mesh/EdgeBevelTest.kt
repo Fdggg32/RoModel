@@ -131,4 +131,14 @@ class EdgeBevelTest {
         assertNull(EdgeBevel.bevel(PrimitiveGenerator.createUVSphere(), emptyList(), 2))
         assertNull(EdgeBevel.bevel(box, emptyList(), 0))
     }
+
+    @Test fun widthChangesVolumeWithoutChangingSegmentCount() {
+        val narrow = EdgeBevel.bevel(box, emptyList(), 3, 0.05f)!!
+        val wide = EdgeBevel.bevel(box, emptyList(), 3, 0.25f)!!
+        check(box, narrow)
+        check(box, wide)
+        assertEquals(narrow.triangleCount, wide.triangleCount)
+        assertTrue(volume(narrow) > volume(wide))
+        assertNull(EdgeBevel.bevel(box, emptyList(), 3, Float.NaN))
+    }
 }

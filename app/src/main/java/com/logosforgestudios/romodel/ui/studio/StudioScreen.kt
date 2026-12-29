@@ -135,6 +135,24 @@ fun StudioScreen(
     onBackToHub: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsState()
+    val preview by viewModel.meshPreview.collectAsState()
+    var toolDialog by remember { mutableStateOf<MeshTool?>(null) }
+    var original by remember(preview) { mutableStateOf(false) }
+    var wire by remember(preview) {
+        mutableStateOf(preview != null && (preview?.showEdges == true || state.shadingMode == ShadingMode.WIREFRAME))
+    }
+    androidx.activity.compose.BackHandler(enabled = preview != null) { viewModel.cancelMeshPreview() }
+    toolDialog?.let { tool ->
+        MeshToolDialog(tool, state.bevelSegments, state.activeElements.isNotEmpty(), { toolDialog = null }) { count, fraction ->
+            toolDialog = null
+            when (tool) {
+                MeshTool.LOOP -> viewModel.loopCutSelected(count, fraction, preview = true)
+                MeshTool.BRIDGE -> viewModel.bridgeSelected(count, preview = true)
+                MeshTool.BEVEL -> viewModel.bevelSelectedEdges(fraction, count, preview = true)
+                MeshTool.SUBDIVIDE -> viewModel.subdivideSurface(count, preview = true)
+            }
+        }
+    }
     val renderer = remember { ViewportRenderer() }
     var showAddDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
@@ -287,31 +305,41 @@ fun StudioScreen(
         val rightInset = if (panelOpen) (if (showHierarchy) 258.dp else 272.dp) + 72.dp else 66.dp
         val bottomSpace = if (state.timelineExpanded && timelineMode == 0) dockHeight + 12.dp else 12.dp
         ViewportView(
-            scene = state.scene,
-            selectedNodeId = state.selectedNodeId,
-            extraSelectedIds = state.extraSelectedIds,
-            selectedElements = remember(state.elementSelection, state.interactionMode, state.selectedNodeId, state.sceneVersion) {
+            scene = if (original) state.scene else preview?.scene ?: state.scene,
+            selectedNodeId = state.selectedNodeId.takeIf { preview == null },
+            extraSelectedIds = if (preview == null) state.extraSelectedIds else emptySet(),
+            selectedElements = if (preview != null) emptyList() else remember(state.elementSelection, state.interactionMode, state.selectedNodeId, state.sceneVersion) {
                 state.activeElements
             },
             onTapElement = { viewModel.tapElement(it) },
-            knifeActive = state.knifeActive,
-            onKnife = { viewModel.knifeCut(it) },
-            shadingMode = state.shadingMode,
-            interactionMode = state.interactionMode,
-            gizmoTool = state.gizmoTool,
+            knifeActive = state.knifeActive && preview == null,
+            onKnife = { viewModel.knifeCut(it, preview = true) },
+            shadingMode = when {
+                wire -> ShadingMode.WIREFRAME
+                preview != null && state.shadingMode == ShadingMode.WIREFRAME -> ShadingMode.SOLID
+                else -> state.shadingMode
+            },
+            interactionMode = if (preview == null) state.interactionMode else InteractionMode.OBJECT,
+            gizmoTool = if (preview == null) state.gizmoTool else GizmoTool.SELECT,
             showGrid = state.showGrid,
             renderer = renderer,
             settings = settings,
             modifier = Modifier.fillMaxSize(),
             onFpsUpdate = { viewModel.setRenderFps(it) },
-            onSelectNode = { viewModel.selectNode(it) },
+            onSelectNode = { if (preview == null) viewModel.selectNode(it) },
             onGizmoDrag = { axis, delta, _ -> viewModel.applyGizmoDelta(axis, delta) },
             onGizmoDragEnd = { viewModel.commitGizmoDrag() },
             onSculptStroke = { _, worldHitPos -> viewModel.applySculptAt(worldHitPos) },
             onSculptStrokeEnd = { viewModel.commitSculptStroke() }
         )
 
-        if (hideUi) {
+        val result = preview
+        if (result != null) {
+            MeshPreviewBar(result, original, wire, { original = !original }, { wire = !wire },
+                viewModel::cancelMeshPreview, viewModel::confirmMeshPreview,
+                Modifier.align(Alignment.BottomCenter).padding(8.dp)
+                    .then(Modifier.fillMaxWidth(if (maxWidth > 800.dp) 0.72f else 1f)))
+        } else if (hideUi) {
             RuEyeButton(
                 hidden = true,
                 onClick = { hideUi = false },
@@ -433,19 +461,22 @@ fun StudioScreen(
                 EditModeActionBar(
                     interactionMode = state.interactionMode,
                     onSelectSubMode = { viewModel.setInteractionMode(it) },
-                    onMeshOp = { op -> viewModel.runMeshOp(op) },
+                    onMeshOp = { op ->
+                        if (op == "bevel" && state.interactionMode == InteractionMode.EDIT_EDGE) toolDialog = MeshTool.BEVEL
+                        else viewModel.runMeshOp(op)
+                    },
                     onShowTooltip = { viewModel.showTooltip(it) },
                     hasSelection = state.activeElements.isNotEmpty(),
                     onMerge = { viewModel.mergeSelected() },
                     onDissolve = { viewModel.dissolveSelected() },
-                    onLoopCut = { viewModel.loopCutSelected() },
+                    onLoopCut = { toolDialog = MeshTool.LOOP },
                     knifeActive = state.knifeActive,
                     onKnifeToggle = { viewModel.toggleKnife() },
-                    onBridge = { viewModel.bridgeSelected() },
+                    onBridge = { toolDialog = MeshTool.BRIDGE },
                     bevelSegments = state.bevelSegments,
-                    onBevel = { viewModel.bevelSelectedEdges() },
+                    onBevel = { toolDialog = MeshTool.BEVEL },
                     onBevelSegments = { viewModel.cycleBevelSegments() },
-                    onSubdivideSurface = { viewModel.subdivideSurface() },
+                    onSubdivideSurface = { toolDialog = MeshTool.SUBDIVIDE },
                     remeshResolution = state.remeshResolution,
                     onRemesh = { viewModel.remeshSelected() },
                     onRemeshResolution = { viewModel.cycleRemeshResolution() },
@@ -546,9 +577,9 @@ fun StudioScreen(
                 if (extra == 1) {
                     Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = { viewModel.booleanSelected(BooleanOp.UNION) }) { Text("اتحاد", fontSize = 12.sp) }
-                            TextButton(onClick = { viewModel.booleanSelected(BooleanOp.DIFFERENCE) }) { Text("طرح الثاني", fontSize = 12.sp) }
-                            TextButton(onClick = { viewModel.booleanSelected(BooleanOp.INTERSECTION) }) { Text("تقاطع", fontSize = 12.sp) }
+                            TextButton(onClick = { viewModel.booleanSelected(BooleanOp.UNION, preview = true) }) { Text("اتحاد", fontSize = 12.sp) }
+                            TextButton(onClick = { viewModel.booleanSelected(BooleanOp.DIFFERENCE, preview = true) }) { Text("طرح الثاني", fontSize = 12.sp) }
+                            TextButton(onClick = { viewModel.booleanSelected(BooleanOp.INTERSECTION, preview = true) }) { Text("تقاطع", fontSize = 12.sp) }
                         }
                     }
                 }

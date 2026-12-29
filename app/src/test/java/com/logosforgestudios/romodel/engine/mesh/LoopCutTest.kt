@@ -154,4 +154,22 @@ class LoopCutTest {
         val ico = PrimitiveGenerator.createIcoSphere()
         assertNull(LoopCut.cut(ico, ico.indices[0], ico.indices[1]))
     }
+
+    @Test fun parallelLoopsFollowPickedDirectionAcrossAllSeams() {
+        val (a, b) = edge(box, ::vertical)
+        for (count in listOf(1, 3, 8)) for (position in listOf(0.05f, 0.5f, 0.85f)) {
+            val result = LoopCut.cut(box, a, b, count, position)!!
+            val topology = check(box, result.mesh)
+            assertEquals(4 * count, result.loop.size)
+            assertEquals(8 + count * 4, topology.vertexCount)
+            for (i in 0 until count) {
+                val y = p(box, a).y + (p(box, b).y - p(box, a).y) * (i + 2 * position) / (count + 1)
+                assertEquals(4, result.loop.count { (u, v) ->
+                    abs(p(result.mesh, u).y - y) < 1e-5f && abs(p(result.mesh, v).y - y) < 1e-5f
+                })
+            }
+        }
+        assertNull(LoopCut.cut(box, a, b, 9))
+        assertNull(LoopCut.cut(box, a, b, 1, Float.NaN))
+    }
 }
