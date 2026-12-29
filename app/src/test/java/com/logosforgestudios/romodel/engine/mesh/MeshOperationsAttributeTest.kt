@@ -1,5 +1,6 @@
 package com.logosforgestudios.romodel.engine.mesh
 
+import com.logosforgestudios.romodel.engine.scene.MeshData
 import com.logosforgestudios.romodel.engine.scene.VertexWeight
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -7,6 +8,35 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MeshOperationsAttributeTest {
+
+    @Test
+    fun distinctCornerWeightsFollowTheSameInterpolationAsColors() {
+        val triangle = MeshData(
+            vertices = floatArrayOf(0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f),
+            normals = FloatArray(9),
+            uvs = FloatArray(6),
+            indices = intArrayOf(0, 1, 2),
+            vertexColors = floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f),
+            weights = (0..2).associateWith { listOf(VertexWeight("bone$it", 1f)) }
+        )
+        fun checkVertex(mesh: MeshData, index: Int, vararg expected: Float) {
+            val weights = mesh.weights.getValue(index).associate { it.boneId to it.weight }
+            for (channel in expected.indices) {
+                assertEquals(expected[channel], mesh.vertexColors!![index * 3 + channel], 1e-5f)
+                assertEquals(expected[channel], weights["bone$channel"] ?: 0f, 1e-5f)
+            }
+        }
+
+        val inset = MeshOperations.insetFaces(triangle, setOf(0), 0.3f)
+        checkVertex(inset, 3, 0.8f, 0.1f, 0.1f)
+        checkVertex(inset, 4, 0.1f, 0.8f, 0.1f)
+        checkVertex(inset, 5, 0.1f, 0.1f, 0.8f)
+
+        val subdivided = MeshOperations.subdivideSimple(triangle)
+        checkVertex(subdivided, 3, 0.5f, 0.5f, 0f)
+        checkVertex(subdivided, 4, 0f, 0.5f, 0.5f)
+        checkVertex(subdivided, 5, 0.5f, 0f, 0.5f)
+    }
 
     @Test
     fun insetAndSubdivisionPreserveVertexColorsAndSkinWeights() {

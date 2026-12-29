@@ -249,13 +249,15 @@ object MeshOperations {
                         colors.add(mesh.vertexColors[orig * colorStride + channel] * (1f - t) + centreColor * t)
                     }
                 }
-                val blended = blendWeights(
-                    mesh.weights[i0].orEmpty() to ((1f - t) / 3f),
-                    mesh.weights[i1].orEmpty() to ((1f - t) / 3f),
-                    mesh.weights[i2].orEmpty() to ((1f - t) / 3f),
-                    mesh.weights[orig].orEmpty() to t
-                )
-                if (blended.isNotEmpty()) weights[idx] = blended
+                if (mesh.weights.isNotEmpty()) {
+                    val blended = blendWeights(
+                        mesh.weights[i0].orEmpty() to (t / 3f),
+                        mesh.weights[i1].orEmpty() to (t / 3f),
+                        mesh.weights[i2].orEmpty() to (t / 3f),
+                        mesh.weights[orig].orEmpty() to (1f - t)
+                    )
+                    if (blended.isNotEmpty()) weights[idx] = blended
+                }
                 return idx
             }
 
@@ -330,8 +332,10 @@ object MeshOperations {
                         colors.add((mesh.vertexColors!![a * colorStride + channel] + mesh.vertexColors[b * colorStride + channel]) * 0.5f)
                     }
                 }
-                val blended = blendWeights(mesh.weights[a].orEmpty() to 0.5f, mesh.weights[b].orEmpty() to 0.5f)
-                if (blended.isNotEmpty()) weights[idx] = blended
+                if (mesh.weights.isNotEmpty()) {
+                    val blended = blendWeights(mesh.weights[a].orEmpty() to 0.5f, mesh.weights[b].orEmpty() to 0.5f)
+                    if (blended.isNotEmpty()) weights[idx] = blended
+                }
                 idx
             }
         }
