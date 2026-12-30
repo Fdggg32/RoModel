@@ -1,5 +1,6 @@
 use crate::mesh::Shape;
 use crate::scene::*;
+use crate::storage::{self, Revision};
 use glam::{Vec2, Vec3};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -30,6 +31,7 @@ pub enum Action {
     Open(Panel),
     Use(Tool),
     Axis(usize),
+    Handle(usize),
     Add(Shape),
     Palette(usize),
     Gloss,
@@ -85,6 +87,7 @@ pub struct Editor {
     drag: Option<Drag>,
     pinch: Option<(Vec2, f32)>,
     readonly: bool,
+    revision: Revision,
 }
 impl Editor {
     pub fn new(root: PathBuf) -> Self {
@@ -95,11 +98,11 @@ impl Editor {
             .unwrap_or(0);
         let mut e = Self {
             fps: Default::default(),
-            scene: Scene::demo(),
+            scene: Scene::default(),
             panel: Panel::Closed,
             tool: Tool::Orbit,
             axis: 3,
-            grid: true,
+            grid: std::fs::read(root.join("grid")).as_deref().ok() != Some(b"0"),
             push: true,
             undo: vec![],
             redo: vec![],
@@ -113,6 +116,7 @@ impl Editor {
             drag: None,
             pinch: None,
             readonly: false,
+            revision: Revision::default(),
         };
         e.open(slot);
         e
@@ -120,29 +124,45 @@ impl Editor {
     fn path(&self, slot: usize) -> PathBuf {
         self.root.join(format!("studio-{}.json", slot + 1))
     }
+    pub fn is_unavailable(&self) -> bool {
+        self.readonly
+    }
     pub fn exists(&self, slot: usize) -> bool {
-        self.slot == slot || self.path(slot).is_file()
+        self.slot == slot
+            || self.path(slot).is_file()
+            || self.path(slot).with_extension("bak").is_file()
     }
     fn open(&mut self, slot: usize) {
         if slot >= 3 {
             return;
         }
         let path = self.path(slot);
-        let scene = match path.try_exists() {
-            Ok(false) if slot == 0 => Scene::demo(),
-            Ok(false) => Scene::default(),
-            _ => match load(&path) {
-                Ok(s) => s,
-                Err(_) => {
-                    if slot == self.slot {
-                        self.readonly = true;
-                    }
-                    self.note("تعذّر فتح المشروع");
-                    return;
+        let (scene, revision, recovered) = match storage::open(&path) {
+            Ok(Some(project)) => (project.scene, project.revision, project.recovered),
+            Ok(None) => (
+                if slot == 0 {
+                    Scene::demo()
+                } else {
+                    Scene::default()
+                },
+                Revision::default(),
+                false,
+            ),
+            Err(_) => {
+                if slot == self.slot {
+                    self.readonly = true;
+                    self.panel = Panel::Projects;
                 }
-            },
+                self.note("تعذّر فتح المشروع");
+                return;
+            }
         };
         self.scene = scene;
+        self.revision = revision;
+        self.message = None;
+        if recovered {
+            self.note("استُعيدت نسخة احتياطية");
+        }
         self.readonly = false;
         self.slot = slot;
         self.undo.clear();
@@ -152,7 +172,9 @@ impl Editor {
         self.play = None;
         self.dirty = false;
         self.axis = 3;
-        let _ = std::fs::write(self.root.join("active"), slot.to_string());
+        if storage::atomic_write(&self.root.join("active"), slot.to_string().as_bytes()).is_err() {
+            self.note("تعذّر حفظ التفضيلات");
+        }
     }
     pub fn note(&mut self, msg: &'static str) {
         self.message = Some((msg, Instant::now()))
@@ -161,7 +183,8 @@ impl Editor {
         if !explicit && !self.dirty {
             return true;
         }
-        if self.readonly || save(&self.path(self.slot), &self.scene).is_err() {
+        let path = self.path(self.slot);
+        if self.readonly || self.revision.commit(&path, &self.scene).is_err() {
             self.note("تعذّر الحفظ");
             return false;
         }
@@ -192,6 +215,20 @@ impl Editor {
     }
     pub fn act(&mut self, a: Action) {
         use Action::*;
+        if self.readonly
+            && !matches!(
+                a,
+                Project(_)
+                    | Open(Panel::Projects | Panel::Help | Panel::Closed)
+                    | Nothing
+                    | ToggleGrid
+                    | Measure
+            )
+        {
+            self.panel = Panel::Projects;
+            self.note("اختر مشروعًا سليمًا");
+            return;
+        }
         if a != Measure && a != Play && a != Open(Panel::Closed) {
             self.play = None;
         }
@@ -214,8 +251,16 @@ impl Editor {
                 self.panel = Panel::Closed;
                 self.axis = 3;
             }
-            Axis(i) => self.axis = i,
-            ToggleGrid => self.grid = !self.grid,
+            Axis(i) if i <= 3 => self.axis = i,
+            Handle(i) if i < 3 => self.axis = i,
+            ToggleGrid => {
+                let value = if self.grid { b"0" } else { b"1" };
+                if storage::atomic_write(&self.root.join("grid"), value).is_ok() {
+                    self.grid = !self.grid;
+                } else {
+                    self.note("تعذّر حفظ التفضيلات");
+                }
+            }
             ResetView => {
                 self.scene.camera = Camera::default();
                 self.dirty = true
@@ -229,9 +274,9 @@ impl Editor {
                 self.panel = Panel::Closed;
             }
             Project(i) => {
-                if i == self.slot {
+                if i == self.slot && !self.readonly {
                     self.panel = Panel::Closed
-                } else if (self.readonly && !self.dirty) || self.flush(false) {
+                } else if self.readonly || self.flush(false) {
                     self.open(i)
                 }
             }
@@ -261,39 +306,27 @@ impl Editor {
                     self.note("وصلت إلى حد المجسمات");
                     return;
                 }
-                let side = self.scene.camera.basis().0;
-                let n = if let Add(shape) = a {
-                    let mut pos = self.scene.camera.target;
-                    pos.y = 0.;
-                    let mut n =
-                        Node::new(shape, pos, 1., (self.scene.nodes.len() + 1) % COLORS.len());
-                    n.rest();
-                    // Find the first free location around the camera target.
-                    for j in 0..=40 {
-                        let angle = j as f32 * 2.4;
-                        let r = 1.25 * (j as f32).sqrt();
-                        n.pose.pos.x = (pos.x + r * angle.cos()).clamp(-100., 100.);
-                        n.pose.pos.z = (pos.z + r * angle.sin()).clamp(-100., 100.);
-                        if self.scene.nodes.iter().all(|o| {
-                            !o.visible
-                                || o.pose.pos.distance(n.pose.pos)
-                                    > 0.6 * (1. + o.pose.scale.max_element())
-                        }) {
-                            break;
-                        }
-                    }
-                    n
+                let (mut n, offset) = if let Add(shape) = a {
+                    let mut node = Node::new(
+                        shape,
+                        self.scene.camera.target,
+                        1.,
+                        (self.scene.nodes.len() + 1) % COLORS.len(),
+                    );
+                    node.rest();
+                    (node, Vec3::ZERO)
                 } else if let Some(src) = self.scene.active() {
-                    let mut n = src.clone();
-                    let delta = side * (1.15 * n.pose.scale.max_element());
-                    for pose in std::iter::once(&mut n.pose).chain(n.keys.iter_mut().flatten()) {
-                        pose.pos = (pose.pos + delta).clamp(Vec3::splat(-100.), Vec3::splat(100.));
-                    }
-                    n.visible = true;
-                    n
+                    (
+                        src.clone(),
+                        self.scene.camera.basis().0 * (1.15 * src.pose.scale.max_element()),
+                    )
                 } else {
                     return;
                 };
+                if !self.scene.place(&mut n, offset) {
+                    self.note("لا توجد مساحة كافية");
+                    return;
+                }
                 self.record();
                 self.scene.selected = Some(self.scene.nodes.len());
                 self.scene.nodes.push(n);
@@ -306,7 +339,7 @@ impl Editor {
                     cam.target = p
                 }
             }
-            Delete => {
+            Delete if self.scene.active().is_some() => {
                 if let Some(i) = self.scene.selected {
                     self.record();
                     self.scene.nodes.remove(i);
@@ -315,12 +348,21 @@ impl Editor {
                 }
             }
             Select(i) if i < self.scene.nodes.len() => {
-                self.select(Some(i));
-                self.panel = Panel::Closed;
+                if self.scene.nodes[i].visible {
+                    self.select(Some(i));
+                    self.panel = Panel::Closed;
+                } else {
+                    self.note("أظهر المجسم أولًا");
+                }
             }
             Visibility(i) if i < self.scene.nodes.len() => {
                 self.record();
                 self.scene.nodes[i].visible = !self.scene.nodes[i].visible;
+                if !self.scene.nodes[i].visible && self.scene.selected == Some(i) {
+                    self.select(None);
+                } else if self.scene.nodes[i].visible && self.scene.selected.is_none() {
+                    self.select(Some(i));
+                }
             }
             Page(d) => {
                 self.page = (self.page as i32 + d)
@@ -335,56 +377,65 @@ impl Editor {
                     .scene
                     .nodes
                     .iter()
-                    .any(|n| n.keys.iter().all(Option::is_some))
+                    .any(|n| n.visible && n.keys.iter().all(Option::is_some))
                 {
                     self.play = Some(Instant::now());
                     self.panel = Panel::Closed;
+                } else if self
+                    .scene
+                    .nodes
+                    .iter()
+                    .any(|n| n.keys.iter().all(Option::is_some))
+                {
+                    self.note("لا توجد حركة ظاهرة")
                 } else {
                     self.note("سجّل وضع البداية والنهاية")
                 }
             }
-            Step(d) if self.scene.selected.is_some() => {
-                self.record();
-                if self.tool == Tool::Move && self.axis < 3 {
-                    let n = self.scene.active_mut().unwrap();
-                    n.pose.pos[self.axis] =
-                        (n.pose.pos[self.axis] + 0.1 * d as f32).clamp(-100., 100.);
-                } else {
-                    self.transform(Vec2::new(12. * d as f32, 0.), 400.);
-                }
-            }
-            Palette(_) | Gloss | Key(_) | Go(_) | ClearKeys | Rest
-                if self.scene.selected.is_some() =>
-            {
-                self.record();
-                let n = self.scene.active_mut().unwrap();
+            Step(_) | Palette(_) | Gloss | Key(_) | Go(_) | ClearKeys | Rest => {
+                let Some(current) = self.scene.active() else {
+                    return;
+                };
+                // Preview small property changes on a shallow copy. Only an actual
+                // edit may create an undo entry and invalidate the redo stack.
+                let mut next = current.clone();
                 match a {
-                    Palette(i) if i < COLORS.len() => n.color = i,
-                    Gloss => n.gloss = !n.gloss,
-                    Key(i) if i < 2 => {
-                        n.keys[i] = Some(n.pose);
-                        self.note("تم تسجيل الوضع");
+                    Step(d) if self.tool == Tool::Move && self.axis < 3 => {
+                        next.pose.pos[self.axis] =
+                            (next.pose.pos[self.axis] + 0.1 * d as f32).clamp(-100., 100.);
                     }
+                    Step(d) => {
+                        next.pose =
+                            self.transformed(current.pose, Vec2::new(12. * d as f32, 0.), 400.)
+                    }
+                    Palette(i) if i < COLORS.len() => next.color = i,
+                    Gloss => next.gloss = !next.gloss,
+                    Key(i) if i < 2 => next.keys[i] = Some(next.pose),
                     Go(i) if i < 2 => {
-                        if let Some(p) = n.keys[i] {
-                            n.pose = p
+                        if let Some(pose) = next.keys[i] {
+                            next.pose = pose
                         }
                     }
-                    ClearKeys => n.keys = [None, None],
-                    Rest => n.rest(),
-                    _ => (),
+                    ClearKeys => next.keys = [None, None],
+                    Rest => next.rest(),
+                    _ => return,
+                }
+                if (next.color, next.gloss, next.keys, next.pose)
+                    != (current.color, current.gloss, current.keys, current.pose)
+                {
+                    self.record();
+                    *self.scene.active_mut().unwrap() = next;
+                }
+                if matches!(a, Key(_)) {
+                    self.note("تم تسجيل الوضع");
                 }
             }
             _ => (),
         }
     }
-    fn transform(&mut self, delta: Vec2, h: f32) {
+    fn transformed(&self, mut p: Pose, delta: Vec2, h: f32) -> Pose {
         let cam = self.scene.camera;
-        let Some(n) = self.scene.active_mut() else {
-            return;
-        };
         let (right, up, _) = cam.basis();
-        let p = &mut n.pose;
         let axis = [Vec3::X, Vec3::Y, Vec3::Z, Vec3::ONE][self.axis];
         let amount = delta.x - delta.y;
         match self.tool {
@@ -416,13 +467,29 @@ impl Editor {
             }
             _ => (),
         }
+        p
     }
     pub fn start(&mut self, p: Vec2, size: Vec2, button: Option<Action>) {
+        if self.readonly && button.is_none() {
+            self.panel = Panel::Projects;
+            self.note("اختر مشروعًا سليمًا");
+            return;
+        }
         if button.is_none() {
             self.play = None
         }
         let mut edit = false;
-        if button.is_none() && self.tool != Tool::Orbit {
+        if let Some(Action::Handle(i)) = button {
+            if i >= 3
+                || self.scene.active().is_none()
+                || self.play.is_some()
+                || self.panel != Panel::Closed
+            {
+                return;
+            }
+            self.axis = i;
+            edit = true;
+        } else if button.is_none() && self.tool != Tool::Orbit {
             if let Some((id, _)) = self.scene.pick(size, p) {
                 self.select(Some(id));
                 edit = true;
@@ -439,7 +506,7 @@ impl Editor {
         self.pinch = None;
     }
     pub fn two_fingers(&mut self, a: Vec2, b: Vec2, size: Vec2) {
-        if self.panel != Panel::Closed {
+        if self.readonly || self.panel != Panel::Closed {
             self.drag = None;
             return;
         }
@@ -455,7 +522,9 @@ impl Editor {
     }
     pub fn motion(&mut self, p: Vec2, size: Vec2) {
         let Some(mut d) = self.drag else { return };
-        if d.button.is_some() || (!d.moved && p.distance(d.start) < 4.) {
+        if !matches!(d.button, None | Some(Action::Handle(_)))
+            || (!d.moved && p.distance(d.start) < 4.)
+        {
             return;
         }
         d.moved = true;
@@ -466,12 +535,15 @@ impl Editor {
                     return;
                 }
                 self.sculpt(p, size, &mut d.recorded);
-            } else {
-                if !d.recorded {
-                    self.record();
-                    d.recorded = true
+            } else if let Some(node) = self.scene.active() {
+                let pose = self.transformed(node.pose, delta, size.y);
+                if pose != node.pose {
+                    if !d.recorded {
+                        self.record();
+                        d.recorded = true;
+                    }
+                    self.scene.active_mut().unwrap().pose = pose;
                 }
-                self.transform(delta, size.y)
             }
         } else {
             let c = &mut self.scene.camera;

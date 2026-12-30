@@ -10,9 +10,20 @@ fn editor(case: &str) -> Editor {
     let dir = std::env::temp_dir().join(format!("vorix-tests-{}-{}", std::process::id(), case));
     fs::create_dir_all(&dir).unwrap();
     for i in 1..=3 {
-        let _ = fs::remove_file(dir.join(format!("studio-{i}.json")));
+        for suffix in [
+            "json",
+            "bak",
+            "previous",
+            "damaged-1",
+            "damaged-2",
+            "bak.tmp",
+            "json.tmp",
+        ] {
+            let _ = fs::remove_file(dir.join(format!("studio-{i}.{suffix}")));
+        }
     }
     let _ = fs::remove_file(dir.join("active"));
+    let _ = fs::remove_file(dir.join("grid"));
     Editor::new(dir)
 }
 #[test]
@@ -363,4 +374,257 @@ fn generated_solid_faces_point_outwards() {
             assert!((b - a).cross(c - a).dot(center - inner) > 0., "{shape:?}");
         }
     }
+}
+
+fn project_dir(case: &str) -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("vorix-tests-{}-{}", std::process::id(), case))
+}
+
+#[test]
+fn damaged_startup_never_traps_the_user_or_overwrites_a_file() {
+    let case = "recovery-blocked";
+    let _ = editor(case);
+    let root = project_dir(case);
+    let path = root.join("studio-1.json");
+    fs::write(&path, b"broken").unwrap();
+    fs::write(path.with_extension("bak"), b"{").unwrap();
+    save(&root.join("studio-2.json"), &Scene::default()).unwrap();
+    let mut e = Editor::new(root.clone());
+    assert!(e.is_unavailable());
+    assert_eq!(e.panel, crate::editor::Panel::Projects);
+    e.act(Open(crate::editor::Panel::Closed));
+    let sz = Vec2::new(800., 366.);
+    e.start(sz / 2., sz, None);
+    e.motion(sz / 2. + Vec2::splat(25.), sz);
+    e.end(sz / 2., sz, None);
+    e.two_fingers(Vec2::ZERO, sz, sz);
+    e.act(Add(Shape::Cube));
+    assert!(e.scene.nodes.is_empty());
+    assert!(!e.flush(true));
+    e.act(Project(1));
+    assert_eq!(e.slot, 1);
+    assert!(!e.is_unavailable());
+    assert_eq!(fs::read(&path).unwrap(), b"broken");
+    assert_eq!(fs::read(path.with_extension("bak")).unwrap(), b"{");
+    e.act(Project(0));
+    assert_eq!(e.slot, 1);
+}
+
+#[test]
+fn backup_restores_last_good_scene_and_archives_bad_bytes() {
+    let case = "restore";
+    let mut e = editor(case);
+    let root = project_dir(case);
+    let main = root.join("studio-1.json");
+    e.act(Use(Tool::Sculpt));
+    let size = Vec2::new(810., 366.);
+    e.start(size / 2., size, None);
+    e.end(size / 2., size, None);
+    let first = fs::read(&main).unwrap();
+    assert_eq!(first, fs::read(main.with_extension("bak")).unwrap());
+    let obj = e.scene.obj();
+    e.act(Delete);
+    assert!(e.flush(false));
+    assert_ne!(first, fs::read(&main).unwrap());
+    assert_eq!(first, fs::read(main.with_extension("bak")).unwrap());
+    fs::write(&main, b"incomplete").unwrap();
+    let restored = Editor::new(root.clone());
+    assert_eq!(restored.scene.obj(), obj);
+    assert_eq!(fs::read(&main).unwrap(), first);
+    assert_eq!(
+        fs::read(main.with_extension("damaged-1")).unwrap(),
+        b"incomplete"
+    );
+    assert!(!restored.is_unavailable());
+    fs::remove_file(&main).unwrap();
+    assert_eq!(Editor::new(root).scene.obj(), obj);
+}
+
+#[test]
+fn aborted_write_keeps_both_generations_and_retries() {
+    let case = "abort-save";
+    let mut e = editor(case);
+    let root = project_dir(case);
+    let main = root.join("studio-1.json");
+    assert!(e.flush(true));
+    e.act(Add(Shape::Cylinder));
+    assert!(e.flush(false));
+    let before = fs::read(&main).unwrap();
+    let backup = fs::read(main.with_extension("bak")).unwrap();
+    let obstacle = root.join("studio-1.json.tmp");
+    fs::create_dir(&obstacle).unwrap();
+    e.act(Delete);
+    e.act(Project(1));
+    assert_eq!(e.slot, 0);
+    assert_eq!(fs::read(&main).unwrap(), before);
+    assert_eq!(fs::read(main.with_extension("bak")).unwrap(), backup);
+    fs::remove_dir(obstacle).unwrap();
+    assert!(e.flush(false));
+    assert_eq!(fs::read(main.with_extension("bak")).unwrap(), before);
+}
+
+#[test]
+fn external_change_and_newer_version_are_preserved() {
+    let case = "conflict";
+    let mut e = editor(case);
+    let root = project_dir(case);
+    assert!(e.flush(true));
+    let main = root.join("studio-1.json");
+    let backup = fs::read(main.with_extension("bak")).unwrap();
+    let other = br#"{"version":2,"scene":{"newer":1}}"#;
+    fs::write(&main, other).unwrap();
+    e.act(Delete);
+    assert!(!e.flush(false));
+    assert!(Editor::new(root).is_unavailable());
+    assert_eq!(fs::read(&main).unwrap(), other);
+    assert_eq!(fs::read(main.with_extension("bak")).unwrap(), backup);
+}
+
+#[test]
+fn grid_preference_persists_without_altering_either_project() {
+    let case = "persist-grid";
+    let mut e = editor(case);
+    e.act(ToggleGrid);
+    e.act(Project(1));
+    assert!(!e.grid);
+    let mut e = Editor::new(project_dir(case));
+    assert!(!e.grid);
+    e.act(ToggleGrid);
+    assert!(Editor::new(project_dir(case)).grid);
+    assert!(!project_dir(case).join("studio-1.json").exists());
+    assert!(!project_dir(case).join("studio-2.json").exists());
+}
+
+#[test]
+fn repeated_property_actions_do_not_erase_redo() {
+    let mut e = editor("redo");
+    e.act(Palette(8));
+    e.act(Undo);
+    assert_eq!(e.scene.active().unwrap().color, 0);
+    for action in [Palette(0), ClearKeys, Go(0), Rest] {
+        e.act(action);
+        assert_eq!((e.undo.len(), e.redo.len()), (0, 1));
+    }
+    e.act(Redo);
+    assert_eq!(e.scene.active().unwrap().color, 8);
+    e.act(Undo);
+    e.act(Palette(2));
+    assert!(e.redo.is_empty());
+}
+
+#[test]
+fn dragging_rendered_handles_constrains_the_axis_instead_of_orbiting() {
+    use crate::ui::{hit, Atlas, Ui};
+    let atlas = Atlas::read();
+    let mut e = editor("handles");
+    e.act(Project(1));
+    e.act(Add(Shape::Cylinder));
+    let size = Vec2::new(366. * 1536. / 698., 366.);
+    let cam = e.scene.camera;
+    let (right, up, _) = cam.basis();
+    let pose = e.scene.active().unwrap().pose;
+    let center = cam.project(size, pose.pos).unwrap();
+    for tool in [Tool::Move, Tool::Rotate, Tool::Scale] {
+        for (i, d) in [Vec3::X, Vec3::Y, Vec3::Z].into_iter().enumerate() {
+            e.act(Use(tool));
+            let ui = Ui::build(&e, size, &atlas);
+            let point = center + Vec2::new(d.dot(right), -d.dot(up)) * 75.;
+            assert!(hit(&ui.hits, point) == Some(Handle(i)));
+            let at = point + Vec2::new(12., -15.);
+            e.start(point, size, hit(&ui.hits, point));
+            e.motion(point.lerp(at, 0.5), size);
+            e.motion(at, size);
+            e.end(at, size, hit(&ui.hits, at));
+            let changed = e.scene.active().unwrap().pose;
+            let delta = match tool {
+                Tool::Move => changed.pos - pose.pos,
+                Tool::Rotate => changed.rot - pose.rot,
+                _ => changed.scale - pose.scale,
+            };
+            assert!(delta[i].abs() > 1e-5);
+            assert_eq!(delta - d * delta[i], Vec3::ZERO);
+            assert_eq!(
+                (e.scene.camera.yaw, e.scene.camera.pitch),
+                (cam.yaw, cam.pitch)
+            );
+            e.act(Undo);
+            assert_eq!(e.scene.active().unwrap().pose, pose);
+        }
+    }
+}
+
+#[test]
+fn hidden_objects_cannot_be_edited_deleted_or_played_alone() {
+    let mut e = editor("visibility");
+    e.act(Key(0));
+    e.act(Use(Tool::Move));
+    e.act(Step(1));
+    e.act(Key(1));
+    e.act(Visibility(0));
+    assert!(e.scene.selected.is_none());
+    let before = encode(&e.scene).unwrap();
+    for a in [Select(0), Palette(4), Step(-1), ClearKeys, Delete, Copy] {
+        e.act(a);
+    }
+    assert_eq!(before, encode(&e.scene).unwrap());
+    e.act(Select(1));
+    e.act(Play);
+    assert!(e.play.is_none());
+    e.act(Visibility(0));
+    e.act(Play);
+    assert!(e.play.is_some());
+    e.act(Visibility(0));
+    assert!(e.play.is_none());
+    assert_eq!(e.scene.selected, Some(1));
+}
+
+#[test]
+fn old_hidden_selection_is_cleared_on_load() {
+    let mut scene = Scene::demo();
+    scene.nodes[0].visible = false;
+    let fixed = decode(&encode(&scene).unwrap()).unwrap();
+    assert_eq!(fixed.selected, None);
+    assert_eq!(fixed.nodes.len(), 3);
+    assert!(!fixed.nodes[0].visible);
+}
+
+#[test]
+fn inserted_and_copied_planes_have_separate_footprints() {
+    let mut e = editor("separate-planes");
+    e.act(Project(1));
+    for _ in 0..4 {
+        e.act(Add(Shape::Plane));
+    }
+    e.act(Key(0));
+    e.act(Copy);
+    assert_eq!(e.scene.nodes.len(), 5);
+    for (i, node) in e.scene.nodes.iter().enumerate() {
+        for prev in &e.scene.nodes[..i] {
+            let distance = (node.pose.pos - prev.pose.pos).abs();
+            assert!(distance.x >= 2. || distance.z >= 2.);
+        }
+    }
+    let n = e.scene.active().unwrap();
+    assert_eq!(n.pose, n.keys[0].unwrap());
+}
+
+#[test]
+fn surfaces_still_support_objects_and_failed_placement_keeps_history() {
+    let mut e = editor("plane-floor");
+    e.act(Project(1));
+    e.act(Add(Shape::Plane));
+    e.act(Add(Shape::Cube));
+    assert_eq!(e.scene.active().unwrap().pose.pos, Vec3::Y * 0.5);
+    let mut floor = Node::new(Shape::Plane, Vec3::ZERO, 25., 0);
+    let mut mesh = floor.mesh().points.clone();
+    for point in &mut mesh {
+        *point *= 4.;
+    }
+    floor.sculpt = Some(std::sync::Arc::new(floor.mesh().deformed(mesh)));
+    e.scene.nodes = vec![floor];
+    e.scene.selected = Some(0);
+    let undo = e.undo.len();
+    e.act(Add(Shape::Plane));
+    assert_eq!(e.scene.nodes.len(), 1);
+    assert_eq!(e.undo.len(), undo);
 }

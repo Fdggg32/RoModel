@@ -6,6 +6,7 @@ pub mod fps;
 pub mod graphics;
 pub mod mesh;
 pub mod scene;
+mod storage;
 #[cfg(test)]
 mod tests;
 pub mod ui;

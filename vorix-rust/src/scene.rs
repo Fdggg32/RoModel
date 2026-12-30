@@ -1,13 +1,7 @@
 use crate::mesh::{Mesh, Shape};
 use glam::{vec3, EulerRot, Mat4, Quat, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
-use std::{
-    fmt::Write as _,
-    fs,
-    io::{self, Write},
-    path::Path,
-    sync::Arc,
-};
+use std::{fmt::Write as _, io, path::Path, sync::Arc};
 pub const MAX: usize = 40;
 pub const COLORS: [u32; 12] = [
     0x62aaff, 0x38decb, 0x85dd94, 0xf5d36b, 0xff9160, 0xfb697b, 0xce83ff, 0x987efa, 0xe4ebf4,
@@ -84,14 +78,19 @@ impl Node {
             self.pose
         }
     }
-    pub fn rest(&mut self) {
+    fn world_bounds(&self) -> (Vec3, Vec3) {
         let model = self.pose.matrix();
-        let low = self
-            .mesh()
+        self.mesh()
             .points
             .iter()
-            .map(|p| model.transform_point3(*p).y)
-            .fold(f32::INFINITY, f32::min);
+            .map(|p| model.transform_point3(*p))
+            .fold(
+                (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)),
+                |(lo, hi), v| (lo.min(v), hi.max(v)),
+            )
+    }
+    pub fn rest(&mut self) {
+        let low = self.world_bounds().0.y;
         self.pose.pos.y = (self.pose.pos.y - low).clamp(-100., 100.);
     }
 }
@@ -175,10 +174,14 @@ impl Scene {
         }
     }
     pub fn active(&self) -> Option<&Node> {
-        self.selected.and_then(|i| self.nodes.get(i))
+        self.selected
+            .and_then(|i| self.nodes.get(i))
+            .filter(|n| n.visible)
     }
     pub fn active_mut(&mut self) -> Option<&mut Node> {
-        self.selected.and_then(|i| self.nodes.get_mut(i))
+        self.selected
+            .and_then(|i| self.nodes.get_mut(i))
+            .filter(|n| n.visible)
     }
     pub fn pick(&self, size: Vec2, p: Vec2) -> Option<(usize, Vec3)> {
         let dir = self.camera.ray(size, p);
@@ -197,6 +200,60 @@ impl Scene {
         }
         hit
     }
+    /// Only on insert, find the nearest available position near the requested
+    /// point using actual transformed geometry. Coplanar sheets need clearance,
+    /// while a solid resting on top of the floor should stay on that floor.
+    pub(crate) fn place(&self, node: &mut Node, preferred: Vec3) -> bool {
+        const GAP: f32 = 0.06;
+        const EPS: f32 = 1e-5;
+        let (lo, hi) = node.world_bounds();
+        let mut obstacles = Vec::new();
+        let mut xs = vec![preferred.x, 0.];
+        let mut zs = vec![preferred.z, 0.];
+        for n in self.nodes.iter().filter(|n| n.visible) {
+            let (min, max) = n.world_bounds();
+            let coplanar = (min.y - lo.y).abs() <= EPS && (max.y - hi.y).abs() <= EPS;
+            if !coplanar && (max.y <= lo.y + EPS || hi.y <= min.y + EPS) {
+                continue;
+            }
+            obstacles.push((min, max));
+            xs.extend([min.x - hi.x - GAP, max.x - lo.x + GAP]);
+            zs.extend([min.z - hi.z - GAP, max.z - lo.z + GAP]);
+        }
+        let mut best = None;
+        let mut distance = f32::INFINITY;
+        for x in xs {
+            for &z in &zs {
+                let delta = vec3(x, 0., z);
+                let cost = delta.distance_squared(preferred);
+                if cost >= distance
+                    || std::iter::once(&node.pose)
+                        .chain(node.keys.iter().flatten())
+                        .any(|p| (p.pos + delta).abs().max_element() > 100.)
+                {
+                    continue;
+                }
+                if obstacles.iter().any(|(min, max)| {
+                    lo.x + x < max.x + GAP - EPS
+                        && hi.x + x > min.x - GAP + EPS
+                        && lo.z + z < max.z + GAP - EPS
+                        && hi.z + z > min.z - GAP + EPS
+                }) {
+                    continue;
+                }
+                best = Some(delta);
+                distance = cost;
+            }
+        }
+        let Some(offset) = best else {
+            return false;
+        };
+        for pose in std::iter::once(&mut node.pose).chain(node.keys.iter_mut().flatten()) {
+            pose.pos += offset;
+        }
+        true
+    }
+
     pub fn focus(&mut self) {
         if let Some(n) = self.active() {
             let p = n.pose;
@@ -249,6 +306,9 @@ impl Scene {
         {
             return Err("invalid scene".into());
         }
+        if self.active().is_none() {
+            self.selected = None;
+        }
         for n in &mut self.nodes {
             if n.color >= COLORS.len()
                 || !n.pose.valid()
@@ -277,24 +337,48 @@ struct FileData<T = Scene> {
     version: u32,
     scene: T,
 }
+pub(crate) fn encode(scene: &Scene) -> io::Result<Vec<u8>> {
+    Ok(serde_json::to_vec(&FileData { version: 1, scene })?)
+}
+
+pub(crate) fn decode(data: &[u8]) -> io::Result<Scene> {
+    // Check the version even when the scene layout is not recognised.
+    let mut state: FileData = match serde_json::from_slice(data) {
+        Ok(s) => s,
+        Err(e) => {
+            #[derive(Deserialize)]
+            struct Header {
+                version: u32,
+            }
+            if serde_json::from_slice::<Header>(data).is_ok_and(|h| h.version != 1) {
+                return Err(io::Error::new(
+                    io::ErrorKind::Unsupported,
+                    "unsupported format",
+                ));
+            }
+            return Err(io::Error::new(io::ErrorKind::InvalidData, e));
+        }
+    };
+    if state.version != 1 {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "unsupported format",
+        ));
+    }
+    state
+        .scene
+        .validate()
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    Ok(state.scene)
+}
 pub fn save(path: &Path, scene: &Scene) -> io::Result<()> {
-    let data = serde_json::to_vec(&FileData { version: 1, scene })?;
-    let tmp = path.with_extension("tmp");
-    let mut file = fs::File::create(&tmp)?;
-    file.write_all(&data)?;
-    file.sync_all()?;
-    drop(file);
-    fs::rename(tmp, path)
+    let mut revision = crate::storage::open(path)?
+        .map(|p| p.revision)
+        .unwrap_or_default();
+    revision.commit(path, scene)
 }
 pub fn load(path: &Path) -> Result<Scene, String> {
-    if fs::metadata(path).map_err(|e| e.to_string())?.len() > 8 * 1024 * 1024 {
-        return Err("too large".into());
-    }
-    let data = fs::read(path).map_err(|e| e.to_string())?;
-    let mut state: FileData = serde_json::from_slice(&data).map_err(|e| e.to_string())?;
-    if state.version != 1 {
-        return Err("unsupported format".into());
-    }
-    state.scene.validate()?;
-    Ok(state.scene)
+    crate::storage::read(path)
+        .and_then(|data| decode(&data))
+        .map_err(|e| e.to_string())
 }

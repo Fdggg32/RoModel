@@ -478,6 +478,18 @@ impl<'a> Ui<'a> {
                     let end = start + vec2(r.dot(d), -u.dot(d)) * 75.;
                     self.line(start, end, 2., AXIS[i]);
                     self.disk(end, if e.axis == i { 6. } else { 4. }, AXIS[i]);
+                    // Handles are behind toolbars and modal hit regions. A foreshortened
+                    // axis must not consume a free drag at the object's centre.
+                    let radius = (end.distance(start) * 0.48).min(14.);
+                    if radius > 1. {
+                        let left = (end.x - radius).max(0.);
+                        let top = (end.y - radius).max(0.);
+                        let width = (end.x + radius).min(w) - left;
+                        let height = (end.y + radius).min(h) - top;
+                        if width > 0. && height > 0. {
+                            self.hits.push((Rect(left, top, width, height), Handle(i)));
+                        }
+                    }
                 }
                 self.disk(start, 3., WHITE);
             }
@@ -726,7 +738,9 @@ impl<'a> Ui<'a> {
                     );
                     self.label(
                         vec2(x + 48., r.center().y),
-                        if on {
+                        if on && e.is_unavailable() {
+                            "تعذّر الفتح"
+                        } else if on {
                             "حالي"
                         } else if e.exists(i) {
                             "فتح"
