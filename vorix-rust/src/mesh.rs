@@ -39,8 +39,8 @@ impl Shape {
         ][self as usize]
     }
     pub fn geometry(self) -> &'static Mesh {
-        static BASE: OnceLock<Vec<Mesh>> = OnceLock::new();
-        &BASE.get_or_init(|| SHAPES.iter().copied().map(generate).collect())[self as usize]
+        static BASE: [OnceLock<Mesh>; SHAPES.len()] = [const { OnceLock::new() }; SHAPES.len()];
+        BASE[self as usize].get_or_init(|| generate(self))
     }
 }
 
@@ -114,6 +114,19 @@ impl Bounds {
         let center = (self.min + self.max) * 0.5;
         let half = (self.max - self.min) * 0.5;
         n.dot(center) + near.w - n.abs().dot(half) > 1e-4
+    }
+
+    // The caller removes yaw so shadows follow the object's rotation on the
+    // ground. The box also accounts for non-uniform scale and sculpt edits.
+    pub(crate) fn footprint(self, transform: Mat4) -> (Vec3, Vec3) {
+        let half = (self.max - self.min) * 0.5;
+        let size = transform.x_axis.truncate().abs() * half.x
+            + transform.y_axis.truncate().abs() * half.y
+            + transform.z_axis.truncate().abs() * half.z;
+        (
+            transform.transform_point3((self.min + self.max) * 0.5),
+            size,
+        )
     }
 
     pub(crate) const QUAD: Self = Self {

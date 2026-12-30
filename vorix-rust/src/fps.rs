@@ -22,6 +22,9 @@ pub struct Meter {
     current: bool,
     until: Option<Instant>,
     manual: bool,
+    swaps: u32,
+    last_test: Option<Reading>,
+    showing_mean: bool,
 }
 
 impl Meter {
@@ -35,8 +38,24 @@ impl Meter {
         self.until.is_some()
     }
 
+    pub fn result(&self) -> Option<Reading> {
+        self.last_test
+    }
+    pub fn is_average(&self) -> bool {
+        self.showing_mean
+    }
+    pub fn progress(&self, now: Instant) -> Option<f32> {
+        self.until.filter(|_| self.manual).map(|t| {
+            (1. - t.saturating_duration_since(now).as_secs_f32() / TEST.as_secs_f32()).clamp(0., 1.)
+        })
+    }
+    pub fn deadline(&self, now: Instant) -> Option<Duration> {
+        self.until.map(|t| t.saturating_duration_since(now))
+    }
+
     fn begin(&mut self, now: Instant, length: Duration, manual: bool) {
         self.reset();
+        self.showing_mean = false;
         self.reading = None;
         self.until = Some(now + length);
         self.manual = manual;
@@ -57,6 +76,11 @@ impl Meter {
 
     /// Keep the last complete reading, but never span a surface or lifecycle change.
     pub fn reset(&mut self) {
+        if self.manual {
+            self.reading = self.last_test;
+            self.showing_mean = self.last_test.is_some();
+        }
+        self.swaps = 0;
         self.first = None;
         self.last = None;
         self.intervals = 0;
@@ -82,6 +106,15 @@ impl Meter {
         };
         if timed_out {
             let redraw = self.live();
+            if self.manual && self.swaps > 0 {
+                // Count every successful swap inside (start, end], including
+                // any stalls in the denominator. Never average short sample rates.
+                let seconds = TEST.as_secs_f64();
+                self.last_test = Some(Reading {
+                    fps: self.swaps as f64 / seconds,
+                    millis: seconds * 1000. / self.swaps as f64,
+                });
+            }
             self.reset();
             return redraw;
         }
@@ -89,6 +122,26 @@ impl Meter {
     }
 
     pub fn swapped(&mut self, now: Instant) {
+        self.record_swap(now, false)
+    }
+    pub fn record_swap(&mut self, now: Instant, active_motion: bool) {
+        if let Some(end) = self.until.filter(|_| self.manual) {
+            if now > end {
+                return;
+            }
+            if now > end - TEST {
+                self.swaps += 1;
+            }
+        }
+        // Sparse taps are not a continuous render workload.
+        if !active_motion
+            && !self.continuous()
+            && self.last.is_some_and(|last| {
+                now.saturating_duration_since(last) > Duration::from_millis(160)
+            })
+        {
+            self.reset();
+        }
         self.last = Some(now);
         let Some(first) = self.first else {
             self.first = Some(now);
@@ -98,7 +151,10 @@ impl Meter {
         let elapsed = now.duration_since(first);
         // Show a provisional value during a short gesture, then settle to half-second samples.
         let early = !self.current && self.intervals >= 3 && elapsed >= Duration::from_millis(120);
-        if early || elapsed >= WINDOW {
+        if early
+            || (elapsed >= WINDOW && (self.continuous() || active_motion || self.intervals >= 3))
+        {
+            self.showing_mean = false;
             let seconds = elapsed.as_secs_f64();
             let count = f64::from(self.intervals);
             self.reading = Some(Reading {
@@ -168,5 +224,45 @@ mod tests {
         assert!(m.toggle(t));
         assert!(!m.toggle(t));
         assert!(m.timeout(t).is_none());
+    }
+
+    #[test]
+    fn ten_seconds_count_all_swaps_and_stalls_not_just_the_last_window() {
+        let mut m = Meter::default();
+        let t = Instant::now();
+        m.toggle(t);
+        m.swapped(t);
+        // 5 seconds at 60, a 1 second stall and 4 seconds at 30.
+        for i in 1..=300 {
+            m.swapped(t + Duration::from_secs_f64(i as f64 / 60.));
+        }
+        assert_eq!(m.progress(t + Duration::from_secs(5)), Some(0.5));
+        for i in 1..=120 {
+            m.swapped(t + Duration::from_secs_f64(6. + i as f64 / 30.));
+        }
+        m.swapped(t + TEST + Duration::from_millis(2));
+        assert!(m.expire(t + TEST, false));
+        assert!(m.is_average());
+        let avg = m.reading().unwrap();
+        assert_eq!(avg.fps, 42.);
+        assert!((avg.millis - 1000. / 42.).abs() < 0.0001);
+        assert!(m.timeout(t + TEST).is_none());
+        m.toggle(t + TEST);
+        m.swapped(t + TEST + Duration::from_secs(1));
+        m.reset();
+        assert_eq!(m.result().unwrap().fps, 42.);
+        assert_eq!(m.reading().unwrap().fps, 42.);
+    }
+    #[test]
+    fn taps_never_report_idle_gaps_as_low_render_rate() {
+        let mut m = Meter::default();
+        let t = Instant::now();
+        for i in 0..=10 {
+            m.swapped(t + Duration::from_millis(300 * i));
+        }
+        assert!(m.reading().is_none());
+        m.toggle(t + Duration::from_secs(4));
+        m.reset();
+        assert!(m.result().is_none());
     }
 }

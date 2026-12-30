@@ -1,7 +1,7 @@
 use crate::mesh::{Mesh, Shape};
 use glam::{vec3, EulerRot, Mat4, Quat, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
-use std::{fmt::Write as _, io, path::Path, sync::Arc};
+use std::{io, path::Path, sync::Arc};
 pub const MAX: usize = 40;
 pub const COLORS: [u32; 12] = [
     0x62aaff, 0x38decb, 0x85dd94, 0xf5d36b, 0xff9160, 0xfb697b, 0xce83ff, 0x987efa, 0xe4ebf4,
@@ -270,15 +270,21 @@ impl Scene {
         }
     }
     pub fn obj(&self) -> String {
-        let mut text = String::from("# VORIX Rust - Y up\n");
+        let mut bytes = Vec::new();
+        self.write_obj(&mut bytes).expect("in-memory OBJ");
+        String::from_utf8(bytes).expect("OBJ is UTF-8")
+    }
+    /// Stream vertices and faces straight to a buffered destination on Android.
+    pub fn write_obj(&self, mut text: impl io::Write) -> io::Result<()> {
+        writeln!(text, "# VORIX Rust - Y up")?;
         let mut base = 1;
         for (i, node) in self.nodes.iter().enumerate().filter(|(_, n)| n.visible) {
             let model = node.pose.matrix();
             let mesh = node.mesh();
-            writeln!(text, "o {:?}_{}", node.shape, i + 1).unwrap();
+            writeln!(text, "o {:?}_{}", node.shape, i + 1)?;
             for p in &mesh.points {
                 let v = model.transform_point3(*p);
-                writeln!(text, "v {:.6} {:.6} {:.6}", v.x, v.y, v.z).unwrap();
+                writeln!(text, "v {:.6} {:.6} {:.6}", v.x, v.y, v.z)?;
             }
             for t in mesh.indices.chunks_exact(3) {
                 writeln!(
@@ -287,12 +293,11 @@ impl Scene {
                     base + t[0] as usize,
                     base + t[1] as usize,
                     base + t[2] as usize
-                )
-                .unwrap();
+                )?;
             }
             base += mesh.points.len();
         }
-        text
+        text.flush()
     }
     fn validate(&mut self) -> Result<(), String> {
         let c = self.camera;

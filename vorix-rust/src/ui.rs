@@ -1,6 +1,7 @@
 use crate::{
     editor::{Action, Action::*, Editor, Panel, Tool},
     mesh::SHAPES,
+    performance::LIMITS,
     scene::COLORS,
 };
 use glam::{vec2, Vec2, Vec3};
@@ -107,8 +108,15 @@ impl Rect {
 #[derive(Clone, Copy)]
 pub struct UiVertex {
     pos: [f32; 2],
-    uv: [f32; 2],
-    color: [f32; 4],
+    uv: [u16; 2],
+    color: [u8; 4],
+}
+
+// GLES normalizes packed texture coordinates and colors. Keep screen positions
+// as floats for sub-pixel control handles. The vertex stride is 16 bytes.
+fn tint(rgb: u32, alpha: f32) -> [u8; 4] {
+    let [_, r, g, b] = rgb.to_be_bytes();
+    [r, g, b, (alpha * 255.).round() as u8]
 }
 
 pub struct Ui<'a> {
@@ -117,7 +125,7 @@ pub struct Ui<'a> {
     pub size: Vec2,
     atlas: &'a Atlas,
 }
-const SOLID: Vec2 = Vec2::new(0.0015, 0.00075);
+const SOLID: [u16; 2] = [96, 48];
 pub fn hit(regions: &[(Rect, Action)], p: Vec2) -> Option<Action> {
     regions
         .iter()
@@ -126,25 +134,25 @@ pub fn hit(regions: &[(Rect, Action)], p: Vec2) -> Option<Action> {
         .map(|v| v.1)
 }
 impl<'a> Ui<'a> {
-    fn tri(&mut self, a: Vec2, b: Vec2, c: Vec2, color: [f32; 4]) {
+    fn tri(&mut self, a: Vec2, b: Vec2, c: Vec2, color: [u8; 4]) {
         for p in [a, b, c] {
             self.vertices.push(UiVertex {
                 pos: p.to_array(),
-                uv: SOLID.to_array(),
+                uv: SOLID,
                 color,
             });
         }
     }
     fn line(&mut self, a: Vec2, b: Vec2, w: f32, c: u32) {
         let d = (b - a).perp().normalize_or_zero() * w * 0.5;
-        self.tri(a - d, b - d, a + d, rgba(c, 1.));
-        self.tri(a + d, b - d, b + d, rgba(c, 1.));
+        self.tri(a - d, b - d, a + d, tint(c, 1.));
+        self.tri(a + d, b - d, b + d, tint(c, 1.));
     }
     fn disk(&mut self, p: Vec2, r: f32, c: u32) {
         self.boxed(Rect(p.x - r, p.y - r, 2. * r, 2. * r), r, c, 1.)
     }
     fn boxed(&mut self, r: Rect, radius: f32, c: u32, opacity: f32) {
-        let color = rgba(c, opacity);
+        let color = tint(c, opacity);
         let Rect(x, y, w, h) = r;
         let s = radius.min(w / 2.).min(h / 2.).max(0.);
         if s < 0.01 {
@@ -205,8 +213,11 @@ impl<'a> Ui<'a> {
         ] {
             self.vertices.push(UiVertex {
                 pos: (tl + i * extent + offset).to_array(),
-                uv: (t.uv + i * t.span).to_array(),
-                color: rgba(c, 1.),
+                uv: ((t.uv + i * t.span) * 65535.)
+                    .round()
+                    .as_u16vec2()
+                    .to_array(),
+                color: tint(c, 1.),
             });
         }
     }
@@ -221,6 +232,22 @@ impl<'a> Ui<'a> {
                 c,
             );
         }
+    }
+    fn metric(&mut self, at: Vec2, value: f64, size: f32, color: u32, fraction: bool) {
+        use std::io::Write;
+        let mut storage = [0u8; 20];
+        let mut buf = &mut storage[..];
+        let places = usize::from(fraction && value < 100.);
+        if write!(&mut buf, "{value:.places$}").is_err() {
+            return;
+        }
+        let end = 20 - buf.len();
+        self.number(
+            at,
+            std::str::from_utf8(&storage[..end]).unwrap(),
+            size,
+            color,
+        );
     }
     fn btn(&mut self, r: Rect, a: Action, s: &str, on: bool) {
         self.hits.push((r, a));
@@ -307,6 +334,19 @@ impl<'a> Ui<'a> {
                 ]);
                 stroke(&[(-4., 1.), (0., 5.)]);
             }
+            "tune" => {
+                for (x, y) in [(-3., -6.), (4., 0.), (-1., 6.)] {
+                    stroke(&[(-9., y), (x - 2., y)]);
+                    stroke(&[(x + 2., y), (9., y)]);
+                    stroke(&[
+                        (x - 2., y),
+                        (x, y - 2.),
+                        (x + 2., y),
+                        (x, y + 2.),
+                        (x - 2., y),
+                    ]);
+                }
+            }
             "layers" => {
                 stroke(&[(0., -9.), (10., -4.), (0., 1.), (-10., -4.), (0., -9.)]);
                 for y in [1., 6.] {
@@ -343,7 +383,7 @@ impl<'a> Ui<'a> {
                 stroke(&[(2., -2.), (2., 5.)]);
             }
             "play" => {
-                self.tri(p(-5., -8.), p(8., 0.), p(-5., 8.), rgba(c, 1.));
+                self.tri(p(-5., -8.), p(8., 0.), p(-5., 8.), tint(c, 1.));
             }
             "stop" => {
                 self.boxed(Rect(at.x - 7., at.y - 7., 14., 14.), 3., c, 1.);
@@ -417,39 +457,43 @@ impl<'a> Ui<'a> {
         ui
     }
     fn fps_badge(&mut self, e: &Editor) {
-        let badge = Rect(12., 151., 109., 49.);
-        self.panel(badge);
-        self.hits.push((badge, Measure));
-        let lit = e.fps.live();
-        let accent = if lit { 0x65ecbc } else { DIM };
+        self.panel(Rect(12., 151., 112., 89.));
+        self.hits.push((Rect(12., 151., 112., 51.), Measure));
+        let live = e.fps.live();
+        let accent = if live || e.fps.is_average() {
+            0x65ecbc
+        } else {
+            DIM
+        };
         self.disk(vec2(24., 166.), 3.2, accent);
         self.label(vec2(45., 166.), "FPS", 12.5, WHITE);
         if let Some(r) = e.fps.reading() {
-            let value = format!("{:.0}", r.fps);
-            self.number(
-                vec2(89., 166.),
-                &value,
-                if value.len() < 4 { 20. } else { 15. },
+            self.metric(
+                vec2(90., 166.),
+                r.fps,
+                if r.fps >= 999.5 { 15. } else { 20. },
                 accent,
+                false,
             );
             self.label(
                 vec2(38., 186.),
-                if lit { "مباشر" } else { "آخر قياس" },
+                if e.fps.is_average() {
+                    "متوسط"
+                } else if live {
+                    "مباشر"
+                } else {
+                    "آخر قياس"
+                },
                 10.8,
                 DIM,
             );
-            let frame = if r.millis >= 100. {
-                format!("{:.0}", r.millis)
-            } else {
-                format!("{:.1}", r.millis)
-            };
-            self.number(vec2(83., 186.), &frame, 10.8, WHITE);
-            self.label(vec2(107., 186.), "ms", 9.5, DIM);
+            self.metric(vec2(83., 186.), r.millis, 10.8, WHITE, true);
+            self.label(vec2(109., 186.), "ms", 9.5, DIM);
         } else {
-            self.number(vec2(89., 166.), "--", 18., accent);
+            self.number(vec2(90., 166.), "--", 18., accent);
             self.label(
-                vec2(66., 186.),
-                if lit {
+                vec2(68., 186.),
+                if live {
                     "جار القياس"
                 } else {
                     "اضغط للقياس"
@@ -458,6 +502,141 @@ impl<'a> Ui<'a> {
                 DIM,
             );
         }
+        self.line(vec2(22., 201.), vec2(114., 201.), 1., STROKE);
+        if let Some(t) = e.fps.progress(std::time::Instant::now()) {
+            self.boxed(Rect(22., 200., 92. * t, 2.), 1., accent, 1.);
+        }
+        self.hits
+            .push((Rect(12., 202., 112., 38.), Open(Panel::Performance)));
+        let saving = e.settings.saver;
+        self.glyph(
+            vec2(33., 220.),
+            "tune",
+            if saving { 0x65ecbc } else { ICE },
+            0.81,
+        );
+        self.label(
+            vec2(80., 220.),
+            if saving {
+                "توفير الطاقة"
+            } else {
+                "الأداء"
+            },
+            12.6,
+            if saving { 0x65ecbc } else { WHITE },
+        );
+    }
+
+    fn performance(&mut self, e: &Editor, x: f32, y: f32, width: f32) {
+        let mid = x + width * 0.5;
+        let prefs = e.settings;
+        let left = x + 16.;
+        let inner = width - 32.;
+        self.label(vec2(x + width - 66., y + 64.), "حد الإطارات", 14., WHITE);
+        self.label(vec2(x + 41., y + 64.), "FPS", 11., ICE);
+        for (i, limit) in LIMITS.into_iter().enumerate() {
+            let span = inner / 5.;
+            let r = Rect(left + (4 - i) as f32 * span, y + 77., span, 43.);
+            let on = prefs.active_limit() == limit;
+            let disabled = prefs.saver;
+            if !disabled {
+                self.hits.push((r, Limit(limit)));
+            }
+            self.boxed(r.pad(2.), 9., if on && !disabled { BLUE } else { SOFT }, 1.);
+            let c = if disabled {
+                if on {
+                    0x65ecbc
+                } else {
+                    0x8292a8
+                }
+            } else {
+                WHITE
+            };
+            if limit == 0 {
+                self.label(r.center(), "تلقائي", 13.5, c)
+            } else {
+                self.metric(r.center(), limit.into(), 14., c, false)
+            }
+        }
+        for (i, (name, on, action)) in [
+            ("توفير الطاقة", prefs.saver, TogglePower),
+            ("ظلال المجسمات", prefs.cast_shadows(), ToggleShadows),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let r = Rect(left, y + 123. + i as f32 * 42., inner, 42.);
+            let locked = i == 1 && prefs.saver;
+            if !locked {
+                self.hits.push((r, action));
+            }
+            let cy = r.center().y;
+            self.label(
+                vec2(x + width - 77., cy),
+                name,
+                14.,
+                if locked { DIM } else { WHITE },
+            );
+            self.boxed(
+                Rect(left + 6., cy - 11., 42., 22.),
+                11.,
+                if on { BLUE } else { STROKE },
+                1.,
+            );
+            self.disk(
+                vec2(left + if on { 17. } else { 37. }, cy),
+                8.,
+                if locked { DIM } else { WHITE },
+            );
+        }
+        self.label(
+            vec2(mid, y + 218.),
+            if prefs.saver {
+                "٣٠ إطارًا في الثانية بدون ظلال"
+            } else {
+                "يتحدد المعدل الفعلي حسب الشاشة والجهاز"
+            },
+            11.6,
+            if prefs.saver { 0x65ecbc } else { DIM },
+        );
+        self.line(
+            vec2(left, y + 235.),
+            vec2(left + inner, y + 235.),
+            1.,
+            STROKE,
+        );
+        let measuring = e.fps.progress(std::time::Instant::now()).is_some();
+        if let Some(r) = e.fps.result() {
+            self.label(
+                vec2(x + width - 76., y + 256.),
+                "متوسط آخر اختبار",
+                12.5,
+                DIM,
+            );
+            self.metric(vec2(left + 26., y + 256.), r.fps, 14., ICE, true);
+            self.label(vec2(left + 60., y + 256.), "FPS", 10., WHITE);
+            self.metric(vec2(left + 116., y + 256.), r.millis, 14., ICE, true);
+            self.label(vec2(left + 146., y + 256.), "ms", 10., WHITE);
+        } else if !measuring {
+            self.label(
+                vec2(mid, y + 256.),
+                "اضغط لبدء اختبار مدته ١٠ ثوانٍ",
+                12.,
+                DIM,
+            );
+        } else {
+            self.label(vec2(mid, y + 256.), "جار القياس", 12., ICE);
+        }
+        self.btn(
+            Rect(left, y + 271., inner, 44.),
+            Measure,
+            if measuring {
+                "إيقاف الاختبار"
+            } else {
+                "اختبار ١٠ ثوانٍ"
+            },
+            true,
+        );
     }
 
     fn draw(&mut self, e: &Editor) {
@@ -651,8 +830,13 @@ impl<'a> Ui<'a> {
             self.dialog(e);
         }
         if let Some((msg, _)) = e.message {
-            self.boxed(Rect(center - 117., 70., 234., 36.), 14., 0x0a1321, 0.97);
-            self.label(vec2(center, 88.), msg, 14., ICE);
+            let top = if e.panel == Panel::Performance {
+                h - 38.
+            } else {
+                70.
+            };
+            self.boxed(Rect(center - 117., top, 234., 36.), 14., 0x0a1321, 0.97);
+            self.label(vec2(center, top + 18.), msg, 14., ICE);
         }
     }
     fn dialog(&mut self, e: &Editor) {
@@ -664,18 +848,28 @@ impl<'a> Ui<'a> {
             Panel::Palette => "الخامة",
             Panel::Motion => "لقطات الحركة",
             Panel::Help => "طريقة الاستخدام",
+            Panel::Performance => "الأداء والطاقة",
             _ => return,
         };
         let wide = e.panel == Panel::Add;
         let side = matches!(e.panel, Panel::Motion | Panel::Palette | Panel::Layers);
-        let width = if wide {
+        let perf = e.panel == Panel::Performance;
+        let width = if perf {
+            376.
+        } else if wide {
             460.
         } else if side {
             258.
         } else {
             336.
         };
-        let height = if wide { 228. } else { 279. };
+        let height = if perf {
+            328.
+        } else if wide {
+            228.
+        } else {
+            279.
+        };
         let x = if side {
             w - width - 12.
         } else {
@@ -707,6 +901,7 @@ impl<'a> Ui<'a> {
         let left = x + 12.;
         let inner = width - 24.;
         match e.panel {
+            Panel::Performance => self.performance(e, x, y, width),
             Panel::Add => {
                 for (i, shape) in SHAPES.into_iter().enumerate() {
                     let r = Rect(

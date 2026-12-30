@@ -2,6 +2,9 @@
 use crate::{
     editor::{Editor, Panel},
     graphics::Renderer,
+    jobs::Worker,
+    performance::{Pacer, Retry},
+    scene::Scene,
     ui::hit,
 };
 use android_activity::{
@@ -15,12 +18,12 @@ use jni::{
     JavaVM,
 };
 use std::{
-    io::Write,
+    io::BufWriter,
     os::fd::FromRawFd,
     time::{Duration, Instant},
 };
 
-fn export(app: &AndroidApp, bytes: &[u8]) -> JResult<()> {
+fn export(app: &AndroidApp, scene: Scene) -> JResult<()> {
     // These handles are borrowed for the duration of android_main, and never deleted by us.
     let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast())? };
     let mut env = vm.attach_current_thread()?;
@@ -48,9 +51,8 @@ fn export(app: &AndroidApp, bytes: &[u8]) -> JResult<()> {
             let fd=env.call_method(&parcel,"detachFd","()I",&[])?.i()?;
             if fd<0 {return Err(jni::errors::Error::NullPtr("invalid descriptor"))}
             // detachFd transfers sole ownership to File, including on write errors.
-            let mut file=unsafe {std::fs::File::from_raw_fd(fd)};
-            file.write_all(bytes).map_err(|_|jni::errors::Error::NullPtr("write failed"))?;
-            drop(file);
+            let file=unsafe {std::fs::File::from_raw_fd(fd)};
+            scene.write_obj(BufWriter::with_capacity(32*1024,file)).map_err(|_|jni::errors::Error::NullPtr("write failed"))?;
             env.call_method(&fields,"clear","()V",&[])?;
             put(env,"is_pending","0")?;
             let null=JObject::null();
@@ -116,56 +118,78 @@ fn android_main(app: AndroidApp) {
     };
     let _ = std::fs::create_dir_all(&path);
     let mut e = Editor::new(path);
+    let wake = app.create_waker();
+    if let Err(err) = e.background_saves(move || wake.wake()) {
+        eprintln!("VORIX synchronous save fallback {err}");
+    }
+    // The activity is a global JNI reference. Each export attaches on its own
+    // worker and is joined before android_main returns. Never borrow the UI's JNIEnv.
+    let mut exports: Option<Worker<Scene, bool>> = None;
     let mut renderer: Option<Renderer> = None;
-    let mut resumed = false;
-    let mut exiting = false;
-    let mut redraw = true;
-    let mut first_frame = true;
+    let (mut resumed, mut window, mut exiting) = (false, false, false);
+    let (mut redraw, mut badge, mut first) = (true, false, true);
+    let mut pace = Pacer::default();
+    let mut retry = Retry::default();
+    const NOTE: Duration = Duration::from_millis(1600);
     while !exiting {
         let now = Instant::now();
-        let message_timeout = e.message.map(|(_, start)| {
-            Duration::from_millis(1600).saturating_sub(now.duration_since(start))
-        });
-        let frame_timeout = if resumed && renderer.is_some() {
-            if e.play.is_some() {
-                // eglSwapInterval already paces playback. Adding 16 ms after
-                // every submission can skip the next display refresh.
-                Some(Duration::ZERO)
+        let mut timeout = None;
+        if resumed && window {
+            if renderer.is_none() {
+                timeout = Some(retry.delay(now));
             } else {
-                e.fps.timeout(now)
+                let active = e.play.is_some() || e.fps.continuous();
+                let frame =
+                    (redraw || badge || active).then(|| pace.delay(now, e.settings.active_limit()));
+                let clock = if active {
+                    e.fps.deadline(now)
+                } else {
+                    e.fps.timeout(now)
+                };
+                timeout = frame.into_iter().chain(clock).min();
             }
-        } else {
-            None
-        };
-        // Sleep when nothing needs to be drawn. Timed sampling uses the EGL swap interval.
-        let timeout = frame_timeout.into_iter().chain(message_timeout).min();
-        app.poll_events(timeout, |event| {
+        }
+        let note = e
+            .message
+            .map(|(_, start)| NOTE.saturating_sub(now.saturating_duration_since(start)));
+        // Android's poll timeout truncates to integer milliseconds. Round up
+        // here so the last fraction never causes a spin on a capped display.
+        let wait = timeout
+            .into_iter()
+            .chain(note)
+            .min()
+            .map(|t| Duration::from_millis(t.as_nanos().div_ceil(1_000_000) as u64));
+        app.poll_events(wait, |event| {
             if let PollEvent::Main(ev) = event {
                 redraw = true;
                 match ev {
                     MainEvent::InitWindow { .. } => {
-                        e.fps.reset();
+                        window = true;
                         renderer.take();
-                        if let Some(win) = app.native_window() {
-                            // The current window remains valid until TerminateWindow.
-                            renderer = unsafe {
-                                Renderer::new(win.ptr().as_ptr().cast(), win.width(), win.height())
-                            }
-                            .map_err(|err| eprintln!("VORIX EGL: {err}"))
-                            .ok();
-                        }
+                        retry = Retry::default();
+                        pace = Pacer::default();
+                        e.fps.reset();
                     }
                     MainEvent::TerminateWindow { .. } => {
+                        window = false;
                         e.fps.reset();
                         e.cancel();
                         renderer.take();
                     }
-                    MainEvent::Resume { .. } => resumed = true,
+                    MainEvent::Resume { .. } => {
+                        resumed = true;
+                        pace = Pacer::default();
+                    }
                     MainEvent::Pause | MainEvent::Stop => {
                         e.fps.reset();
                         e.cancel();
+                        e.flush(false);
                         resumed = false;
                         e.play = None;
+                    }
+                    MainEvent::SaveState { .. } => {
+                        e.cancel();
+                        e.flush(false);
                     }
                     MainEvent::LostFocus => {
                         e.cancel();
@@ -173,6 +197,7 @@ fn android_main(app: AndroidApp) {
                     }
                     MainEvent::Destroy => {
                         e.cancel();
+                        e.flush(false);
                         renderer.take();
                         exiting = true;
                     }
@@ -187,40 +212,105 @@ fn android_main(app: AndroidApp) {
                 }
             }
         });
-        if e.export {
-            e.export = false;
-            if AndroidApp::sdk_version() < 29 {
-                e.note("يتطلب أندرويد ١٠")
-            } else if export(&app, e.scene.obj().as_bytes()).is_ok() {
-                e.note("تم التصدير إلى التنزيلات")
+        if exiting {
+            break;
+        }
+        redraw |= e.poll_saves();
+        if let Some(done) = exports.as_mut().and_then(|w| w.poll(false)) {
+            e.note(if matches!(done, Ok(true)) {
+                "تم التصدير إلى التنزيلات"
             } else {
-                e.note("تعذّر التصدير")
-            }
+                "تعذّر التصدير"
+            });
+            redraw = true;
         }
-        if e.message
-            .is_some_and(|(_, start)| start.elapsed() >= Duration::from_millis(1600))
-        {
-            e.message = None;
-            redraw = true
-        }
-        let paint_badge = e.fps.expire(Instant::now(), e.play.is_some());
-        let draw_scene = redraw || e.play.is_some() || e.fps.continuous();
-        if resumed && (draw_scene || paint_badge) {
-            if let Some(gl) = renderer.as_mut() {
-                let rect = app.content_rect();
-                if !gl.frame(&e, Some([rect.left, rect.top, rect.right, rect.bottom])) {
-                    renderer.take();
-                    e.fps.reset();
-                } else if draw_scene {
-                    let completed = Instant::now();
-                    if first_frame {
-                        first_frame = false;
-                        e.fps.startup(completed);
-                    }
-                    e.fps.swapped(completed);
+        if let Some(scene) = e.export.take() {
+            if AndroidApp::sdk_version() < 29 {
+                e.note("يتطلب أندرويد ١٠");
+            } else {
+                if exports.is_none() {
+                    let wake = app.create_waker();
+                    let activity = app.clone();
+                    exports = Worker::new(
+                        "vorix-obj",
+                        move |scene| export(&activity, scene).is_ok(),
+                        move || wake.wake(),
+                    )
+                    .ok();
+                }
+                match exports.as_mut() {
+                    Some(job) if job.busy() => e.note("التصدير جارٍ بالفعل"),
+                    Some(job) => e.note(if job.submit(scene) {
+                        "جارٍ تصدير المجسمات"
+                    } else {
+                        "تعذّر التصدير"
+                    }),
+                    None => e.note("تعذّر التصدير"),
                 }
             }
-            redraw = false;
         }
+        if e.message.is_some_and(|(_, start)| start.elapsed() >= NOTE) {
+            e.message = None;
+            redraw = true;
+        }
+        if !resumed || !window {
+            continue;
+        }
+        if renderer.is_none() && retry.delay(Instant::now()).is_zero() {
+            if let Some(win) = app.native_window() {
+                // Retry against the current window only. After an EGL failure
+                // use a basic configuration without requesting multisampling.
+                renderer = unsafe {
+                    Renderer::new(
+                        win.ptr().as_ptr().cast(),
+                        win.width(),
+                        win.height(),
+                        !retry.fallback(),
+                    )
+                }
+                .map_err(|err| eprintln!("VORIX EGL {err}"))
+                .ok();
+            }
+            if renderer.is_none() {
+                retry.failed(Instant::now());
+                continue;
+            }
+            if retry.fallback() && e.message.is_none() {
+                e.note("استُعيد العرض")
+            }
+            redraw = true;
+        }
+        let Some(gl) = renderer.as_mut() else {
+            continue;
+        };
+        let now = Instant::now();
+        badge |= e.fps.expire(now, e.play.is_some());
+        let draw = redraw || e.play.is_some() || e.fps.continuous();
+        let limit = e.settings.active_limit();
+        if (!draw && !badge) || !pace.delay(now, limit).is_zero() {
+            continue;
+        }
+        let rect = app.content_rect();
+        if !gl.frame(&e, Some([rect.left, rect.top, rect.right, rect.bottom])) {
+            renderer.take();
+            e.fps.reset();
+            e.cancel();
+            retry.failed(Instant::now());
+            continue;
+        }
+        retry = Retry::default();
+        pace.submitted(now, limit);
+        if draw {
+            let completed = Instant::now();
+            if first {
+                first = false;
+                if !e.settings.saver && !e.fps.continuous() {
+                    e.fps.startup(completed);
+                }
+            }
+            e.fps.record_swap(completed, e.play.is_some() || e.moving());
+        }
+        redraw = false;
+        badge = false;
     }
 }

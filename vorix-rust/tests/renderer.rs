@@ -43,3 +43,45 @@ fn cached_and_fresh_contexts_agree_after_repeated_sculpt_and_undo() {
     assert!(last == pixels(&mut fresh, &e));
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+#[ignore = "requires a host EGL context"]
+fn switching_power_modes_keeps_the_same_view_and_restores_shadows() {
+    let root = std::env::temp_dir().join(format!("vorix-gl-battery-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let mut e = Editor::new(root.clone());
+    let mut gl = Renderer::offscreen(800, 400).unwrap();
+    let normal = pixels(&mut gl, &e);
+    e.act(Action::ToggleShadows);
+    let simple = pixels(&mut gl, &e);
+    assert_ne!(normal, simple);
+    e.act(Action::ToggleShadows);
+    e.act(Action::TogglePower);
+    let eco = pixels(&mut gl, &e);
+    // Exclude the badge; the scene should be identical to explicitly disabling shadows.
+    for (a, b) in simple.chunks_exact(3200).zip(eco.chunks_exact(3200)) {
+        assert_eq!(&a[160 * 4..], &b[160 * 4..]);
+    }
+    e.act(Action::TogglePower);
+    assert!(normal == pixels(&mut gl, &e));
+    e.act(Action::ToggleGrid);
+    assert!(normal != pixels(&mut gl, &e));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[ignore = "requires a host EGL context"]
+fn closing_an_independent_context_keeps_the_first_surface_alive() {
+    let root = std::env::temp_dir().join(format!("vorix-gl-share-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let e = Editor::new(root.clone());
+    let mut gl = Renderer::offscreen(800, 400).unwrap();
+    let first = pixels(&mut gl, &e);
+    std::thread::spawn(|| {
+        drop(Renderer::offscreen(320, 180).unwrap());
+    })
+    .join()
+    .unwrap();
+    assert!(first == pixels(&mut gl, &e));
+    fs::remove_dir_all(root).unwrap();
+}

@@ -1,4 +1,5 @@
 use crate::mesh::Shape;
+use crate::performance::{Settings, LIMITS};
 use crate::scene::*;
 use crate::storage::{self, Revision};
 use glam::{Vec2, Vec3};
@@ -23,10 +24,14 @@ pub enum Panel {
     Layers,
     Motion,
     Help,
+    Performance,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Action {
     Measure,
+    Limit(u8),
+    TogglePower,
+    ToggleShadows,
     Nothing,
     Open(Panel),
     Use(Tool),
@@ -81,7 +86,10 @@ pub struct Editor {
     pub slot: usize,
     pub play: Option<Instant>,
     pub message: Option<(&'static str, Instant)>,
-    pub export: bool,
+    pub export: Option<Scene>,
+    pub settings: Settings,
+    autosave: Option<storage::Autosave>,
+    confirm_save: bool,
     root: PathBuf,
     dirty: bool,
     drag: Option<Drag>,
@@ -110,7 +118,12 @@ impl Editor {
             slot,
             play: None,
             message: None,
-            export: false,
+            export: None,
+            settings: Settings::decode(
+                &std::fs::read(root.join("performance")).unwrap_or_default(),
+            ),
+            autosave: None,
+            confirm_save: false,
             root,
             dirty: false,
             drag: None,
@@ -123,6 +136,9 @@ impl Editor {
     }
     fn path(&self, slot: usize) -> PathBuf {
         self.root.join(format!("studio-{}.json", slot + 1))
+    }
+    pub fn moving(&self) -> bool {
+        self.pinch.is_some() || self.drag.is_some_and(|d| d.moved)
     }
     pub fn is_unavailable(&self) -> bool {
         self.readonly
@@ -179,7 +195,61 @@ impl Editor {
     pub fn note(&mut self, msg: &'static str) {
         self.message = Some((msg, Instant::now()))
     }
+    /// The host tools also use this editor synchronously. Android installs a
+    /// looper wake-up so a failed save surfaces even while rendering sleeps.
+    pub fn background_saves(&mut self, wake: impl Fn() + Send + 'static) -> std::io::Result<()> {
+        if self.autosave.is_none() {
+            self.autosave = Some(storage::Autosave::new(wake)?);
+        }
+        Ok(())
+    }
+    fn autosave(&mut self, explicit: bool) {
+        if !self.dirty && !explicit {
+            return;
+        }
+        if self.autosave.is_none() {
+            self.flush(explicit);
+            return;
+        }
+        let path = self.path(self.slot);
+        if self.readonly
+            || !self
+                .autosave
+                .as_mut()
+                .unwrap()
+                .submit(path, &self.scene, self.revision)
+        {
+            self.dirty = true;
+            self.note("تعذّر الحفظ");
+        } else {
+            self.confirm_save |= explicit;
+            self.dirty = false;
+        }
+    }
+    fn saved(&mut self, wait: bool) -> bool {
+        let Some(ok) = self
+            .autosave
+            .as_mut()
+            .and_then(|s| s.poll(&mut self.revision, wait))
+        else {
+            return false;
+        };
+        let confirm = std::mem::take(&mut self.confirm_save);
+        if !ok {
+            self.dirty = true;
+            self.note("تعذّر الحفظ");
+        } else if confirm {
+            self.note("تم الحفظ");
+        }
+        !ok || confirm
+    }
+    pub fn poll_saves(&mut self) -> bool {
+        self.saved(false)
+    }
+    /// A barrier only when switching projects or leaving the activity. Never
+    /// release a dirty scene on failure, or clear edits made during a write.
     pub fn flush(&mut self, explicit: bool) -> bool {
+        self.saved(true);
         if !explicit && !self.dirty {
             return true;
         }
@@ -219,7 +289,10 @@ impl Editor {
             && !matches!(
                 a,
                 Project(_)
-                    | Open(Panel::Projects | Panel::Help | Panel::Closed)
+                    | Open(Panel::Projects | Panel::Help | Panel::Closed | Panel::Performance)
+                    | Limit(_)
+                    | TogglePower
+                    | ToggleShadows
                     | Nothing
                     | ToggleGrid
                     | Measure
@@ -229,11 +302,46 @@ impl Editor {
             self.note("اختر مشروعًا سليمًا");
             return;
         }
-        if a != Measure && a != Play && a != Open(Panel::Closed) {
+        if !matches!(
+            a,
+            Measure
+                | Play
+                | Open(Panel::Closed | Panel::Performance)
+                | TogglePower
+                | ToggleShadows
+                | Limit(_)
+                | Nothing
+        ) {
             self.play = None;
         }
         match a {
+            Limit(_) | TogglePower | ToggleShadows => {
+                let mut settings = self.settings;
+                match a {
+                    TogglePower => settings.saver = !settings.saver,
+                    Limit(n) if LIMITS.contains(&n) && !settings.saver => settings.limit = n,
+                    ToggleShadows if !settings.saver => settings.shadows = !settings.shadows,
+                    _ => return,
+                }
+                if self.settings != settings {
+                    if storage::atomic_write(&self.root.join("performance"), &settings.encode())
+                        .is_ok()
+                    {
+                        self.settings = settings;
+                        let interrupted = self.fps.progress(Instant::now()).is_some();
+                        self.fps.reset();
+                        if interrupted {
+                            self.note("توقف القياس")
+                        }
+                    } else {
+                        self.note("تعذّر حفظ التفضيلات")
+                    }
+                }
+            }
             Measure => {
+                if self.panel == Panel::Performance {
+                    self.panel = Panel::Closed;
+                }
                 let measuring = self.fps.toggle(Instant::now());
                 self.note(if measuring {
                     "قياس مباشر لمدة ١٠ ثوانٍ"
@@ -270,7 +378,7 @@ impl Editor {
                 self.dirty = true
             }
             Save => {
-                self.flush(true);
+                self.autosave(true);
                 self.panel = Panel::Closed;
             }
             Project(i) => {
@@ -282,7 +390,7 @@ impl Editor {
             }
             Export => {
                 if self.scene.nodes.iter().any(|n| n.visible) {
-                    self.export = true;
+                    self.export = Some(self.scene.clone());
                     self.panel = Panel::Closed
                 } else {
                     self.note("لا توجد مجسمات ظاهرة")
@@ -591,11 +699,11 @@ impl Editor {
             }
         }
         self.pinch = None;
-        self.flush(false);
+        self.autosave(false);
     }
     pub fn cancel(&mut self) {
         self.drag = None;
         self.pinch = None;
-        self.flush(false);
+        self.autosave(false);
     }
 }

@@ -10,7 +10,7 @@ use std::{
     ffi::{c_char, c_void, CString},
     mem::{self, size_of, size_of_val},
     ptr,
-    sync::{Arc, Weak},
+    sync::{Arc, Mutex, Weak},
 };
 type Handle = *mut c_void;
 const NULL: Handle = ptr::null_mut();
@@ -164,9 +164,8 @@ uniform sampler2D atlas;
 void main(){gl_FragColor=vec4(tint.rgb,tint.a*texture2D(atlas,uv).a);}"#;
 const FLAT_V: &str = r#"
 attribute vec3 a;
-uniform mat4 transform;
 varying mediump vec2 q;
-void main(){q=a.xy; gl_Position=transform*vec4(a,1.);}"#;
+void main(){q=a.xy; gl_Position=vec4(a,1.);}"#;
 const FLAT_F: &str = r#"
 #ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
@@ -177,33 +176,48 @@ varying mediump vec2 q;
 uniform float mode, pixel;
 uniform vec3 sx,sy,sz,origin;
 void main(){
-    if(mode<0.5){
-        float g=clamp(q.y*.5+.5,0.,1.);
-        vec3 bg=mix(vec3(.114,.15,.203),vec3(.32,.39,.48),g);
-        gl_FragColor=vec4(bg+vec3(.054,.066,.088)*(1.-min(dot(q,q)*.72,1.)),1.);
-    }else if(mode<1.5){
-        vec3 ray=sz+q.x*sx+q.y*sy;
-        if(abs(ray.y)<0.001) discard;
-        float distanceOnRay=-origin.y/ray.y;
-        if(distanceOnRay<0.04 || distanceOnRay>160.0) discard;
-        vec2 p=origin.xz+distanceOnRay*ray.xz;
-        float fade=1.0-smoothstep(6.,18.,length(p));
-        vec2 dx=sx.xz-ray.xz*(sx.y/ray.y);
-        vec2 dy=sy.xz-ray.xz*(sy.y/ray.y);
-        vec2 wide=max(vec2(.001),pixel*distanceOnRay*sqrt(dx*dx+dy*dy));
-        vec2 gap=abs(fract(p*2.+.5)-.5)*.5;
-        vec2 majorGap=abs(fract(p*.5+.5)-.5)*2.;
-        vec2 lines=1.-smoothstep(vec2(0.),wide,gap);
-        vec2 majors=1.-smoothstep(vec2(0.),wide,majorGap);
-        vec2 axes=1.-smoothstep(vec2(0.),wide*1.45,abs(p));
-        float alpha=(.135*max(lines.x,lines.y)+.11*max(majors.x,majors.y))*(1.-smoothstep(.07,.24,max(wide.x,wide.y)));
-        vec3 tone=mix(vec3(.71,.82,.94),vec3(.27,.72,1.),axes.x);
-        tone=mix(tone,vec3(1.,.46,.4),axes.y);
-        gl_FragColor=vec4(tone,fade*max(alpha,.73*max(axes.x,axes.y)));
-    }else{
-        float r=dot(q,q);
-        gl_FragColor=vec4(.014,.024,.055,pixel*max(0.,exp(-r*3.6)-.028));
-    }
+    float g=clamp(q.y*.5+.5,0.,1.);
+    vec3 bg=mix(vec3(.114,.15,.203),vec3(.32,.39,.48),g);
+    bg+=vec3(.054,.066,.088)*(1.-min(dot(q,q)*.72,1.));
+    gl_FragColor=vec4(bg,1.);
+    if(mode<0.5) return;
+    vec3 ray=sz+q.x*sx+q.y*sy;
+    if(abs(ray.y)<0.001) return;
+    float distanceOnRay=-origin.y/ray.y;
+    if(distanceOnRay<0.04 || distanceOnRay>160.0) return;
+    vec2 p=origin.xz+distanceOnRay*ray.xz;
+    float d2=dot(p,p);
+    if(d2>=324.) return;
+    float fade=1.0-smoothstep(6.,18.,sqrt(d2));
+    vec2 dx=sx.xz-ray.xz*(sx.y/ray.y);
+    vec2 dy=sy.xz-ray.xz*(sy.y/ray.y);
+    vec2 wide=max(vec2(.001),pixel*distanceOnRay*sqrt(dx*dx+dy*dy));
+    vec2 gap=abs(fract(p*2.+.5)-.5)*.5;
+    vec2 majorGap=abs(fract(p*.5+.5)-.5)*2.;
+    vec2 lines=1.-smoothstep(vec2(0.),wide,gap);
+    vec2 majors=1.-smoothstep(vec2(0.),wide,majorGap);
+    vec2 axes=1.-smoothstep(vec2(0.),wide*1.45,abs(p));
+    float alpha=(.135*max(lines.x,lines.y)+.11*max(majors.x,majors.y))*(1.-smoothstep(.07,.24,max(wide.x,wide.y)));
+    vec3 tone=mix(vec3(.71,.82,.94),vec3(.27,.72,1.),axes.x);
+    tone=mix(tone,vec3(1.,.46,.4),axes.y);
+    gl_FragColor=vec4(mix(bg,tone,fade*max(alpha,.73*max(axes.x,axes.y))),1.);
+}"#;
+
+const SHADOW_V: &str = r#"
+attribute vec2 a;
+attribute vec3 b;
+uniform mat4 vp;
+varying mediump vec3 blob;
+void main(){
+    gl_Position=vp*vec4(a.x,0.,a.y,1.);
+    blob=b;
+}"#;
+const SHADOW_F: &str = r#"
+precision mediump float;
+varying mediump vec3 blob;
+void main(){
+    float r=dot(blob.xy,blob.xy);
+    gl_FragColor=vec4(.014,.024,.055,blob.z*max(0.,exp(-r*3.6)-.028));
 }"#;
 
 unsafe fn program(vertex: &str, fragment: &str) -> Result<u32, String> {
@@ -243,7 +257,7 @@ unsafe fn matrix(location: i32, m: Mat4) {
 
 // Linked program locations never change within one EGL context.
 struct Uniforms {
-    transform: i32,
+    shadow_vp: i32,
     mode: i32,
     pixel: i32,
     axes: [i32; 4],
@@ -256,9 +270,9 @@ struct Uniforms {
     size: i32,
 }
 impl Uniforms {
-    unsafe fn new(flat: u32, mesh: u32, hud: u32) -> Self {
+    unsafe fn new(flat: u32, mesh: u32, hud: u32, shadow: u32) -> Self {
         Self {
-            transform: loc(flat, "transform"),
+            shadow_vp: loc(shadow, "vp"),
             mode: loc(flat, "mode"),
             pixel: loc(flat, "pixel"),
             axes: ["sx", "sy", "sz", "origin"].map(|key| loc(flat, key)),
@@ -345,6 +359,9 @@ impl Geometry {
 }
 const QUAD: [f32; 12] = [-1., -1., 0., 1., -1., 0., -1., 1., 0., 1., 1., 0.];
 
+// All renderers in the process request EGL_DEFAULT_DISPLAY. Terminating
+// the display for one context would invalidate other live surfaces.
+static DISPLAY_USERS: Mutex<usize> = Mutex::new(0);
 struct Context {
     display: Handle,
     surface: Handle,
@@ -363,16 +380,28 @@ impl Drop for Context {
             if !self.surface.is_null() {
                 eglDestroySurface(self.display, self.surface);
             }
-            eglTerminate(self.display);
+            let mut count = DISPLAY_USERS.lock().unwrap();
+            *count -= 1;
+            if *count == 0 {
+                eglTerminate(self.display);
+            }
         }
     }
 }
 impl Context {
-    unsafe fn create(_window: Handle, _width: i32, _height: i32) -> Result<Self, String> {
+    unsafe fn create(
+        _window: Handle,
+        _width: i32,
+        _height: i32,
+        msaa: bool,
+    ) -> Result<Self, String> {
+        let mut count = DISPLAY_USERS.lock().unwrap();
         let d = eglGetDisplay(NULL);
-        if d.is_null() || eglInitialize(d, ptr::null_mut(), ptr::null_mut()) == 0 {
+        if d.is_null() || (*count == 0 && eglInitialize(d, ptr::null_mut(), ptr::null_mut()) == 0) {
             return Err("EGL unavailable".into());
         }
+        *count += 1;
+        drop(count);
         let mut ctx = Self {
             display: d,
             surface: NULL,
@@ -380,7 +409,7 @@ impl Context {
         };
         let ty = if cfg!(target_os = "android") { 4 } else { 1 };
         let mut config = NULL;
-        for samples in [if cfg!(target_os = "android") { 4 } else { 0 }, 0] {
+        for samples in [if msaa { 4 } else { 0 }, 0] {
             let attrs = [
                 0x3033, ty, 0x3040, 4, 0x3024, 8, 0x3023, 8, 0x3022, 8, 0x3025, 16, 0x3031,
                 samples, 0x3038,
@@ -426,6 +455,8 @@ pub struct Renderer {
     egl: Context,
     atlas: Atlas,
     flat: u32,
+    shadow: u32,
+    shadows: Vec<[f32; 5]>,
     mesh: u32,
     hud: u32,
     uniforms: Uniforms,
@@ -440,12 +471,13 @@ pub struct Renderer {
 impl Renderer {
     #[cfg(not(target_os = "android"))]
     pub fn offscreen(w: i32, h: i32) -> Result<Self, String> {
-        unsafe { Self::new(NULL, w, h) }
+        unsafe { Self::new(NULL, w, h, false) }
     }
     // The caller owns a live ANativeWindow until after this Renderer is dropped.
-    pub(crate) unsafe fn new(window: Handle, w: i32, h: i32) -> Result<Self, String> {
-        let egl = Context::create(window, w, h)?;
+    pub(crate) unsafe fn new(window: Handle, w: i32, h: i32, msaa: bool) -> Result<Self, String> {
+        let egl = Context::create(window, w, h, msaa)?;
         let flat = program(FLAT_V, FLAT_F)?;
+        let shadow = program(SHADOW_V, SHADOW_F)?;
         let mesh = program(MESH_V, MESH_F)?;
         let hud = program(HUD_V, HUD_F)?;
         let mut atlas = Atlas::read();
@@ -469,6 +501,9 @@ impl Renderer {
             0x1401,
             atlas.pixels.as_ptr().cast(),
         );
+        if tex == 0 || glGetError() != 0 {
+            return Err("label texture upload failed".into());
+        }
         // Only the label metadata is needed after glTexImage2D copies the pixels.
         atlas.pixels = Vec::new();
         glBlendFunc(0x0302, 0x0303);
@@ -476,9 +511,11 @@ impl Renderer {
             egl,
             atlas,
             flat,
+            shadow,
+            shadows: Vec::with_capacity(MAX * 6),
             mesh,
             hud,
-            uniforms: Uniforms::new(flat, mesh, hud),
+            uniforms: Uniforms::new(flat, mesh, hud, shadow),
             primitives: std::array::from_fn(|_| Geometry::default()),
             edits: std::array::from_fn(|_| Geometry::default()),
             vertices: Vec::with_capacity(8000),
@@ -530,13 +567,17 @@ impl Renderer {
             glUseProgram(self.hud);
             glUniform2f(self.uniforms.size, self.size.x, self.size.y);
             let base = ui.vertices.as_ptr().cast::<u8>();
-            for (i, (n, start)) in [(2, 0), (2, 8), (4, 16)].into_iter().enumerate() {
+            for (i, (n, start, kind, normalized)) in
+                [(2, 0, 0x1406, 0), (2, 8, 0x1403, 1), (4, 12, 0x1401, 1)]
+                    .into_iter()
+                    .enumerate()
+            {
                 glEnableVertexAttribArray(i as u32);
                 glVertexAttribPointer(
                     i as u32,
                     n,
-                    0x1406,
-                    0,
+                    kind,
+                    normalized,
                     size_of::<UiVertex>() as i32,
                     base.add(start).cast(),
                 );
@@ -550,17 +591,14 @@ impl Renderer {
             !cfg!(target_os = "android") || eglSwapBuffers(self.egl.display, self.egl.surface) != 0
         }
     }
-    unsafe fn floor(&self, e: &Editor, vp: Mat4, time: Option<f32>) {
+    unsafe fn floor(&mut self, e: &Editor, vp: Mat4, time: Option<f32>) {
         let u = &self.uniforms;
         glDisable(0x0be2);
         glUseProgram(self.flat);
         glVertexAttribPointer(0, 3, 0x1406, 0, 0, QUAD.as_ptr().cast());
-        glUniform1f(u.mode, 0.);
-        matrix(u.transform, Mat4::IDENTITY);
-        glDrawArrays(5, 0, 4);
-        glEnable(0x0be2);
+        // Keep the background and optional analytic grid in one opaque pass.
+        glUniform1f(u.mode, if e.grid { 1. } else { 0. });
         if e.grid {
-            glUniform1f(u.mode, 1.);
             let cam = e.scene.camera;
             let (x, y, z) = cam.basis();
             let slope = 0.39_f32.tan();
@@ -574,23 +612,62 @@ impl Renderer {
                 glUniform3f(location, v.x, v.y, v.z);
             }
             glUniform1f(u.pixel, 2.1 / (self.size.y * self.scale));
-            glDrawArrays(5, 0, 4);
         }
-        glUniform1f(u.mode, 2.);
+        glDrawArrays(5, 0, 4);
+        if !e.settings.cast_shadows() {
+            return;
+        }
+        // One client array and one blended draw for all visible ground shadows.
+        self.shadows.clear();
         for node in e.scene.nodes.iter().filter(|n| n.visible) {
-            let p = node.sampled(time);
-            let strength = 0.62 / (1. + (p.pos.y - p.scale.y * 0.5).max(0.));
-            let plane = Mat4::from_translation(Vec3::new(p.pos.x, 0., p.pos.z))
-                * Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2)
-                * Mat4::from_scale(Vec3::new(p.scale.x * 1.32, p.scale.z * 1.32, 1.));
-            let shadow = vp * plane;
-            if !Bounds::QUAD.visible(shadow) {
+            let pose = node.sampled(time);
+            let yaw = Mat4::from_rotation_y(pose.rot.y);
+            let (center, half) = node
+                .mesh()
+                .bounds
+                .footprint(yaw.transpose() * pose.matrix());
+            if half.y < 0.001 || center.y + half.y < 0. {
                 continue;
             }
-            glUniform1f(u.pixel, strength);
-            matrix(u.transform, shadow);
-            glDrawArrays(5, 0, 4);
+            let altitude = (center.y - half.y).max(0.);
+            let strength = 0.62 / (1. + altitude);
+            let p = yaw.transform_point3(center);
+            let axis_x = yaw.x_axis * (2.4 * half.x.max(0.02));
+            let axis_z = yaw.z_axis * (2.4 * half.z.max(0.02));
+            let ground = Mat4::from_cols(
+                axis_x,
+                axis_z,
+                Vec3::Y.extend(0.),
+                Vec3::new(p.x, 0., p.z).extend(1.),
+            );
+            if !Bounds::QUAD.visible(vp * ground) {
+                continue;
+            }
+            for (sx, sz) in [
+                (-1., -1.),
+                (1., -1.),
+                (-1., 1.),
+                (-1., 1.),
+                (1., -1.),
+                (1., 1.),
+            ] {
+                let pos = ground.w_axis + axis_x * sx + axis_z * sz;
+                self.shadows.push([pos.x, pos.z, sx, sz, strength]);
+            }
         }
+        if self.shadows.is_empty() {
+            return;
+        }
+        glEnable(0x0be2);
+        glUseProgram(self.shadow);
+        matrix(u.shadow_vp, vp);
+        let base = self.shadows.as_ptr().cast::<f32>();
+        let stride = size_of::<[f32; 5]>() as i32;
+        glEnableVertexAttribArray(1);
+        glVertexAttribPointer(0, 2, 0x1406, 0, stride, base.cast());
+        glVertexAttribPointer(1, 3, 0x1406, 0, stride, base.add(2).cast());
+        glDrawArrays(4, 0, self.shadows.len() as i32);
+        glDisableVertexAttribArray(1);
     }
     unsafe fn objects(&mut self, e: &Editor, vp: Mat4, time: Option<f32>) {
         let u = &self.uniforms;

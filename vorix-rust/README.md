@@ -2,11 +2,14 @@
 
 A separate Rust editor module. It has its own Android application ID, private projects, and release artifact. The existing app and its data are independent. The only shared project configuration is module inclusion in the root settings.
 
-## قراءة عدّاد الإطارات
+## الأداء والطاقة في النسخة 0.2.0
 
-يظهر عدّاد FPS تحت مؤشّر المحاور. يبدأ القياس لمدة ثانيتين عند الفتح، ويتحدّث أثناء الحركة. عند السكون يعرض «آخر قياس» ويتوقّف الرسم المتواصل. اضغط العدّاد لقياس المشهد لمدة ١٠ ثوانٍ، واضغطه مجددًا للإيقاف. يبيّن ms متوسط الزمن بين الإطارات بالملّي ثانية.
-
-يُحسب المعدل من عدد الفواصل الزمنية بين عمليات تبديل الإطارات الناجحة مقسومًا على الزمن المنقضي. هذه قراءة للرسم داخل التطبيق، وقد تختلف عن عدد الإطارات التي تعرضها الشاشة فعليًا.
+- اضغط **الأداء** أسفل عدّاد FPS. اختر الحد التلقائي لمزامنة العرض مع الشاشة، أو سقف ٣٠ أو ٦٠ أو ٩٠ أو ١٢٠ إطارًا في الثانية. يعتمد المعدل الفعلي على الشاشة والجهاز وتعقيد المشهد.
+- يطبّق **توفير الطاقة** سقف ٣٠ إطارًا ويوقف الظلال والقياس الأولي عند الفتح. أوقفه لاستعادة اختيارك السابق. يمكنك تعطيل الظلال وحدها. تُحفظ هذه الإعدادات على الجهاز لكل المشاريع.
+- اضغط العدّاد أو زر **اختبار ١٠ ثوانٍ**. يعرض الشريط تقدّم الاختبار. حرّك المشهد أو شغّل الحركة للمقارنة تحت الحمل. يعرض العداد المتوسط عند النهاية وتحتفظ لوحة الأداء بآخر اختبار مكتمل في الجلسة. الضغط مرة أخرى أو تغيير إعداد الأداء أو انقطاع العرض يلغي الاختبار الجاري.
+- يحسب الاختبار عدد الإطارات التي أكمل التطبيق تسليمها خلال عشر ثوانٍ، ويقسّمه على ١٠. زمن الإطار هو زمن الاختبار بالملّي ثانية مقسومًا على العدد نفسه. هذه قراءة داخل التطبيق وقد تختلف عن عدد الإطارات التي تعرضها الشاشة فعليًا. أثناء التحرير العادي يعرض العدّاد عيّنات قصيرة، وعند السكون يتوقف الرسم المستمر.
+- يعمل الحفظ التلقائي في الخلفية. أثناء انشغال التخزين يبقى آخر تعديل مكتمل بانتظار الحفظ. ينتظر التطبيق اكتمال الحفظ عند تبديل المشروع أو الانتقال إلى الخلفية. يصدّر OBJ من حالة المجسمات عند الضغط، ويمكنك مواصلة التحرير أثناء التصدير.
+- إذا تعذّر إنشاء نافذة الرسم أو عرض الإطار، يحاول التطبيق إعادة تهيئة الرسم بتأخير متزايد أثناء نشاط النافذة. تظل حالة المحرّر محفوظة في الذاكرة.
 
 ## حماية المشاريع في النسخة 0.1.3
 
@@ -27,7 +30,7 @@ A separate Rust editor module. It has its own Android application ID, private pr
 
 ## Scope
 
-Eight primitives, triangle picking, orbit/pan/zoom, object transforms, simple vertex sculpting, 12 colors, two finishes, two-pose previews, three save slots, 32 undo steps, up to 40 objects per scene. GLES 2 renders the studio on demand. The floor shadows are an approximation. Advanced mesh editing, rigging, the full timeline, asset import and the original Filament pipeline are outside this prototype.
+Eight primitives, triangle picking, orbit/pan/zoom, object transforms, simple vertex sculpting, 12 colors, two finishes, two-pose previews, three save slots, 32 undo steps, up to 40 objects per scene. GLES 2 renders the studio on demand. The optional floor shadows approximate transformed bounds and are batched into one draw. Advanced mesh editing, rigging, the full timeline, asset import and the original Filament pipeline are outside this prototype.
 
 ## Build
 

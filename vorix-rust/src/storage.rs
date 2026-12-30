@@ -1,10 +1,13 @@
 //! The editor is the only writer. Never publish a partial scene or replace
 //! an unrecognised file with an empty project.
-use crate::scene::{decode, encode, Scene};
+use crate::{
+    jobs::Worker,
+    scene::{decode, encode, Scene},
+};
 use std::{
     fs::{self, File, OpenOptions},
     hash::{DefaultHasher, Hasher},
-    io::{self, ErrorKind, Write},
+    io::{self, ErrorKind, Read, Write},
     path::{Path, PathBuf},
 };
 
@@ -44,13 +47,16 @@ pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
 
 // Compare to the last validated bytes. Avoid deserializing the whole previous
 // sculpt on every gesture, and never rotate unexpected bytes into the backup.
+const CHUNK: usize = 16 * 1024;
 fn fingerprint(data: &[u8]) -> u64 {
     let mut h = DefaultHasher::new();
-    h.write(data);
+    for chunk in data.chunks(CHUNK) {
+        h.write(chunk);
+    }
     h.finish()
 }
 
-#[derive(Default)]
+#[derive(Default, Clone, Copy)]
 pub(crate) struct Revision(Option<u64>);
 
 fn optional(path: &Path) -> io::Result<Option<Vec<u8>>> {
@@ -123,16 +129,40 @@ pub(crate) fn open(path: &Path) -> io::Result<Option<Opened>> {
 }
 
 impl Revision {
+    /// Validate the previous revision and detect identical saves in one
+    /// bounded pass, without a second project-sized allocation.
+    fn unchanged(&self, path: &Path, candidate: &[u8]) -> io::Result<bool> {
+        let conflict = || io::Error::new(ErrorKind::InvalidData, "project changed since open");
+        let mut file = match File::open(path) {
+            Ok(f) => f,
+            Err(err) if err.kind() == ErrorKind::NotFound && self.0.is_none() => return Ok(false),
+            Err(err) => return Err(err),
+        };
+        let expected = self.0.ok_or_else(conflict)?;
+        let len = file.metadata()?.len();
+        if len > LIMIT {
+            return Err(conflict());
+        }
+        let mut h = DefaultHasher::new();
+        let mut same = candidate.len() == len as usize;
+        let mut buffer = [0u8; CHUNK];
+        for start in (0..len as usize).step_by(CHUNK) {
+            let count = CHUNK.min(len as usize - start);
+            file.read_exact(&mut buffer[..count])?;
+            h.write(&buffer[..count]);
+            same = same && buffer[..count] == candidate[start..start + count];
+        }
+        if file.read(&mut buffer[..1])? != 0 || expected != h.finish() {
+            return Err(conflict());
+        }
+        Ok(same)
+    }
     pub fn commit(&mut self, path: &Path, scene: &Scene) -> io::Result<()> {
         let bytes = encode(scene)?;
-        let old = optional(path)?;
-        if old.as_deref().map(fingerprint) != self.0 {
-            return Err(io::Error::new(
-                ErrorKind::InvalidData,
-                "project changed since open",
-            ));
+        if bytes.len() as u64 > LIMIT {
+            return Err(io::Error::new(ErrorKind::InvalidInput, "project too large"));
         }
-        if old.as_deref() == Some(&bytes) {
+        if self.unchanged(path, &bytes)? {
             return Ok(());
         }
         // Do all potentially large writes before rotating the backup.
@@ -141,7 +171,7 @@ impl Revision {
         // Existing saves are immutable (published by rename). A hard link to
         // the previous file avoids a second large write. Use a separate copy
         // on the very first save or if the filesystem doesn't support links.
-        if let Some(previous) = old {
+        if self.0.is_some() {
             let link = path.with_extension("previous");
             if link.try_exists()? {
                 fs::remove_file(&link)?;
@@ -150,6 +180,13 @@ impl Revision {
                 fs::rename(&link, &backup)?;
                 sync_dir(&backup);
             } else {
+                let previous = read(path)?;
+                if Some(fingerprint(&previous)) != self.0 {
+                    return Err(io::Error::new(
+                        ErrorKind::InvalidData,
+                        "project changed before backup",
+                    ));
+                }
                 atomic_write(&backup, &previous)?;
             }
         } else {
@@ -159,5 +196,68 @@ impl Revision {
         sync_dir(path);
         self.0 = Some(fingerprint(&bytes));
         Ok(())
+    }
+}
+
+struct Save {
+    path: PathBuf,
+    scene: Scene,
+    revision: Revision,
+}
+impl Save {
+    fn write(mut self) -> io::Result<Revision> {
+        self.revision.commit(&self.path, &self.scene)?;
+        Ok(self.revision)
+    }
+}
+
+/// Only the newest completed gesture waits behind an active disk write.
+/// The next revision is always taken from the preceding successful commit.
+pub(crate) struct Autosave {
+    worker: Worker<Save, io::Result<Revision>>,
+    queued: Option<Save>,
+}
+impl Autosave {
+    pub fn new(wake: impl Fn() + Send + 'static) -> io::Result<Self> {
+        Ok(Self {
+            worker: Worker::new("vorix-save", Save::write, wake)?,
+            queued: None,
+        })
+    }
+    pub fn submit(&mut self, path: PathBuf, scene: &Scene, revision: Revision) -> bool {
+        let task = Save {
+            path,
+            scene: scene.clone(),
+            revision,
+        };
+        if self.worker.busy() {
+            self.queued = Some(task);
+            true
+        } else {
+            self.worker.submit(task)
+        }
+    }
+    pub fn poll(&mut self, revision: &mut Revision, wait: bool) -> Option<bool> {
+        loop {
+            let done = self.worker.poll(wait)?;
+            let Ok(Ok(next)) = done else {
+                // The editor still owns the latest scene and marks it dirty on error.
+                self.queued = None;
+                return Some(false);
+            };
+            *revision = next;
+            let Some(mut pending) = self.queued.take() else {
+                return Some(true);
+            };
+            pending.revision = next;
+            if !self.worker.submit(pending) {
+                return Some(false);
+            }
+        }
+    }
+}
+impl Drop for Autosave {
+    fn drop(&mut self) {
+        self.poll(&mut Revision::default(), true);
     }
 }
