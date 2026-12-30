@@ -1,0 +1,143 @@
+//! Headless GPU regressions. Run explicitly on Linux with EGL and a Vulkan ICD.
+#![cfg(not(target_os = "android"))]
+use glam::Vec2;
+use std::{fs, path::PathBuf};
+use vorix::{
+    display::Api,
+    editor::{Action, Editor, Panel, Tool},
+    studio::Studio,
+};
+
+fn scene(case: &str) -> (PathBuf, Editor) {
+    let dir = std::env::temp_dir().join(format!("vorix-studio-{}-{case}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let e = Editor::new(dir.clone());
+    (dir, e)
+}
+fn render(s: &mut Studio, e: &Editor) -> Vec<u8> {
+    s.frame(e, None).unwrap();
+    s.screenshot().unwrap()
+}
+fn changed(a: &[u8], b: &[u8]) -> usize {
+    assert_eq!(a.len(), b.len());
+    a.chunks_exact(4)
+        .zip(b.chunks_exact(4))
+        .filter(|(a, b)| (0..3).any(|i| a[i].abs_diff(b[i]) > 6))
+        .count()
+}
+
+#[test]
+#[ignore = "requires GLES 3 and a Vulkan device"]
+fn drivers_agree_on_lights_geometry_and_content_insets() {
+    let (root, mut e) = scene("compare");
+    let mut gl = Studio::offscreen(Api::Gl3, 800, 400, 1024).unwrap();
+    let mut vk = Studio::offscreen(Api::Vulkan, 800, 400, 1024).unwrap();
+    for i in 0..4 {
+        e.display.lighting = i % 3;
+        e.scene.camera.yaw += 0.09;
+        if i == 3 {
+            e.panel = Panel::Graphics;
+        }
+        let area = Some([41, 2, 784, 390]);
+        gl.frame(&e, area).unwrap();
+        vk.frame(&e, area).unwrap();
+        let (a, b) = (gl.screenshot().unwrap(), vk.screenshot().unwrap());
+        assert_eq!(a.len(), 800 * 400 * 4);
+        assert_eq!(gl.origin, Vec2::new(41., 2.));
+        assert_eq!(gl.size, vk.size);
+        assert!(changed(&a, &b) < 800 * 400 / 100);
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+fn check_scene(api: Api, case: &str) {
+    let (root, mut e) = scene(case);
+    e.active_api = api;
+    let mut s = Studio::offscreen(api, 800, 400, 1024).unwrap();
+    let lit = render(&mut s, &e);
+    assert_eq!(s.shadow_passes, 1);
+    e.display.reflections = false;
+    let dull = render(&mut s, &e);
+    assert!(changed(&lit, &dull) > 120);
+    e.settings.shadows = false;
+    let clear = render(&mut s, &e);
+    assert!(changed(&clear, &dull) > 500);
+    e.settings.saver = true;
+    e.display.reflections = true;
+    e.settings.shadows = true;
+    let saver = render(&mut s, &e);
+    // Exclude the FPS and battery badge. The scene must match both effects disabled.
+    for y in 0..400 {
+        let slice = (y * 800 + 150) * 4..((y + 1) * 800) * 4;
+        assert!(saver[slice.clone()] == clear[slice]);
+    }
+    e.settings.saver = false;
+    assert!(lit == render(&mut s, &e));
+    let n = s.shadow_passes;
+    e.scene.camera.yaw += 0.04;
+    e.scene.nodes[0].color = 4;
+    e.panel = Panel::Graphics;
+    let _ = render(&mut s, &e);
+    assert_eq!(s.shadow_passes, n);
+    e.panel = Panel::Closed;
+    e.display.lighting = 1;
+    let sunset = render(&mut s, &e);
+    assert_eq!(s.shadow_passes, n + 1);
+    e.display.lighting = 2;
+    let cold = render(&mut s, &e);
+    assert!(changed(&sunset, &cold) > 30000);
+    e.scene.nodes[1].pose.pos.x += 0.5;
+    e.act(Action::Use(Tool::Sculpt));
+    let before = render(&mut s, &e);
+    assert_eq!(s.shadow_passes, n + 3);
+    let size = s.size;
+    let p = size / 2.;
+    e.start(p, size, None);
+    for dx in [6., 12., 18.] {
+        e.motion(p + Vec2::X * dx, size);
+        s.frame(&e, None).unwrap();
+    }
+    e.end(p + Vec2::X * 18., size, None);
+    let after = render(&mut s, &e);
+    assert!(after != before);
+    assert!(s.shadow_passes >= n + 6);
+    e.act(Action::Undo);
+    // Redo becomes enabled in the top toolbar after Undo.
+    let undone = render(&mut s, &e);
+    assert!(before
+        .chunks_exact(4)
+        .zip(undone.chunks_exact(4))
+        .enumerate()
+        .all(|(i, (a, b))| a == b
+            || (158..=203).contains(&(i % 800)) && (12..=64).contains(&(i / 800))));
+    e.act(Action::Redo);
+    assert!(after == render(&mut s, &e));
+    e.scene.nodes.clear();
+    e.scene.selected = None;
+    let empty = render(&mut s, &e);
+    assert!(changed(&empty, &after) > 8000);
+    e.settings.shadows = false;
+    assert!(empty == render(&mut s, &e));
+    drop(s);
+    for res in [1, 512, 2048] {
+        e.settings.saver = res == 1;
+        e.settings.shadows = true;
+        e.display.quality = if res == 2048 { 2 } else { 0 };
+        e.act(Action::Add(vorix::mesh::Shape::Ring));
+        let mut fresh = Studio::offscreen(api, 720, 366, res).unwrap();
+        let frame = render(&mut fresh, &e);
+        assert_eq!(frame.len(), 720 * 366 * 4);
+        assert!(frame == render(&mut fresh, &e));
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+#[test]
+#[ignore = "requires GLES 3"]
+fn gles3_shadow_cache_sculpt_undo_and_saver() {
+    check_scene(Api::Gl3, "gl")
+}
+#[test]
+#[ignore = "requires a Vulkan device"]
+fn vulkan_shadow_cache_sculpt_undo_and_saver() {
+    check_scene(Api::Vulkan, "vk")
+}

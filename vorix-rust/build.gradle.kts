@@ -8,8 +8,8 @@ android {
         applicationId = "com.logosforgestudios.vorix.rustlab"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.2.0"
+        versionCode = 6
+        versionName = "0.3.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
     sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("rust-libs").get().asFile)
@@ -30,7 +30,7 @@ val hostTests = tasks.register<Exec>("testRust") {
 }
 
 val nativeLibs = tasks.register<Exec>("buildRust") {
-    inputs.files(fileTree("src") { include("**/*.rs") }, "Cargo.toml", "Cargo.lock", "tools/build.sh", "assets/labels.rle")
+    inputs.files(fileTree("src") { include("**/*.rs") }, "Cargo.toml", "Cargo.lock", "tools/build.sh", "assets/labels.rle", fileTree("shaders"), fileTree("assets/spirv"))
     outputs.dir(layout.buildDirectory.dir("rust-libs"))
     commandLine("bash", "tools/build.sh", "26.3.11579264", layout.buildDirectory.dir("rust-libs").get().asFile)
 }

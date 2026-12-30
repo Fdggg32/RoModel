@@ -1,4 +1,5 @@
-//! EGL and GLES 2. All GL calls and destruction stay on the owning activity thread.
+//! Shared EGL setup and GLES 2 compatibility. All GL calls stay on the owning activity thread.
+pub(crate) mod modern;
 use crate::{
     editor::{Action, Editor},
     mesh::{Bounds, Mesh, Shape, SHAPES},
@@ -394,6 +395,7 @@ impl Context {
         _width: i32,
         _height: i32,
         msaa: bool,
+        version: i32,
     ) -> Result<Self, String> {
         let mut count = DISPLAY_USERS.lock().unwrap();
         let d = eglGetDisplay(NULL);
@@ -411,8 +413,21 @@ impl Context {
         let mut config = NULL;
         for samples in [if msaa { 4 } else { 0 }, 0] {
             let attrs = [
-                0x3033, ty, 0x3040, 4, 0x3024, 8, 0x3023, 8, 0x3022, 8, 0x3025, 16, 0x3031,
-                samples, 0x3038,
+                0x3033,
+                ty,
+                0x3040,
+                if version == 3 { 0x40 } else { 4 },
+                0x3024,
+                8,
+                0x3023,
+                8,
+                0x3022,
+                8,
+                0x3025,
+                if version == 3 { 24 } else { 16 },
+                0x3031,
+                samples,
+                0x3038,
             ];
             let mut n = 0;
             if eglChooseConfig(d, attrs.as_ptr(), &mut config, 1, &mut n) != 0 && n > 0 {
@@ -439,7 +454,7 @@ impl Context {
                 [0x3057, _width, 0x3056, _height, 0x3038].as_ptr(),
             );
         }
-        ctx.context = eglCreateContext(d, config, NULL, [0x3098, 2, 0x3038].as_ptr());
+        ctx.context = eglCreateContext(d, config, NULL, [0x3098, version, 0x3038].as_ptr());
         if ctx.surface.is_null()
             || ctx.context.is_null()
             || eglMakeCurrent(d, ctx.surface, ctx.surface, ctx.context) == 0
@@ -475,7 +490,7 @@ impl Renderer {
     }
     // The caller owns a live ANativeWindow until after this Renderer is dropped.
     pub(crate) unsafe fn new(window: Handle, w: i32, h: i32, msaa: bool) -> Result<Self, String> {
-        let egl = Context::create(window, w, h, msaa)?;
+        let egl = Context::create(window, w, h, msaa, 2)?;
         let flat = program(FLAT_V, FLAT_F)?;
         let shadow = program(SHADOW_V, SHADOW_F)?;
         let mesh = program(MESH_V, MESH_F)?;

@@ -1,3 +1,4 @@
+use crate::display::{Api, Display};
 use crate::mesh::Shape;
 use crate::performance::{Settings, LIMITS};
 use crate::scene::*;
@@ -25,10 +26,15 @@ pub enum Panel {
     Motion,
     Help,
     Performance,
+    Graphics,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Action {
     Measure,
+    Driver(Api),
+    Quality(u8),
+    Lighting(u8),
+    ToggleReflection,
     Limit(u8),
     TogglePower,
     ToggleShadows,
@@ -88,6 +94,8 @@ pub struct Editor {
     pub message: Option<(&'static str, Instant)>,
     pub export: Option<Scene>,
     pub settings: Settings,
+    pub display: Display,
+    pub active_api: Api,
     autosave: Option<storage::Autosave>,
     confirm_save: bool,
     root: PathBuf,
@@ -119,6 +127,8 @@ impl Editor {
             play: None,
             message: None,
             export: None,
+            active_api: Api::Auto,
+            display: Display::decode(&std::fs::read(root.join("graphics")).unwrap_or_default()),
             settings: Settings::decode(
                 &std::fs::read(root.join("performance")).unwrap_or_default(),
             ),
@@ -289,7 +299,17 @@ impl Editor {
             && !matches!(
                 a,
                 Project(_)
-                    | Open(Panel::Projects | Panel::Help | Panel::Closed | Panel::Performance)
+                    | Open(
+                        Panel::Projects
+                            | Panel::Help
+                            | Panel::Closed
+                            | Panel::Performance
+                            | Panel::Graphics
+                    )
+                    | Driver(_)
+                    | Quality(_)
+                    | Lighting(_)
+                    | ToggleReflection
                     | Limit(_)
                     | TogglePower
                     | ToggleShadows
@@ -306,7 +326,11 @@ impl Editor {
             a,
             Measure
                 | Play
-                | Open(Panel::Closed | Panel::Performance)
+                | Open(Panel::Closed | Panel::Performance | Panel::Graphics)
+                | Driver(_)
+                | Quality(_)
+                | Lighting(_)
+                | ToggleReflection
                 | TogglePower
                 | ToggleShadows
                 | Limit(_)
@@ -315,6 +339,37 @@ impl Editor {
             self.play = None;
         }
         match a {
+            Driver(_) | Quality(_) | Lighting(_) | ToggleReflection => {
+                let mut next = self.display;
+                match a {
+                    Driver(api) => next.api = api,
+                    Quality(q)
+                        if q < 3
+                            && !self.settings.saver
+                            && self.active_api != Api::Compatibility =>
+                    {
+                        next.quality = q
+                    }
+                    Lighting(i) if i < 3 && self.active_api != Api::Compatibility => {
+                        next.lighting = i
+                    }
+                    ToggleReflection
+                        if !self.settings.saver && self.active_api != Api::Compatibility =>
+                    {
+                        next.reflections = !next.reflections
+                    }
+                    _ => return,
+                }
+                if next != self.display {
+                    if storage::atomic_write(&self.root.join("graphics"), &next.encode()).is_ok() {
+                        self.display = next;
+                        self.fps.reset();
+                        self.message = None;
+                    } else {
+                        self.note("تعذّر حفظ التفضيلات");
+                    }
+                }
+            }
             Limit(_) | TogglePower | ToggleShadows => {
                 let mut settings = self.settings;
                 match a {
@@ -339,7 +394,7 @@ impl Editor {
                 }
             }
             Measure => {
-                if self.panel == Panel::Performance {
+                if matches!(self.panel, Panel::Performance | Panel::Graphics) {
                     self.panel = Panel::Closed;
                 }
                 let measuring = self.fps.toggle(Instant::now());

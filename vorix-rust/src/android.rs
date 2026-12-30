@@ -1,10 +1,12 @@
 //! Android platform boundary. NativeActivity owns the window, Rust owns editor state.
 use crate::{
+    display::Api,
     editor::{Editor, Panel},
     graphics::Renderer,
     jobs::Worker,
     performance::{Pacer, Retry},
     scene::Scene,
+    studio::Studio,
     ui::hit,
 };
 use android_activity::{
@@ -75,7 +77,76 @@ fn export(app: &AndroidApp, scene: Scene) -> JResult<()> {
     result
 }
 
-fn input(app: &AndroidApp, gl: &Renderer, e: &mut Editor) {
+// One owner for the native surface. Drop it before connecting a different API.
+enum Screen {
+    Legacy(Box<Renderer>),
+    Advanced(Box<Studio>),
+}
+struct Window {
+    screen: Screen,
+    requested: Api,
+    resolution: u32,
+    extent: (i32, i32),
+}
+impl Window {
+    fn create(app: &AndroidApp, e: &mut Editor, recovery: bool) -> Option<Self> {
+        let win = app.native_window()?;
+        let (w, h) = (win.width(), win.height());
+        if w <= 0 || h <= 0 {
+            return None;
+        }
+        let ptr = win.ptr().as_ptr().cast();
+        let requested = e.display.api;
+        let resolution = e.display.resolution(e.settings.saver);
+        let first = if recovery {
+            Api::Compatibility
+        } else {
+            requested
+        };
+        for &api in first.candidates() {
+            // android_main owns the window through TerminateWindow. Each failed
+            // attempt frees its resources before trying the next API.
+            let attempt = unsafe {
+                match api {
+                    Api::Compatibility => Renderer::new(ptr, w, h, !recovery && !e.settings.saver)
+                        .map(|r| Screen::Legacy(Box::new(r))),
+                    _ => Studio::new(ptr, w, h, api, resolution)
+                        .map(|r| Screen::Advanced(Box::new(r))),
+                }
+            };
+            match attempt {
+                Ok(screen) => {
+                    e.active_api = api;
+                    return Some(Self {
+                        screen,
+                        requested,
+                        resolution,
+                        extent: (w, h),
+                    });
+                }
+                Err(err) => eprintln!("VORIX {api:?} unavailable {err}"),
+            }
+        }
+        None
+    }
+    fn frame(&mut self, e: &Editor, rect: Option<[i32; 4]>) -> bool {
+        match &mut self.screen {
+            Screen::Legacy(r) => r.frame(e, rect),
+            Screen::Advanced(r) => match r.frame(e, rect) {
+                Ok(()) => true,
+                Err(err) => {
+                    eprintln!("VORIX display {err}");
+                    false
+                }
+            },
+        }
+    }
+}
+fn input(app: &AndroidApp, window: &Window, e: &mut Editor) {
+    let (origin, scale, size, hits) = match &window.screen {
+        Screen::Legacy(r) => (r.origin, r.scale, r.size, &r.hits),
+        Screen::Advanced(r) => (r.origin, r.scale, r.size, &r.hits),
+    };
     let Ok(mut events) = app.input_events_iter() else {
         return;
     };
@@ -83,16 +154,16 @@ fn input(app: &AndroidApp, gl: &Renderer, e: &mut Editor) {
         InputEvent::MotionEvent(m) if m.pointer_count() > 0 => {
             let pos = |i| {
                 let p = m.pointer_at_index(i);
-                (vec2(p.x(), p.y()) - gl.origin) / gl.scale
+                (vec2(p.x(), p.y()) - origin) / scale
             };
             let p = pos(0);
             match m.action() {
-                MotionAction::Down => e.start(p, gl.size, hit(&gl.hits, p)),
+                MotionAction::Down => e.start(p, size, hit(hits, p)),
                 MotionAction::Move | MotionAction::PointerDown if m.pointer_count() >= 2 => {
-                    e.two_fingers(p, pos(1), gl.size)
+                    e.two_fingers(p, pos(1), size)
                 }
-                MotionAction::Move => e.motion(p, gl.size),
-                MotionAction::Up => e.end(p, gl.size, hit(&gl.hits, p)),
+                MotionAction::Move => e.motion(p, size),
+                MotionAction::Up => e.end(p, size, hit(hits, p)),
                 MotionAction::PointerUp | MotionAction::Cancel => e.cancel(),
                 _ => (),
             }
@@ -125,7 +196,7 @@ fn android_main(app: AndroidApp) {
     // The activity is a global JNI reference. Each export attaches on its own
     // worker and is joined before android_main returns. Never borrow the UI's JNIEnv.
     let mut exports: Option<Worker<Scene, bool>> = None;
-    let mut renderer: Option<Renderer> = None;
+    let mut renderer: Option<Window> = None;
     let (mut resumed, mut window, mut exiting) = (false, false, false);
     let (mut redraw, mut badge, mut first) = (true, false, true);
     let mut pace = Pacer::default();
@@ -169,6 +240,20 @@ fn android_main(app: AndroidApp) {
                         retry = Retry::default();
                         pace = Pacer::default();
                         e.fps.reset();
+                    }
+                    MainEvent::WindowResized { .. } => {
+                        if e.active_api == Api::Vulkan
+                            && renderer.as_ref().is_some_and(|r| {
+                                app.native_window()
+                                    .is_some_and(|w| r.extent != (w.width(), w.height()))
+                            })
+                        {
+                            renderer.take();
+                            e.cancel();
+                            e.fps.reset();
+                            retry = Retry::default();
+                            pace = Pacer::default();
+                        }
                     }
                     MainEvent::TerminateWindow { .. } => {
                         window = false;
@@ -256,21 +341,18 @@ fn android_main(app: AndroidApp) {
         if !resumed || !window {
             continue;
         }
+        if renderer.as_ref().is_some_and(|r| {
+            r.requested != e.display.api || r.resolution != e.display.resolution(e.settings.saver)
+        }) {
+            renderer.take();
+            e.cancel();
+            e.fps.reset();
+            retry = Retry::default();
+            pace = Pacer::default();
+            redraw = true;
+        }
         if renderer.is_none() && retry.delay(Instant::now()).is_zero() {
-            if let Some(win) = app.native_window() {
-                // Retry against the current window only. After an EGL failure
-                // use a basic configuration without requesting multisampling.
-                renderer = unsafe {
-                    Renderer::new(
-                        win.ptr().as_ptr().cast(),
-                        win.width(),
-                        win.height(),
-                        !retry.fallback(),
-                    )
-                }
-                .map_err(|err| eprintln!("VORIX EGL {err}"))
-                .ok();
-            }
+            renderer = Window::create(&app, &mut e, retry.fallback());
             if renderer.is_none() {
                 retry.failed(Instant::now());
                 continue;

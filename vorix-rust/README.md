@@ -2,10 +2,17 @@
 
 A separate Rust editor module. It has its own Android application ID, private projects, and release artifact. The existing app and its data are independent. The only shared project configuration is module inclusion in the root settings.
 
-## الأداء والطاقة في النسخة 0.2.0
+## محرك الرسومات في النسخة 0.3.0
+
+- اضغط **الرسومات** أسفل الأداء. يعرض السطر العلوي اسم المحرك الذي يعمل حاليًا. يبدأ الوضع التلقائي بـ OpenGL ES 3 ثم يجرّب GLES 2 عند تعذّر التشغيل. يتوفر Vulkan كخيار يدوي، ويعود التطبيق إلى المسار التلقائي إذا فشلت تهيئته. يمكن اختيار GLES 2 مباشرة لوضع التوافق.
+- في المحركين المتقدمين اختر إضاءة الاستوديو أو الغروب أو الإضاءة الباردة. تظهر انعكاسات بيئة الاستوديو على الخامة اللامعة فقط. لا تعرض هذه الانعكاسات المجسمات المجاورة.
+- تحدد جودة الظلال طول ضلع خريطة العمق، من ٥١٢ إلى ١٠٢٤ أو ٢٠٤٨. تتغير الظلال مع الإضاءة والتحريك والنحت. يعتمد وضع التوافق على ظل أرضي تقريبي ويعطّل الخيارات غير المدعومة.
+- اختر المشهد نفسه وقارن بين المحركين بالضغط على عداد الإطارات. يؤدي تبديل المحرك أو جودة الظلال إلى إعادة تهيئة نافذة الرسم مع الاحتفاظ بالمشهد. تُحفظ اختيارات الرسومات على الجهاز خارج المشاريع.
+
+## الأداء والطاقة
 
 - اضغط **الأداء** أسفل عدّاد FPS. اختر الحد التلقائي لمزامنة العرض مع الشاشة، أو سقف ٣٠ أو ٦٠ أو ٩٠ أو ١٢٠ إطارًا في الثانية. يعتمد المعدل الفعلي على الشاشة والجهاز وتعقيد المشهد.
-- يطبّق **توفير الطاقة** سقف ٣٠ إطارًا ويوقف الظلال والقياس الأولي عند الفتح. أوقفه لاستعادة اختيارك السابق. يمكنك تعطيل الظلال وحدها. تُحفظ هذه الإعدادات على الجهاز لكل المشاريع.
+- يطبّق **توفير الطاقة** سقف ٣٠ إطارًا ويوقف الظلال والانعكاسات والقياس الأولي عند الفتح. أوقفه لاستعادة اختيارك السابق. يمكنك تعطيل الظلال وحدها. تُحفظ هذه الإعدادات على الجهاز لكل المشاريع.
 - اضغط العدّاد أو زر **اختبار ١٠ ثوانٍ**. يعرض الشريط تقدّم الاختبار. حرّك المشهد أو شغّل الحركة للمقارنة تحت الحمل. يعرض العداد المتوسط عند النهاية وتحتفظ لوحة الأداء بآخر اختبار مكتمل في الجلسة. الضغط مرة أخرى أو تغيير إعداد الأداء أو انقطاع العرض يلغي الاختبار الجاري.
 - يحسب الاختبار عدد الإطارات التي أكمل التطبيق تسليمها خلال عشر ثوانٍ، ويقسّمه على ١٠. زمن الإطار هو زمن الاختبار بالملّي ثانية مقسومًا على العدد نفسه. هذه قراءة داخل التطبيق وقد تختلف عن عدد الإطارات التي تعرضها الشاشة فعليًا. أثناء التحرير العادي يعرض العدّاد عيّنات قصيرة، وعند السكون يتوقف الرسم المستمر.
 - يعمل الحفظ التلقائي في الخلفية. أثناء انشغال التخزين يبقى آخر تعديل مكتمل بانتظار الحفظ. ينتظر التطبيق اكتمال الحفظ عند تبديل المشروع أو الانتقال إلى الخلفية. يصدّر OBJ من حالة المجسمات عند الضغط، ويمكنك مواصلة التحرير أثناء التصدير.
@@ -30,7 +37,7 @@ A separate Rust editor module. It has its own Android application ID, private pr
 
 ## Scope
 
-Eight primitives, triangle picking, orbit/pan/zoom, object transforms, simple vertex sculpting, 12 colors, two finishes, two-pose previews, three save slots, 32 undo steps, up to 40 objects per scene. GLES 2 renders the studio on demand. The optional floor shadows approximate transformed bounds and are batched into one draw. Advanced mesh editing, rigging, the full timeline, asset import and the original Filament pipeline are outside this prototype.
+Eight primitives, triangle picking, orbit/pan/zoom, object transforms, simple vertex sculpting, 12 colors, two finishes, two-pose previews, three save slots, 32 undo steps, up to 40 objects per scene. The on-demand GLES 3 and Vulkan backends share scene preparation and GLSL lighting. A cached directional depth map covers all visible casters, including those outside the camera. GLES 2 retains batched floor shadows. Advanced mesh editing, rigging, the full timeline, asset import and the original Filament pipeline are outside this prototype.
 
 ## Build
 
@@ -46,7 +53,13 @@ The project uses the Android test signing configuration. On CI the existing work
 
 From this directory, run `cargo test --locked --lib` for host tests. The optional Linux preview requires EGL and GLESv2 development libraries. With Mesa installed, run `EGL_PLATFORM=surfaceless cargo run --example preview`. It produces bottom-up 1536 × 698 RGBA frames under target. The checked-in label atlas is generated from Noto Sans and Noto Sans Arabic with `python3 tools/labels.py`. Python is unnecessary for the build.
 
-## Comparing renderer performance
+## Testing the new renderers
+
+Run `EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 cargo test --locked --test studio -- --ignored --test-threads=1` on Linux with headless EGL, GLES 3, the Vulkan loader and a Vulkan ICD such as lavapipe. These tests exercise both offscreen renderers. A device check is needed for Android swapchains, suspend/resume and frame rate. For a smoke test, switch the API, verify the active API, change the lighting, sculpt and undo, then background and resume the app.
+
+When editing GLSL, run `python3 tools/shaders.py` with glslangValidator on PATH or set `GLSLANG` to its executable. Commit the resulting eight SPIR-V modules in `assets/spirv`. GLES 3 embeds the GLSL source directly.
+
+## Comparing the GLES 2 compatibility renderer
 
 On a Linux host with Mesa EGL and GLESv2, run these commands in this directory.
 

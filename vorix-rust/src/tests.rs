@@ -25,6 +25,7 @@ fn editor(case: &str) -> Editor {
     let _ = fs::remove_file(dir.join("active"));
     let _ = fs::remove_file(dir.join("grid"));
     let _ = fs::remove_file(dir.join("performance"));
+    let _ = fs::remove_file(dir.join("graphics"));
     Editor::new(dir)
 }
 #[test]
@@ -163,6 +164,7 @@ fn ui_commands_fit_common_screen_sizes_and_modal_blocks_the_viewport() {
             Panel::Help,
             Panel::Projects,
             Panel::Performance,
+            Panel::Graphics,
             Panel::Layers,
             Panel::Palette,
         ] {
@@ -868,4 +870,113 @@ fn shadow_footprints_follow_sculpted_points_and_non_uniform_scale() {
 fn ui_vertices_stay_packed_for_gles() {
     use crate::ui::UiVertex;
     assert_eq!(std::mem::size_of::<UiVertex>(), 16);
+}
+
+#[test]
+fn graphics_preferences_survive_reopen_without_touching_projects_or_history() {
+    use crate::{
+        display::{Api, Display},
+        editor::Panel,
+        ui::{hit, Atlas, Ui},
+    };
+    let case = "graphics";
+    let mut e = editor(case);
+    let atlas = Atlas::read();
+    let size = Vec2::new(720., 366.);
+    let tap = |e: &mut Editor, a| {
+        let ui = Ui::build(e, size, &atlas);
+        let r = ui
+            .hits
+            .iter()
+            .rev()
+            .find(|(_, action)| *action == a)
+            .unwrap()
+            .0;
+        let p = Vec2::new(r.0 + r.2 / 2., r.1 + r.3 / 2.);
+        let b = hit(&ui.hits, p);
+        assert!(b == Some(a));
+        e.start(p, size, b);
+        e.end(p, size, b);
+    };
+    e.act(Copy);
+    e.act(Undo);
+    assert!(e.flush(true));
+    let path = project_dir(case).join("studio-1.json");
+    let saved = fs::read(&path).unwrap();
+    let time = Some(std::time::Instant::now());
+    e.play = time;
+    e.active_api = Api::Gl3;
+    tap(&mut e, Open(Panel::Graphics));
+    for api in [Api::Compatibility, Api::Gl3, Api::Auto, Api::Vulkan] {
+        tap(&mut e, Driver(api));
+        assert_eq!(e.display.api, api);
+    }
+    for i in 0..=2 {
+        tap(&mut e, Quality(i));
+        tap(&mut e, Lighting(i));
+        assert_eq!(e.display.resolution(false), 512 << i);
+        assert_eq!(e.display.lighting, i);
+    }
+    tap(&mut e, ToggleReflection);
+    tap(&mut e, ToggleShadows);
+    assert!(!e.settings.cast_shadows());
+    assert_eq!(e.play, time);
+    let chosen = Display {
+        api: Api::Vulkan,
+        quality: 2,
+        lighting: 2,
+        reflections: false,
+    };
+    assert_eq!(e.display, chosen);
+    assert!(e.undo.is_empty());
+    assert_eq!(e.redo.len(), 1);
+    let mut reopened = Editor::new(project_dir(case));
+    assert_eq!(reopened.display, chosen);
+    assert!(!reopened.settings.cast_shadows());
+    reopened.panel = Panel::Graphics;
+    reopened.active_api = Api::Compatibility;
+    let ui = Ui::build(&reopened, size, &atlas);
+    assert!(!ui
+        .hits
+        .iter()
+        .any(|h| matches!(h.1, Quality(_) | Lighting(_) | ToggleReflection)));
+    for a in [Quality(1), Lighting(1), ToggleReflection] {
+        reopened.act(a)
+    }
+    assert_eq!(reopened.display, chosen);
+    tap(&mut reopened, Driver(Api::Gl3));
+    reopened.active_api = Api::Gl3;
+    reopened.act(TogglePower);
+    let ui = Ui::build(&reopened, size, &atlas);
+    assert!(!ui
+        .hits
+        .iter()
+        .any(|h| matches!(h.1, Quality(_) | ToggleReflection | ToggleShadows)));
+    assert_eq!(reopened.display.resolution(reopened.settings.saver), 1);
+    reopened.act(TogglePower);
+    assert_eq!(reopened.display.resolution(reopened.settings.saver), 2048);
+    assert_eq!(saved, fs::read(path).unwrap());
+}
+
+#[test]
+fn invalid_graphics_data_and_unavailable_drivers_have_safe_defaults() {
+    use crate::display::{Api::*, Display};
+    for bytes in [
+        &[][..],
+        &[3, 3, 0, 1],
+        &[2, 1, 0, 4],
+        &[8, 2, 1, 0],
+        &[2, 0, 3, 0],
+        &[1, 1, 1, 1, 1],
+    ] {
+        assert_eq!(Display::decode(bytes), Display::default());
+    }
+    assert_eq!(Auto.candidates(), &[Gl3, Compatibility]);
+    assert_eq!(Vulkan.candidates(), &[Vulkan, Gl3, Compatibility]);
+    assert_eq!(Compatibility.candidates(), &[Compatibility]);
+    let mut e = editor("prefs-fail");
+    fs::create_dir(project_dir("prefs-fail").join("graphics")).unwrap();
+    e.act(Driver(Vulkan));
+    assert_eq!(e.display.api, Auto);
+    assert!(e.message.is_some());
 }

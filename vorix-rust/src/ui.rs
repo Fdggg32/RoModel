@@ -1,4 +1,5 @@
 use crate::{
+    display::Api,
     editor::{Action, Action::*, Editor, Panel, Tool},
     mesh::SHAPES,
     performance::LIMITS,
@@ -457,7 +458,7 @@ impl<'a> Ui<'a> {
         ui
     }
     fn fps_badge(&mut self, e: &Editor) {
-        self.panel(Rect(12., 151., 112., 89.));
+        self.panel(Rect(12., 151., 112., 132.));
         self.hits.push((Rect(12., 151., 112., 51.), Measure));
         let live = e.fps.live();
         let accent = if live || e.fps.is_average() {
@@ -525,6 +526,173 @@ impl<'a> Ui<'a> {
             12.6,
             if saving { 0x65ecbc } else { WHITE },
         );
+        self.line(vec2(22., 240.), vec2(114., 240.), 1., STROKE);
+        self.hits
+            .push((Rect(12., 240., 112., 43.), Open(Panel::Graphics)));
+        let sun = vec2(33., 260.);
+        self.disk(sun, 4.5, ICE);
+        for i in 0..8 {
+            let d = Vec2::from_angle(TAU * i as f32 / 8.);
+            self.line(sun + d * 7., sun + d * 9.5, 1.7, ICE);
+        }
+        self.label(
+            vec2(80., 260.),
+            "الرسومات",
+            12.6,
+            if e.panel == Panel::Graphics {
+                ICE
+            } else {
+                WHITE
+            },
+        );
+    }
+
+    fn graphics(&mut self, e: &Editor, x: f32, y: f32, width: f32) {
+        let left = x + 12.;
+        let inner = width - 24.;
+        let prefs = e.display;
+        let basic = e.active_api == Api::Compatibility;
+        let saving = e.settings.saver;
+        let enabled = !basic && !saving;
+        let fallback = prefs.api.candidates()[0] != e.active_api;
+        self.label(
+            vec2(x + width - 65., y + 64.),
+            if fallback {
+                "محرك بديل"
+            } else {
+                "المحرك النشط"
+            },
+            13.5,
+            WHITE,
+        );
+        self.label(
+            vec2(left + 36., y + 64.),
+            e.active_api.name(),
+            13.5,
+            if fallback { 0xffbc80 } else { ICE },
+        );
+        let span = inner / 4.;
+        for (i, api) in Api::ALL.into_iter().enumerate() {
+            let r = Rect(left + (3 - i) as f32 * span, y + 77., span, 42.);
+            self.hits.push((r, Driver(api)));
+            self.boxed(
+                r.pad(2.),
+                9.,
+                if prefs.api == api { BLUE } else { SOFT },
+                1.,
+            );
+            self.label(r.center(), api.name(), 12.9, WHITE);
+        }
+        let right = x + width - 60.;
+        self.label(
+            vec2(right, y + 137.),
+            "جودة الظلال",
+            13.5,
+            if enabled { WHITE } else { DIM },
+        );
+        if basic || saving {
+            self.label(
+                vec2(left + 56., y + 137.),
+                if basic {
+                    "وضع التوافق"
+                } else {
+                    "توفير الطاقة مفعّل"
+                },
+                11.8,
+                0xffbc80,
+            );
+        } else {
+            self.metric(
+                vec2(left + 30., y + 137.),
+                prefs.resolution(false).into(),
+                13.,
+                ICE,
+                false,
+            );
+        }
+        self.label(
+            vec2(right, y + 209.),
+            "إضاءة المشهد",
+            13.5,
+            if basic { DIM } else { WHITE },
+        );
+        let span = inner / 3.;
+        for (names, selected, choice, row, available) in [
+            (
+                ["خفيفة", "متوازنة", "عالية"],
+                prefs.quality,
+                Quality as fn(u8) -> Action,
+                150.,
+                enabled,
+            ),
+            (
+                ["استوديو", "غروب", "باردة"],
+                prefs.lighting,
+                Lighting,
+                222.,
+                !basic,
+            ),
+        ] {
+            for (i, name) in names.into_iter().enumerate() {
+                let r = Rect(left + (2 - i) as f32 * span, y + row, span, 42.);
+                if available {
+                    self.hits.push((r, choice(i as u8)));
+                }
+                self.boxed(
+                    r.pad(2.),
+                    9.,
+                    if available && selected == i as u8 {
+                        BLUE
+                    } else {
+                        SOFT
+                    },
+                    1.,
+                );
+                self.label(r.center(), name, 13.5, if available { WHITE } else { DIM });
+            }
+        }
+        self.line(
+            vec2(left, y + 277.),
+            vec2(left + inner, y + 277.),
+            1.,
+            STROKE,
+        );
+        for (i, (label, action, on, available)) in [
+            ("الظلال", ToggleShadows, e.settings.cast_shadows(), !saving),
+            (
+                "الانعكاسات",
+                ToggleReflection,
+                prefs.reflections && enabled,
+                enabled,
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let span = inner / 2.;
+            let r = Rect(left + (1 - i) as f32 * span, y + 283., span, 46.);
+            if available {
+                self.hits.push((r, action));
+            }
+            let cy = r.center().y;
+            self.label(
+                vec2(r.0 + span - 46., cy),
+                label,
+                13.4,
+                if available { WHITE } else { DIM },
+            );
+            self.boxed(
+                Rect(r.0 + 6., cy - 11., 42., 22.),
+                11.,
+                if on { BLUE } else { STROKE },
+                1.,
+            );
+            self.disk(
+                vec2(r.0 + if on { 17. } else { 37. }, cy),
+                8.,
+                if available { WHITE } else { DIM },
+            );
+        }
     }
 
     fn performance(&mut self, e: &Editor, x: f32, y: f32, width: f32) {
@@ -639,7 +807,7 @@ impl<'a> Ui<'a> {
         );
     }
 
-    fn draw(&mut self, e: &Editor) {
+    fn editor_controls(&mut self, e: &Editor) {
         let (w, h) = (self.size.x, self.size.y);
         let center = w / 2.;
         let scene = &e.scene;
@@ -826,10 +994,26 @@ impl<'a> Ui<'a> {
                 WHITE,
             );
         }
-        if e.panel != Panel::Closed {
+    }
+
+    fn draw(&mut self, e: &Editor) {
+        let (w, h) = (self.size.x, self.size.y);
+        if e.panel == Panel::Graphics {
+            // Leave only the live preview and performance shortcuts visible.
             self.dialog(e);
+            self.fps_badge(e);
+        } else {
+            self.editor_controls(e);
+            if e.panel != Panel::Closed {
+                self.dialog(e);
+            }
         }
         if let Some((msg, _)) = e.message {
+            let center = if e.panel == Panel::Graphics {
+                (w - 324.) / 2.
+            } else {
+                w / 2.
+            };
             let top = if e.panel == Panel::Performance {
                 h - 38.
             } else {
@@ -849,12 +1033,16 @@ impl<'a> Ui<'a> {
             Panel::Motion => "لقطات الحركة",
             Panel::Help => "طريقة الاستخدام",
             Panel::Performance => "الأداء والطاقة",
+            Panel::Graphics => "محرك الرسومات",
             _ => return,
         };
         let wide = e.panel == Panel::Add;
-        let side = matches!(e.panel, Panel::Motion | Panel::Palette | Panel::Layers);
+        let graphics = e.panel == Panel::Graphics;
+        let side = graphics || matches!(e.panel, Panel::Motion | Panel::Palette | Panel::Layers);
         let perf = e.panel == Panel::Performance;
-        let width = if perf {
+        let width = if graphics {
+            312.
+        } else if perf {
             376.
         } else if wide {
             460.
@@ -863,7 +1051,9 @@ impl<'a> Ui<'a> {
         } else {
             336.
         };
-        let height = if perf {
+        let height = if graphics {
+            338.
+        } else if perf {
             328.
         } else if wide {
             228.
@@ -881,7 +1071,13 @@ impl<'a> Ui<'a> {
             Rect(0., 0., w, h),
             0.,
             0x010610,
-            if side { 0.24 } else { 0.58 },
+            if graphics {
+                0.
+            } else if side {
+                0.24
+            } else {
+                0.58
+            },
         );
         self.hits.push((Rect(0., 0., w, h), Open(Panel::Closed)));
         self.panel(Rect(x, y, width, height));
@@ -902,6 +1098,7 @@ impl<'a> Ui<'a> {
         let inner = width - 24.;
         match e.panel {
             Panel::Performance => self.performance(e, x, y, width),
+            Panel::Graphics => self.graphics(e, x, y, width),
             Panel::Add => {
                 for (i, shape) in SHAPES.into_iter().enumerate() {
                     let r = Rect(
