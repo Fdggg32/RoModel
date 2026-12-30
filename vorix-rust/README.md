@@ -34,3 +34,16 @@ The project uses the Android test signing configuration. On CI the existing work
 ## Development
 
 From this directory, run `cargo test --locked --lib` for host tests. The optional Linux preview requires EGL and GLESv2 development libraries. With Mesa installed, run `EGL_PLATFORM=surfaceless cargo run --example preview`. It produces bottom-up 1536 × 698 RGBA frames under target. The checked-in label atlas is generated from Noto Sans and Noto Sans Arabic with `python3 tools/labels.py`. Python is unnecessary for the build.
+
+## Comparing renderer performance
+
+On a Linux host with Mesa EGL and GLESv2, run these commands in this directory.
+
+```sh
+EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 cargo test --locked --test renderer -- --ignored
+EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 LP_NUM_THREADS=4 cargo run --locked --release --example perf
+```
+
+For a comparison with an older revision, use the same `examples/perf.rs` file and machine for both builds. Run them in alternating order. The benchmark reports median microseconds per operation over five batches. It measures picking and brush movement in a 40-sphere scene, then renders the demo, all 40 spheres in view, and 4 in view with the other 36 outside the camera. Frames rotate the camera at 1536 × 698 and wait for GL completion. Set `VORIX_DUMP=1` to save the last frame of each scene as bottom-up RGBA in `target`.
+
+Host offscreen timing does not predict Android FPS. For phone measurements, compare the same saved scene, camera, grid and animation with the FPS badge active on each build.

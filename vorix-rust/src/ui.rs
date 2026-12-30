@@ -7,6 +7,7 @@ use glam::{vec2, Vec2, Vec3};
 use std::{
     collections::HashMap,
     f32::consts::{FRAC_PI_2, TAU},
+    sync::OnceLock,
 };
 
 const PANEL: u32 = 0x111925;
@@ -151,6 +152,12 @@ impl<'a> Ui<'a> {
             self.tri(vec2(x + w, y), vec2(x + w, y + h), vec2(x, y + h), color);
             return;
         }
+        static CORNERS: OnceLock<[[Vec2; 7]; 4]> = OnceLock::new();
+        let corners = CORNERS.get_or_init(|| {
+            std::array::from_fn(|i| {
+                std::array::from_fn(|j| Vec2::from_angle((i as f32 + j as f32 / 6.) * FRAC_PI_2))
+            })
+        });
         let mut prev = vec2(x + w, y + h - s);
         for (i, center) in [
             vec2(x + w - s, y + h - s),
@@ -161,8 +168,8 @@ impl<'a> Ui<'a> {
         .into_iter()
         .enumerate()
         {
-            for j in 0..=6 {
-                let p = center + s * Vec2::from_angle((i as f32 + j as f32 / 6.) * FRAC_PI_2);
+            for angle in corners[i] {
+                let p = center + s * angle;
                 self.tri(r.center(), prev, p, color);
                 prev = p;
             }
@@ -207,7 +214,12 @@ impl<'a> Ui<'a> {
         let step = h * 0.61;
         let first = p.x - step * (s.len() as f32 - 1.) * 0.5;
         for (i, k) in s.chars().enumerate() {
-            self.label(vec2(first + step * i as f32, p.y), &k.to_string(), h, c);
+            self.label(
+                vec2(first + step * i as f32, p.y),
+                k.encode_utf8(&mut [0; 4]),
+                h,
+                c,
+            );
         }
     }
     fn btn(&mut self, r: Rect, a: Action, s: &str, on: bool) {
@@ -258,22 +270,24 @@ impl<'a> Ui<'a> {
                 }
             }
             "orbit" | "rotate" | "focus" => {
-                let points = (0..=32)
-                    .map(|i| {
-                        let a = (i as f32 / 32.) * TAU;
-                        let (s, k) = a.sin_cos();
+                static CIRCLE: OnceLock<[(f32, f32); 33]> = OnceLock::new();
+                static ORBIT: OnceLock<[(f32, f32); 33]> = OnceLock::new();
+                let cache = if icon == "orbit" { &ORBIT } else { &CIRCLE };
+                let points = cache.get_or_init(|| {
+                    std::array::from_fn(|i| {
+                        let (s, k) = (i as f32 / 32. * TAU).sin_cos();
                         if icon == "orbit" {
                             (k * 9. + s * 2., s * 4. - k * 4.)
                         } else {
                             (k * 8., s * 8.)
                         }
                     })
-                    .collect::<Vec<_>>();
+                });
                 if icon == "rotate" {
                     stroke(&points[1..=28]);
                     stroke(&[(0., -5.), (6., -5.), (6., -11.)]);
                 } else {
-                    stroke(&points);
+                    stroke(points);
                     self.disk(at, 2.8 * scale, c);
                 }
             }
@@ -382,9 +396,20 @@ impl<'a> Ui<'a> {
         );
     }
     pub fn build(e: &Editor, size: Vec2, atlas: &'a Atlas) -> Self {
+        Self::reuse(e, size, atlas, Vec::with_capacity(8000), Vec::new())
+    }
+    pub(crate) fn reuse(
+        e: &Editor,
+        size: Vec2,
+        atlas: &'a Atlas,
+        mut vertices: Vec<UiVertex>,
+        mut hits: Vec<(Rect, Action)>,
+    ) -> Self {
+        vertices.clear();
+        hits.clear();
         let mut ui = Self {
-            vertices: Vec::with_capacity(8000),
-            hits: vec![],
+            vertices,
+            hits,
             size,
             atlas,
         };

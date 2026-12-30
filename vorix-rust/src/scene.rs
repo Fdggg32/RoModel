@@ -188,7 +188,7 @@ impl Scene {
         for (i, node) in self.nodes.iter().enumerate().filter(|(_, n)| n.visible) {
             let inv = node.pose.matrix().inverse();
             let (o, d) = (inv.transform_point3(origin), inv.transform_vector3(dir));
-            if let Some(t) = node.mesh().intersect(o, d) {
+            if let Some(t) = node.mesh().intersect_before(o, d, near) {
                 if t < near {
                     hit = Some((i, o + d * t));
                     near = t;
@@ -265,7 +265,7 @@ impl Scene {
                 {
                     return Err("invalid mesh".into());
                 }
-                n.sculpt = Some(Arc::new(base.deformed(s.points.clone())));
+                n.sculpt = Some(Arc::new(base.deformed(Arc::unwrap_or_clone(s).points)));
             }
         }
         Ok(())
@@ -273,15 +273,12 @@ impl Scene {
 }
 
 #[derive(Serialize, Deserialize)]
-struct FileData {
+struct FileData<T = Scene> {
     version: u32,
-    scene: Scene,
+    scene: T,
 }
 pub fn save(path: &Path, scene: &Scene) -> io::Result<()> {
-    let data = serde_json::to_vec(&FileData {
-        version: 1,
-        scene: scene.clone(),
-    })?;
+    let data = serde_json::to_vec(&FileData { version: 1, scene })?;
     let tmp = path.with_extension("tmp");
     let mut file = fs::File::create(&tmp)?;
     file.write_all(&data)?;

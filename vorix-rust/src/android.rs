@@ -127,8 +127,10 @@ fn android_main(app: AndroidApp) {
             Duration::from_millis(1600).saturating_sub(now.duration_since(start))
         });
         let frame_timeout = if resumed && renderer.is_some() {
-            if e.play.is_some() && !e.fps.continuous() {
-                Some(Duration::from_millis(16))
+            if e.play.is_some() {
+                // eglSwapInterval already paces playback. Adding 16 ms after
+                // every submission can skip the next display refresh.
+                Some(Duration::ZERO)
             } else {
                 e.fps.timeout(now)
             }

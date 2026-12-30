@@ -1,0 +1,45 @@
+//! Run on a host with headless EGL/GLES. No Android device or display required.
+#![cfg(not(target_os = "android"))]
+use glam::Vec2;
+use std::fs;
+use vorix::{
+    editor::{Action, Editor, Tool},
+    graphics::Renderer,
+};
+
+fn pixels(gl: &mut Renderer, e: &Editor) -> Vec<u8> {
+    assert!(gl.frame(e, None));
+    gl.screenshot(800, 400)
+}
+
+#[test]
+#[ignore = "requires a host EGL context"]
+fn cached_and_fresh_contexts_agree_after_repeated_sculpt_and_undo() {
+    let root = std::env::temp_dir().join(format!("vorix-gl-test-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let mut e = Editor::new(root.clone());
+    e.act(Action::Use(Tool::Sculpt));
+    let mut gl = Renderer::offscreen(800, 400).unwrap();
+    pixels(&mut gl, &e);
+    let size = gl.size;
+    let center = size / 2.;
+    e.start(center, size, None);
+    e.motion(center + Vec2::X * 6., size);
+    let first = pixels(&mut gl, &e);
+    // Exercise the same editable slot repeatedly, including the weak-only path.
+    for dx in [10., 14., 18., 22.] {
+        e.motion(center + Vec2::X * dx, size);
+        pixels(&mut gl, &e);
+    }
+    e.end(center + Vec2::X * 22., size, None);
+    let last = pixels(&mut gl, &e);
+    assert!(first != last);
+    e.act(Action::Undo);
+    assert!(last != pixels(&mut gl, &e));
+    e.act(Action::Redo);
+    assert!(last == pixels(&mut gl, &e));
+    drop(gl);
+    let mut fresh = Renderer::offscreen(800, 400).unwrap();
+    assert!(last == pixels(&mut fresh, &e));
+    fs::remove_dir_all(root).unwrap();
+}

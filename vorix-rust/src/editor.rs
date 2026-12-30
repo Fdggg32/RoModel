@@ -2,6 +2,7 @@ use crate::mesh::Shape;
 use crate::scene::*;
 use glam::{Vec2, Vec3};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Instant;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -174,6 +175,13 @@ impl Editor {
         self.play
             .map(|s| (1. - (s.elapsed().as_secs_f32() * std::f32::consts::FRAC_PI_2).cos()) * 0.5)
     }
+    fn select(&mut self, selected: Option<usize>) {
+        // A tap on the current selection must not serialize and sync the project.
+        if self.scene.selected != selected {
+            self.scene.selected = selected;
+            self.dirty = true;
+        }
+    }
     fn record(&mut self) {
         if self.undo.len() >= 32 {
             self.undo.remove(0);
@@ -307,9 +315,8 @@ impl Editor {
                 }
             }
             Select(i) if i < self.scene.nodes.len() => {
-                self.scene.selected = Some(i);
+                self.select(Some(i));
                 self.panel = Panel::Closed;
-                self.dirty = true;
             }
             Visibility(i) if i < self.scene.nodes.len() => {
                 self.record();
@@ -417,9 +424,8 @@ impl Editor {
         let mut edit = false;
         if button.is_none() && self.tool != Tool::Orbit {
             if let Some((id, _)) = self.scene.pick(size, p) {
-                self.scene.selected = Some(id);
+                self.select(Some(id));
                 edit = true;
-                self.dirty = true;
             }
         }
         self.drag = Some(Drag {
@@ -484,13 +490,20 @@ impl Editor {
             return;
         }
         let strength = if self.push { 0.042 } else { -0.042 };
-        if let Some(m) = self.scene.nodes[id].mesh().brush(point, 0.28, strength) {
-            if !*recorded {
-                self.record();
-                *recorded = true;
-            }
-            self.scene.nodes[id].sculpt = Some(m);
+        const RADIUS: f32 = 0.28;
+        let Some(dir) = self.scene.nodes[id].mesh().brush_direction(point, RADIUS) else {
+            return;
+        };
+        if !*recorded {
+            self.record();
+            *recorded = true;
         }
+        let node = &mut self.scene.nodes[id];
+        let mesh = node
+            .sculpt
+            .get_or_insert_with(|| Arc::new(node.shape.geometry().clone()));
+        // Only the first dab detaches from an undo snapshot or duplicate.
+        Arc::make_mut(mesh).displace(point, RADIUS, dir, strength);
     }
     pub fn end(&mut self, p: Vec2, size: Vec2, button: Option<Action>) {
         if let Some(d) = self.drag.take() {
@@ -500,9 +513,8 @@ impl Editor {
                 } else if self.tool == Tool::Sculpt && d.edit {
                     let mut recorded = false;
                     self.sculpt(p, size, &mut recorded);
-                } else {
-                    self.scene.selected = self.scene.pick(size, p).map(|v| v.0);
-                    self.dirty = true
+                } else if !d.edit || p != d.start {
+                    self.select(self.scene.pick(size, p).map(|v| v.0));
                 }
             }
         }

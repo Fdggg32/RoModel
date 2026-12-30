@@ -1,14 +1,16 @@
 //! EGL and GLES 2. All GL calls and destruction stay on the owning activity thread.
 use crate::{
     editor::{Action, Editor},
-    scene::COLORS,
+    mesh::{Bounds, Mesh, Shape, SHAPES},
+    scene::{Node, COLORS, MAX},
     ui::{rgba, Atlas, Rect, Ui, UiVertex},
 };
 use glam::{Mat4, Vec2, Vec3};
 use std::{
     ffi::{c_char, c_void, CString},
-    mem::size_of,
+    mem::{self, size_of, size_of_val},
     ptr,
+    sync::{Arc, Weak},
 };
 type Handle = *mut c_void;
 const NULL: Handle = ptr::null_mut();
@@ -107,7 +109,9 @@ extern "C" {
     fn glDrawElements(mode: u32, count: i32, kind: u32, ptr: *const c_void);
     #[cfg(not(target_os = "android"))]
     fn glReadPixels(x: i32, y: i32, w: i32, h: i32, fmt: u32, kind: u32, data: *mut c_void);
-    #[cfg(not(target_os = "android"))]
+    fn glGenBuffers(n: i32, ids: *mut u32);
+    fn glBindBuffer(target: u32, id: u32);
+    fn glBufferData(target: u32, size: isize, data: *const c_void, usage: u32);
     fn glGetError() -> u32;
 }
 
@@ -233,11 +237,111 @@ unsafe fn program(vertex: &str, fragment: &str) -> Result<u32, String> {
 unsafe fn loc(id: u32, key: &str) -> i32 {
     glGetUniformLocation(id, CString::new(key).unwrap().as_ptr())
 }
-unsafe fn matrix(id: u32, key: &str, m: Mat4) {
-    glUniformMatrix4fv(loc(id, key), 1, 0, m.to_cols_array().as_ptr())
+unsafe fn matrix(location: i32, m: Mat4) {
+    glUniformMatrix4fv(location, 1, 0, m.to_cols_array().as_ptr())
 }
-unsafe fn tint(id: u32, c: [f32; 4]) {
-    glUniform4fv(loc(id, "color"), 1, c.as_ptr())
+
+// Linked program locations never change within one EGL context.
+struct Uniforms {
+    transform: i32,
+    mode: i32,
+    pixel: i32,
+    axes: [i32; 4],
+    model: i32,
+    vp: i32,
+    normal: i32,
+    eye: i32,
+    color: i32,
+    gloss: i32,
+    size: i32,
+}
+impl Uniforms {
+    unsafe fn new(flat: u32, mesh: u32, hud: u32) -> Self {
+        Self {
+            transform: loc(flat, "transform"),
+            mode: loc(flat, "mode"),
+            pixel: loc(flat, "pixel"),
+            axes: ["sx", "sy", "sz", "origin"].map(|key| loc(flat, key)),
+            model: loc(mesh, "model"),
+            vp: loc(mesh, "vp"),
+            normal: loc(mesh, "normalMat"),
+            eye: loc(mesh, "eye"),
+            color: loc(mesh, "color"),
+            gloss: loc(mesh, "gloss"),
+            size: loc(hud, "size"),
+        }
+    }
+}
+
+const ARRAY: u32 = 0x8892;
+const ELEMENTS: u32 = 0x8893;
+const STATIC: u32 = 0x88e4;
+const DYNAMIC: u32 = 0x88e8;
+
+// All slots belong to one non-shared context. Reuse the same GL names across
+// edits and project changes. EGL destroys them with the context.
+#[derive(Default)]
+struct Geometry {
+    buffers: [u32; 3],
+    shape: Option<Shape>,
+    source: Weak<Mesh>,
+    failed: bool,
+}
+impl Geometry {
+    unsafe fn bind(&mut self, n: &Node) -> *const c_void {
+        let mesh = n.mesh();
+        let same_shape = self.shape == Some(n.shape);
+        // A weak reference cannot keep an old undo mesh alive. Arc::make_mut
+        // dissociates it on edits, including edits to an otherwise unique arc.
+        let changed = n
+            .sculpt
+            .as_ref()
+            .is_some_and(|arc| self.source.as_ptr() != Arc::as_ptr(arc));
+        if !self.failed && (!same_shape || changed) {
+            if self.shape.is_none() {
+                glGenBuffers(3, self.buffers.as_mut_ptr());
+            }
+            let usage = if n.sculpt.is_some() { DYNAMIC } else { STATIC };
+            for (index, data) in [&mesh.points, &mesh.normals].into_iter().enumerate() {
+                glBindBuffer(ARRAY, self.buffers[index]);
+                glBufferData(
+                    ARRAY,
+                    size_of_val(data.as_slice()) as isize,
+                    data.as_ptr().cast(),
+                    usage,
+                );
+            }
+            // Sculpting never changes the topology.
+            if !same_shape {
+                glBindBuffer(ELEMENTS, self.buffers[2]);
+                glBufferData(
+                    ELEMENTS,
+                    size_of_val(mesh.indices.as_slice()) as isize,
+                    mesh.indices.as_ptr().cast(),
+                    STATIC,
+                );
+            }
+            self.failed = glGetError() != 0 || self.buffers.contains(&0);
+            self.source = n.sculpt.as_ref().map(Arc::downgrade).unwrap_or_default();
+            self.shape = Some(n.shape);
+        }
+        // Retain the GLES 2 client array path on buffer allocation failure.
+        for (index, data) in [&mesh.points, &mesh.normals].into_iter().enumerate() {
+            glBindBuffer(ARRAY, if self.failed { 0 } else { self.buffers[index] });
+            let offset = if self.failed {
+                data.as_ptr().cast()
+            } else {
+                ptr::null()
+            };
+            glVertexAttribPointer(index as u32, 3, 0x1406, 0, size_of::<Vec3>() as i32, offset);
+        }
+        glBindBuffer(ELEMENTS, if self.failed { 0 } else { self.buffers[2] });
+        if self.failed {
+            mesh.indices.as_ptr().cast()
+        } else {
+            ptr::null()
+        }
+    }
 }
 const QUAD: [f32; 12] = [-1., -1., 0., 1., -1., 0., -1., 1., 0., 1., 1., 0.];
 
@@ -324,6 +428,10 @@ pub struct Renderer {
     flat: u32,
     mesh: u32,
     hud: u32,
+    uniforms: Uniforms,
+    primitives: [Geometry; SHAPES.len()],
+    edits: [Geometry; MAX],
+    vertices: Vec<UiVertex>,
     pub scale: f32,
     pub origin: Vec2,
     pub size: Vec2,
@@ -340,7 +448,7 @@ impl Renderer {
         let flat = program(FLAT_V, FLAT_F)?;
         let mesh = program(MESH_V, MESH_F)?;
         let hud = program(HUD_V, HUD_F)?;
-        let atlas = Atlas::read();
+        let mut atlas = Atlas::read();
         let mut tex = 0;
         glGenTextures(1, &mut tex);
         glBindTexture(0x0de1, tex);
@@ -361,6 +469,8 @@ impl Renderer {
             0x1401,
             atlas.pixels.as_ptr().cast(),
         );
+        // Only the label metadata is needed after glTexImage2D copies the pixels.
+        atlas.pixels = Vec::new();
         glBlendFunc(0x0302, 0x0303);
         Ok(Self {
             egl,
@@ -368,6 +478,10 @@ impl Renderer {
             flat,
             mesh,
             hud,
+            uniforms: Uniforms::new(flat, mesh, hud),
+            primitives: std::array::from_fn(|_| Geometry::default()),
+            edits: std::array::from_fn(|_| Geometry::default()),
+            vertices: Vec::with_capacity(8000),
             scale: 1.,
             size: Vec2::ONE,
             origin: Vec2::ZERO,
@@ -395,14 +509,26 @@ impl Renderer {
             glClearColor(0.05, 0.08, 0.12, 1.);
             glClear(0x4100);
             glEnableVertexAttribArray(0);
-            glEnable(0x0be2);
             glDisable(0x0b71);
-            self.floor(e);
-            self.objects(e);
-            let ui = Ui::build(e, self.size, &self.atlas);
+            let vp = e.scene.camera.vp(self.size);
+            let time = e.time();
+            self.floor(e, vp, time);
+            glDisable(0x0be2);
+            self.objects(e, vp, time);
+            glEnable(0x0be2);
+            // The HUD and floor use client arrays, not mesh buffer offsets.
+            glBindBuffer(ARRAY, 0);
+            glBindBuffer(ELEMENTS, 0);
+            let ui = Ui::reuse(
+                e,
+                self.size,
+                &self.atlas,
+                mem::take(&mut self.vertices),
+                mem::take(&mut self.hits),
+            );
             glDisable(0x0b71);
             glUseProgram(self.hud);
-            glUniform2f(loc(self.hud, "size"), self.size.x, self.size.y);
+            glUniform2f(self.uniforms.size, self.size.x, self.size.y);
             let base = ui.vertices.as_ptr().cast::<u8>();
             for (i, (n, start)) in [(2, 0), (2, 8), (4, 16)].into_iter().enumerate() {
                 glEnableVertexAttribArray(i as u32);
@@ -417,104 +543,122 @@ impl Renderer {
             }
             glDrawArrays(4, 0, ui.vertices.len() as i32);
             self.hits = ui.hits;
+            self.vertices = ui.vertices;
             for i in 0..=2 {
                 glDisableVertexAttribArray(i);
             }
             !cfg!(target_os = "android") || eglSwapBuffers(self.egl.display, self.egl.surface) != 0
         }
     }
-    unsafe fn floor(&self, e: &Editor) {
-        let id = self.flat;
-        let vp = e.scene.camera.vp(self.size);
-        glUseProgram(id);
+    unsafe fn floor(&self, e: &Editor, vp: Mat4, time: Option<f32>) {
+        let u = &self.uniforms;
+        glDisable(0x0be2);
+        glUseProgram(self.flat);
         glVertexAttribPointer(0, 3, 0x1406, 0, 0, QUAD.as_ptr().cast());
-        glUniform1f(loc(id, "mode"), 0.);
-        matrix(id, "transform", Mat4::IDENTITY);
+        glUniform1f(u.mode, 0.);
+        matrix(u.transform, Mat4::IDENTITY);
         glDrawArrays(5, 0, 4);
+        glEnable(0x0be2);
         if e.grid {
-            glUniform1f(loc(id, "mode"), 1.);
+            glUniform1f(u.mode, 1.);
             let cam = e.scene.camera;
             let (x, y, z) = cam.basis();
             let slope = 0.39_f32.tan();
-            for (name, v) in [
-                ("sx", x * slope * self.size.x / self.size.y),
-                ("sy", y * slope),
-                ("sz", -z),
-                ("origin", cam.eye()),
-            ] {
-                glUniform3f(loc(id, name), v.x, v.y, v.z);
+            let vectors = [
+                x * slope * self.size.x / self.size.y,
+                y * slope,
+                -z,
+                cam.eye(),
+            ];
+            for (location, v) in u.axes.into_iter().zip(vectors) {
+                glUniform3f(location, v.x, v.y, v.z);
             }
-            glUniform1f(loc(id, "pixel"), 2.1 / (self.size.y * self.scale));
+            glUniform1f(u.pixel, 2.1 / (self.size.y * self.scale));
             glDrawArrays(5, 0, 4);
         }
-        glVertexAttribPointer(0, 3, 0x1406, 0, 0, QUAD.as_ptr().cast());
-        glUniform1f(loc(id, "mode"), 2.);
-        let time = e.time();
+        glUniform1f(u.mode, 2.);
         for node in e.scene.nodes.iter().filter(|n| n.visible) {
             let p = node.sampled(time);
             let strength = 0.62 / (1. + (p.pos.y - p.scale.y * 0.5).max(0.));
-            glUniform1f(loc(id, "pixel"), strength);
             let plane = Mat4::from_translation(Vec3::new(p.pos.x, 0., p.pos.z))
                 * Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2)
                 * Mat4::from_scale(Vec3::new(p.scale.x * 1.32, p.scale.z * 1.32, 1.));
-            matrix(id, "transform", vp * plane);
+            let shadow = vp * plane;
+            if !Bounds::QUAD.visible(shadow) {
+                continue;
+            }
+            glUniform1f(u.pixel, strength);
+            matrix(u.transform, shadow);
             glDrawArrays(5, 0, 4);
         }
     }
-    unsafe fn objects(&self, e: &Editor) {
-        let id = self.mesh;
-        let cam = e.scene.camera;
-        glUseProgram(id);
+    unsafe fn objects(&mut self, e: &Editor, vp: Mat4, time: Option<f32>) {
+        let u = &self.uniforms;
+        glUseProgram(self.mesh);
         glEnable(0x0b71);
         glEnableVertexAttribArray(1);
-        let eye = cam.eye();
-        glUniform3f(loc(id, "eye"), eye.x, eye.y, eye.z);
-        matrix(id, "vp", cam.vp(self.size));
-        let time = e.time();
+        let eye = e.scene.camera.eye();
+        glUniform3f(u.eye, eye.x, eye.y, eye.z);
+        matrix(u.vp, vp);
+        let mut bound = None;
+        let mut culling = false;
         for (i, n) in e.scene.nodes.iter().enumerate().filter(|(_, n)| n.visible) {
-            let geo = n.mesh();
             let model = n.sampled(time).matrix();
-            glVertexAttribPointer(
-                0,
-                3,
-                0x1406,
-                0,
-                size_of::<Vec3>() as i32,
-                geo.points.as_ptr().cast(),
-            );
-            glVertexAttribPointer(
-                1,
-                3,
-                0x1406,
-                0,
-                size_of::<Vec3>() as i32,
-                geo.normals.as_ptr().cast(),
-            );
-            matrix(id, "normalMat", model.inverse().transpose());
-            if e.scene.selected == Some(i) && time.is_none() {
+            let selected = e.scene.selected == Some(i) && time.is_none();
+            let outline = if selected {
+                model * Mat4::from_scale(Vec3::splat(1.026))
+            } else {
+                model
+            };
+            let geo = n.mesh();
+            let clip = vp * model;
+            // A sculpted mesh can be asymmetric. Don't reject a visible outline.
+            if !(geo.bounds.visible(clip) || selected && geo.bounds.visible(vp * outline)) {
+                continue;
+            }
+            let indices = if n.sculpt.is_some() {
+                bound = None;
+                self.edits[i].bind(n)
+            } else {
+                match bound {
+                    Some((shape, indices)) if shape == n.shape => indices,
+                    _ => {
+                        let indices = self.primitives[n.shape as usize].bind(n);
+                        bound = Some((n.shape, indices));
+                        indices
+                    }
+                }
+            };
+            let count = geo.indices.len() as i32;
+            matrix(u.normal, model.inverse().transpose());
+            if selected {
                 glEnable(0x0b44);
                 glCullFace(0x0404);
-                matrix(id, "model", model * Mat4::from_scale(Vec3::splat(1.026)));
-                glUniform1f(loc(id, "gloss"), -1.);
-                tint(id, rgba(0x64e2ff, 1.));
-                glDrawElements(
-                    4,
-                    geo.indices.len() as i32,
-                    0x1403,
-                    geo.indices.as_ptr().cast(),
-                );
-                glDisable(0x0b44);
+                matrix(u.model, outline);
+                glUniform1f(u.gloss, -1.);
+                glUniform4fv(u.color, 1, rgba(0x64e2ff, 1.).as_ptr());
+                glDrawElements(4, count, 0x1403, indices);
+                glCullFace(0x0405);
+                culling = true;
             }
-            matrix(id, "model", model);
-            tint(id, rgba(COLORS[n.color], 1.));
-            glUniform1f(loc(id, "gloss"), if n.gloss { 1. } else { 0. });
-            glDrawElements(
-                4,
-                geo.indices.len() as i32,
-                0x1403,
-                geo.indices.as_ptr().cast(),
-            );
+            // All generated primitives except the plane are closed with outward
+            // winding. Keep two-sided shading for sculpts and close-ups.
+            let solid =
+                n.sculpt.is_none() && n.shape != Shape::Plane && geo.bounds.beyond_near(clip);
+            if solid != culling {
+                if solid {
+                    glEnable(0x0b44);
+                } else {
+                    glDisable(0x0b44);
+                }
+                culling = solid;
+            }
+            matrix(u.model, model);
+            glUniform4fv(u.color, 1, rgba(COLORS[n.color], 1.).as_ptr());
+            glUniform1f(u.gloss, if n.gloss { 1. } else { 0. });
+            glDrawElements(4, count, 0x1403, indices);
         }
+        glDisable(0x0b44);
     }
     #[cfg(not(target_os = "android"))]
     pub fn screenshot(&self, w: i32, h: i32) -> Vec<u8> {

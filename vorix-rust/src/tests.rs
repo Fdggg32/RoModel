@@ -3,7 +3,7 @@ use crate::{
     mesh::*,
     scene::*,
 };
-use glam::Vec2;
+use glam::{Vec2, Vec3};
 use std::fs;
 
 fn editor(case: &str) -> Editor {
@@ -215,5 +215,152 @@ fn fps_badge_handles_taps_without_mutating_the_scene_or_stopping_playback() {
         assert_eq!(e.scene.obj(), before);
         assert!(e.undo.is_empty());
         assert_eq!(e.play, time);
+    }
+}
+
+#[test]
+fn bounds_preserve_hits_for_edges_flat_and_deformed_geometry() {
+    for shape in SHAPES {
+        let base = shape.geometry();
+        let mut points = base.points.clone();
+        points[0].x = 1.8;
+        let sculpted = base.deformed(points);
+        for m in [base, &sculpted] {
+            for axis in [Vec3::X, Vec3::Y, Vec3::Z] {
+                for &p in m.points.iter().step_by(47) {
+                    let origin = p + axis * 2.3;
+                    let dir = axis * -0.7;
+                    let exact = m.triangles(origin, dir);
+                    assert_eq!(m.intersect(origin, dir), exact, "{shape:?}");
+                    if let Some(t) = exact {
+                        assert_eq!(m.intersect_before(origin, dir, t), exact);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn picking_matches_full_scan_with_non_uniform_scale_and_rotation() {
+    let mut s = Scene::demo();
+    for (i, n) in s.nodes.iter_mut().enumerate() {
+        n.pose.scale = Vec3::new(0.1 + i as f32, 1.7, 0.83);
+        n.pose.rot = Vec3::new(0.14, 0.52 * i as f32, 0.22);
+    }
+    let size = Vec2::new(800., 366.);
+    for x in (0..800).step_by(37) {
+        for y in (0..366).step_by(31) {
+            let p = Vec2::new(x as f32, y as f32);
+            let exact = s
+                .nodes
+                .iter()
+                .enumerate()
+                .filter_map(|(i, n)| {
+                    let inv = n.pose.matrix().inverse();
+                    let o = inv.transform_point3(s.camera.eye());
+                    let d = inv.transform_vector3(s.camera.ray(size, p));
+                    n.mesh().triangles(o, d).map(|t| (i, t, o + d * t))
+                })
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(i, _, p)| (i, p));
+            assert_eq!(s.pick(size, p), exact);
+        }
+    }
+}
+
+#[test]
+fn culling_keeps_near_plane_intersections_and_partially_visible_meshes() {
+    use glam::Mat4;
+    let b = Shape::Cube.geometry().bounds;
+    assert!(b.visible(Mat4::IDENTITY));
+    assert!(b.visible(Mat4::from_translation(Vec3::X * 1.5)));
+    assert!(!b.visible(Mat4::from_translation(Vec3::X * 1.6)));
+    assert!(Bounds::QUAD.visible(Mat4::from_scale(Vec3::splat(4.))));
+    let projection = Mat4::perspective_rh_gl(0.78, 2., 0.04, 250.);
+    assert!(b.visible(projection));
+    assert!(!b.beyond_near(projection));
+    assert!(!b.beyond_near(projection * Mat4::from_translation(-Vec3::Z * 0.53)));
+    assert!(b.beyond_near(projection * Mat4::from_translation(-Vec3::Z * 2.)));
+    assert!(b.visible(projection * Mat4::from_translation(-Vec3::Z * 2.)));
+    assert!(!b.visible(projection * Mat4::from_translation(Vec3::Z * 2.)));
+}
+
+#[test]
+fn sculpt_detaches_before_writing_and_undo_keeps_shared_geometry() {
+    use std::sync::Arc;
+    let mut e = editor("sculpt-copy");
+    let size = Vec2::new(808., 366.);
+    e.act(Use(Tool::Sculpt));
+    e.start(size / 2., size, None);
+    e.end(size / 2., size, None);
+    let before = e.scene.obj();
+    let snapshot = e.scene.active().unwrap().sculpt.clone().unwrap();
+    let i = e.scene.selected.unwrap();
+    e.act(Copy);
+    let duplicate = e.scene.selected.unwrap();
+    e.act(Use(Tool::Sculpt));
+    let old_count = e.undo.len();
+    e.start(size / 2., size, None);
+    for dx in [6., 10., 14.] {
+        e.motion(size / 2. + Vec2::X * dx, size);
+    }
+    e.end(size / 2. + Vec2::X * 14., size, None);
+    assert_eq!(e.undo.len(), old_count + 1);
+    let edited = e.scene.nodes[i].sculpt.as_ref().unwrap();
+    assert!(!Arc::ptr_eq(edited, &snapshot));
+    assert!(Arc::ptr_eq(&edited.indices, &snapshot.indices));
+    assert!(Arc::ptr_eq(
+        e.scene.nodes[duplicate].sculpt.as_ref().unwrap(),
+        &snapshot
+    ));
+    let after = e.scene.obj();
+    e.act(Undo);
+    e.act(Undo);
+    assert_eq!(e.scene.obj(), before);
+    e.act(Redo);
+    e.act(Redo);
+    assert_eq!(e.scene.obj(), after);
+}
+
+#[test]
+fn unchanged_selection_stays_clean_and_changes_still_persist() {
+    let mut e = editor("clean-selection");
+    let size = Vec2::new(804., 366.);
+    e.act(Use(Tool::Move));
+    for _ in 0..3 {
+        e.start(size / 2., size, None);
+        e.end(size / 2., size, None);
+    }
+    let dir = std::env::temp_dir().join(format!(
+        "vorix-tests-{}-clean-selection",
+        std::process::id()
+    ));
+    assert!(!dir.join("studio-1.json").exists());
+    e.act(Select(2));
+    e.act(Select(2));
+    e.flush(false);
+    assert_eq!(Editor::new(dir).scene.selected, Some(2));
+}
+
+#[test]
+fn generated_solid_faces_point_outwards() {
+    for shape in SHAPES {
+        if shape == Shape::Plane {
+            continue;
+        }
+        let geo = shape.geometry();
+        for tri in geo.indices.chunks_exact(3) {
+            let a = geo.points[tri[0] as usize];
+            let b = geo.points[tri[1] as usize];
+            let c = geo.points[tri[2] as usize];
+            let center = (a + b + c) / 3.;
+            let inner = if shape == Shape::Ring {
+                Vec3::new(center.x, 0., center.z).normalize() * 0.55
+            } else {
+                Vec3::ZERO
+            };
+            assert!((b - a).cross(c - a).dot(center - inner) > 0., "{shape:?}");
+        }
     }
 }
