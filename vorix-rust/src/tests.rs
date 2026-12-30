@@ -195,3 +195,25 @@ fn pinch_never_leaves_a_pointer_dragging_the_object() {
     e.motion(size / 2. + Vec2::splat(10.), size);
     assert_eq!(e.scene.active().unwrap().pose, p);
 }
+#[test]
+fn fps_badge_handles_taps_without_mutating_the_scene_or_stopping_playback() {
+    use crate::ui::{hit, Atlas, Ui};
+    let atlas = Atlas::read();
+    let mut e = editor("fps");
+    let size = Vec2::new(366. * 1536. / 698., 366.);
+    let p = Vec2::new(60., 170.);
+    let before = e.scene.obj();
+    e.play = Some(std::time::Instant::now());
+    let time = e.play;
+    for on in [true, false] {
+        let ui = Ui::build(&e, size, &atlas);
+        let button = hit(&ui.hits, p);
+        assert!(button == Some(Measure));
+        e.start(p, size, button);
+        e.end(p, size, button);
+        assert_eq!(e.fps.continuous(), on);
+        assert_eq!(e.scene.obj(), before);
+        assert!(e.undo.is_empty());
+        assert_eq!(e.play, time);
+    }
+}

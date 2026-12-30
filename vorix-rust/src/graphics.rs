@@ -29,6 +29,8 @@ extern "C" {
     fn eglDestroyContext(d: Handle, ctx: Handle) -> u32;
     fn eglDestroySurface(d: Handle, s: Handle) -> u32;
     fn eglSwapBuffers(d: Handle, s: Handle) -> u32;
+    #[cfg(target_os = "android")]
+    fn eglSwapInterval(d: Handle, interval: i32) -> u32;
     fn eglQuerySurface(d: Handle, s: Handle, key: i32, val: *mut i32) -> u32;
     fn eglTerminate(d: Handle) -> u32;
     fn eglGetError() -> i32;
@@ -311,6 +313,8 @@ impl Context {
         {
             return Err(format!("EGL surface failed: {:#x}", eglGetError()));
         }
+        #[cfg(target_os = "android")]
+        eglSwapInterval(d, 1);
         Ok(ctx)
     }
 }

@@ -24,6 +24,7 @@ pub enum Panel {
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Action {
+    Measure,
     Nothing,
     Open(Panel),
     Use(Tool),
@@ -64,6 +65,7 @@ struct Drag {
     edit: bool,
 }
 pub struct Editor {
+    pub fps: crate::fps::Meter,
     pub scene: Scene,
     pub panel: Panel,
     pub tool: Tool,
@@ -91,6 +93,7 @@ impl Editor {
             .filter(|n| *n < 3)
             .unwrap_or(0);
         let mut e = Self {
+            fps: Default::default(),
             scene: Scene::demo(),
             panel: Panel::Closed,
             tool: Tool::Orbit,
@@ -181,10 +184,18 @@ impl Editor {
     }
     pub fn act(&mut self, a: Action) {
         use Action::*;
-        if a != Play && a != Open(Panel::Closed) {
+        if a != Measure && a != Play && a != Open(Panel::Closed) {
             self.play = None;
         }
         match a {
+            Measure => {
+                let measuring = self.fps.toggle(Instant::now());
+                self.note(if measuring {
+                    "قياس مباشر لمدة ١٠ ثوانٍ"
+                } else {
+                    "توقف القياس"
+                });
+            }
             Nothing => (),
             Open(p) => {
                 self.page = 0;

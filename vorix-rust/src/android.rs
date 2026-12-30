@@ -14,7 +14,11 @@ use jni::{
     objects::{JObject, JValue},
     JavaVM,
 };
-use std::{io::Write, os::fd::FromRawFd, time::Duration};
+use std::{
+    io::Write,
+    os::fd::FromRawFd,
+    time::{Duration, Instant},
+};
 
 fn export(app: &AndroidApp, bytes: &[u8]) -> JResult<()> {
     // These handles are borrowed for the duration of android_main, and never deleted by us.
@@ -116,18 +120,29 @@ fn android_main(app: AndroidApp) {
     let mut resumed = false;
     let mut exiting = false;
     let mut redraw = true;
+    let mut first_frame = true;
     while !exiting {
-        let timeout = if resumed && renderer.is_some() && e.play.is_some() {
-            Some(Duration::from_millis(16))
+        let now = Instant::now();
+        let message_timeout = e.message.map(|(_, start)| {
+            Duration::from_millis(1600).saturating_sub(now.duration_since(start))
+        });
+        let frame_timeout = if resumed && renderer.is_some() {
+            if e.play.is_some() && !e.fps.continuous() {
+                Some(Duration::from_millis(16))
+            } else {
+                e.fps.timeout(now)
+            }
         } else {
-            e.message
-                .map(|(_, start)| Duration::from_millis(1600).saturating_sub(start.elapsed()))
+            None
         };
+        // Sleep when nothing needs to be drawn. Timed sampling uses the EGL swap interval.
+        let timeout = frame_timeout.into_iter().chain(message_timeout).min();
         app.poll_events(timeout, |event| {
             if let PollEvent::Main(ev) = event {
                 redraw = true;
                 match ev {
                     MainEvent::InitWindow { .. } => {
+                        e.fps.reset();
                         renderer.take();
                         if let Some(win) = app.native_window() {
                             // The current window remains valid until TerminateWindow.
@@ -139,16 +154,21 @@ fn android_main(app: AndroidApp) {
                         }
                     }
                     MainEvent::TerminateWindow { .. } => {
+                        e.fps.reset();
                         e.cancel();
                         renderer.take();
                     }
                     MainEvent::Resume { .. } => resumed = true,
                     MainEvent::Pause | MainEvent::Stop => {
+                        e.fps.reset();
                         e.cancel();
                         resumed = false;
                         e.play = None;
                     }
-                    MainEvent::LostFocus => e.cancel(),
+                    MainEvent::LostFocus => {
+                        e.cancel();
+                        e.fps.reset();
+                    }
                     MainEvent::Destroy => {
                         e.cancel();
                         renderer.take();
@@ -181,11 +201,21 @@ fn android_main(app: AndroidApp) {
             e.message = None;
             redraw = true
         }
-        if resumed && (redraw || e.play.is_some()) {
+        let paint_badge = e.fps.expire(Instant::now(), e.play.is_some());
+        let draw_scene = redraw || e.play.is_some() || e.fps.continuous();
+        if resumed && (draw_scene || paint_badge) {
             if let Some(gl) = renderer.as_mut() {
                 let rect = app.content_rect();
                 if !gl.frame(&e, Some([rect.left, rect.top, rect.right, rect.bottom])) {
                     renderer.take();
+                    e.fps.reset();
+                } else if draw_scene {
+                    let completed = Instant::now();
+                    if first_frame {
+                        first_frame = false;
+                        e.fps.startup(completed);
+                    }
+                    e.fps.swapped(completed);
                 }
             }
             redraw = false;

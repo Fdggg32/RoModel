@@ -391,6 +391,50 @@ impl<'a> Ui<'a> {
         ui.draw(e);
         ui
     }
+    fn fps_badge(&mut self, e: &Editor) {
+        let badge = Rect(12., 151., 109., 49.);
+        self.panel(badge);
+        self.hits.push((badge, Measure));
+        let lit = e.fps.live();
+        let accent = if lit { 0x65ecbc } else { DIM };
+        self.disk(vec2(24., 166.), 3.2, accent);
+        self.label(vec2(45., 166.), "FPS", 12.5, WHITE);
+        if let Some(r) = e.fps.reading() {
+            let value = format!("{:.0}", r.fps);
+            self.number(
+                vec2(89., 166.),
+                &value,
+                if value.len() < 4 { 20. } else { 15. },
+                accent,
+            );
+            self.label(
+                vec2(38., 186.),
+                if lit { "مباشر" } else { "آخر قياس" },
+                10.8,
+                DIM,
+            );
+            let frame = if r.millis >= 100. {
+                format!("{:.0}", r.millis)
+            } else {
+                format!("{:.1}", r.millis)
+            };
+            self.number(vec2(83., 186.), &frame, 10.8, WHITE);
+            self.label(vec2(107., 186.), "ms", 9.5, DIM);
+        } else {
+            self.number(vec2(89., 166.), "--", 18., accent);
+            self.label(
+                vec2(66., 186.),
+                if lit {
+                    "جار القياس"
+                } else {
+                    "اضغط للقياس"
+                },
+                11.,
+                DIM,
+            );
+        }
+    }
+
     fn draw(&mut self, e: &Editor) {
         let (w, h) = (self.size.x, self.size.y);
         let center = w / 2.;
@@ -504,6 +548,7 @@ impl<'a> Ui<'a> {
             self.label(end, ["X", "Y", "Z"][i], 10., PANEL);
         }
         self.disk(c, 3., WHITE);
+        self.fps_badge(e);
         self.panel(Rect(12., h - 57., 49., 45.));
         self.icon_btn(Rect(12., h - 57., 49., 45.), Focus, "focus", ICE);
         let by = h - 63.;
