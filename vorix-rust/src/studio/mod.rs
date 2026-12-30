@@ -17,8 +17,8 @@ use std::{
     sync::{Arc, Weak},
 };
 
-pub(crate) const VERTEX_BYTES: usize = 1024 * 24;
-pub(crate) const SLOT_BYTES: usize = VERTEX_BYTES + 6144 * 2;
+pub(crate) const VERTEX_BYTES: usize = crate::model::DRAW_POINTS * 24;
+pub(crate) const SLOT_BYTES: usize = VERTEX_BYTES + crate::model::MAX_INDICES * 2;
 const SLOTS: usize = MAX + SHAPES.len();
 pub(crate) const UI_OFFSET: usize = SLOT_BYTES * SLOTS;
 pub(crate) const CAPACITY: usize = UI_OFFSET + 512 * 1024;
@@ -79,6 +79,7 @@ pub(crate) trait Driver {
 struct Slot {
     shape: Option<Shape>,
     source: Weak<Mesh>,
+    indices: Weak<Vec<u16>>,
 }
 pub struct Studio {
     driver: Box<dyn Driver>,
@@ -146,7 +147,8 @@ impl Studio {
     }
     fn upload(&mut self, slot: usize, node: &Node) -> Result<bool, String> {
         let prev = &mut self.slots[slot];
-        let topology = prev.shape != Some(node.shape);
+        let topology = prev.shape != Some(node.shape)
+            || prev.indices.as_ptr() != Arc::as_ptr(&node.mesh().indices);
         if !topology
             && node
                 .sculpt
@@ -156,8 +158,8 @@ impl Studio {
             return Ok(false);
         }
         let geo = node.mesh();
-        if geo.points.len() > 1024
-            || geo.indices.len() > 6144
+        if geo.points.len() > crate::model::DRAW_POINTS
+            || geo.indices.len() > crate::model::MAX_INDICES
             || geo.normals.len() != geo.points.len()
         {
             return Err("unsupported mesh".into());
@@ -172,6 +174,7 @@ impl Studio {
         );
         self.driver.write(offset, unsafe { bytes(&self.staging) });
         if topology {
+            prev.indices = Arc::downgrade(&geo.indices);
             self.driver
                 .write(offset + VERTEX_BYTES, unsafe { bytes(&geo.indices[..]) });
         }
@@ -226,7 +229,7 @@ impl Studio {
             };
             let mesh = node.mesh();
             let clip = vp * model;
-            let selected = e.scene.selected == Some(i) && time.is_none();
+            let selected = e.edit.is_none() && e.scene.selected == Some(i) && time.is_none();
             let outline = selected.then(|| model * Mat4::from_scale(Vec3::splat(1.026)));
             let visible =
                 mesh.bounds.visible(clip) || outline.is_some_and(|o| mesh.bounds.visible(vp * o));

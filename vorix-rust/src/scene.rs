@@ -282,24 +282,39 @@ impl Scene {
             let model = node.pose.matrix();
             let mesh = node.mesh();
             writeln!(text, "o {:?}_{}", node.shape, i + 1)?;
-            for p in &mesh.points {
+            // Export welded corners, including new faces. The GPU duplicates
+            // some positions solely to shade the two sides of a crease.
+            let points = mesh.model.as_ref().map_or(&mesh.points, |c| &c.points);
+            for p in points {
                 let v = model.transform_point3(*p);
                 writeln!(text, "v {:.6} {:.6} {:.6}", v.x, v.y, v.z)?;
             }
-            for t in mesh.indices.chunks_exact(3) {
-                writeln!(
-                    text,
-                    "f {} {} {}",
-                    base + t[0] as usize,
-                    base + t[1] as usize,
-                    base + t[2] as usize
-                )?;
+            if let Some(cage) = &mesh.model {
+                for [a, b, c] in cage.faces.iter().flat_map(|f| f.tris()) {
+                    writeln!(
+                        text,
+                        "f {} {} {}",
+                        base + a as usize,
+                        base + b as usize,
+                        base + c as usize
+                    )?;
+                }
+            } else {
+                for t in mesh.indices.chunks_exact(3) {
+                    writeln!(
+                        text,
+                        "f {} {} {}",
+                        base + t[0] as usize,
+                        base + t[1] as usize,
+                        base + t[2] as usize
+                    )?;
+                }
             }
-            base += mesh.points.len();
+            base += points.len();
         }
         text.flush()
     }
-    fn validate(&mut self) -> Result<(), String> {
+    fn validate(&mut self, version: u32) -> Result<(), String> {
         let c = self.camera;
         if self.nodes.len() > MAX
             || self.selected.is_some_and(|i| i >= self.nodes.len())
@@ -322,6 +337,13 @@ impl Scene {
                 return Err("invalid transform".into());
             }
             if let Some(s) = n.sculpt.take() {
+                if let Some(control) = &s.model {
+                    if version != 2 || !s.points.is_empty() {
+                        return Err("unexpected control data".into());
+                    }
+                    n.sculpt = Some(Arc::new(control.mesh()?));
+                    continue;
+                }
                 let base = n.shape.geometry();
                 if s.points.len() != base.points.len()
                     || s.points
@@ -343,7 +365,14 @@ struct FileData<T = Scene> {
     scene: T,
 }
 pub(crate) fn encode(scene: &Scene) -> io::Result<Vec<u8>> {
-    Ok(serde_json::to_vec(&FileData { version: 1, scene })?)
+    let edited = scene
+        .nodes
+        .iter()
+        .any(|n| n.sculpt.as_ref().is_some_and(|m| m.model.is_some()));
+    Ok(serde_json::to_vec(&FileData {
+        version: if edited { 2 } else { 1 },
+        scene,
+    })?)
 }
 
 pub(crate) fn decode(data: &[u8]) -> io::Result<Scene> {
@@ -355,7 +384,7 @@ pub(crate) fn decode(data: &[u8]) -> io::Result<Scene> {
             struct Header {
                 version: u32,
             }
-            if serde_json::from_slice::<Header>(data).is_ok_and(|h| h.version != 1) {
+            if serde_json::from_slice::<Header>(data).is_ok_and(|h| !matches!(h.version, 1 | 2)) {
                 return Err(io::Error::new(
                     io::ErrorKind::Unsupported,
                     "unsupported format",
@@ -364,7 +393,7 @@ pub(crate) fn decode(data: &[u8]) -> io::Result<Scene> {
             return Err(io::Error::new(io::ErrorKind::InvalidData, e));
         }
     };
-    if state.version != 1 {
+    if !matches!(state.version, 1 | 2) {
         return Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "unsupported format",
@@ -372,7 +401,7 @@ pub(crate) fn decode(data: &[u8]) -> io::Result<Scene> {
     }
     state
         .scene
-        .validate()
+        .validate(state.version)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     Ok(state.scene)
 }

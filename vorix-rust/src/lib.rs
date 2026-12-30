@@ -7,6 +7,7 @@ pub mod fps;
 pub mod graphics;
 pub mod jobs;
 pub mod mesh;
+pub mod model;
 pub mod performance;
 pub mod scene;
 mod storage;

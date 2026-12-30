@@ -1,5 +1,7 @@
+mod components;
 use crate::display::{Api, Display};
 use crate::mesh::Shape;
+use crate::model::{Mode, Operation};
 use crate::performance::{Settings, LIMITS};
 use crate::scene::*;
 use crate::storage::{self, Revision};
@@ -30,6 +32,10 @@ pub enum Panel {
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Action {
+    ToggleEdit,
+    Component(Mode),
+    Model(Operation),
+    MirrorDrag,
     Measure,
     Driver(Api),
     Quality(u8),
@@ -79,6 +85,7 @@ struct Drag {
     edit: bool,
 }
 pub struct Editor {
+    pub(crate) edit: Option<components::Edit>,
     pub fps: crate::fps::Meter,
     pub scene: Scene,
     pub panel: Panel,
@@ -113,6 +120,7 @@ impl Editor {
             .filter(|n| *n < 3)
             .unwrap_or(0);
         let mut e = Self {
+            edit: None,
             fps: Default::default(),
             scene: Scene::default(),
             panel: Panel::Closed,
@@ -183,6 +191,7 @@ impl Editor {
                 return;
             }
         };
+        self.edit = None;
         self.scene = scene;
         self.revision = revision;
         self.message = None;
@@ -338,7 +347,39 @@ impl Editor {
         ) {
             self.play = None;
         }
+        if self.edit.is_some()
+            && matches!(
+                a,
+                Use(_)
+                    | Add(_)
+                    | Copy
+                    | Delete
+                    | Select(_)
+                    | Visibility(_)
+                    | Play
+                    | Open(
+                        Panel::Layers
+                            | Panel::Projects
+                            | Panel::Palette
+                            | Panel::Motion
+                            | Panel::Add
+                    )
+            )
+        {
+            self.edit = None;
+        }
         match a {
+            ToggleEdit => {
+                if self.edit.take().is_none() {
+                    self.begin_edit()
+                } else {
+                    self.tool = Tool::Orbit;
+                    self.axis = 3;
+                    self.message = None;
+                }
+            }
+            Component(_) | Model(_) | MirrorDrag => self.edit_action(a),
+            Step(_) if self.edit.is_some() => self.edit_action(a),
             Driver(_) | Quality(_) | Lighting(_) | ToggleReflection => {
                 let mut next = self.display;
                 match a {
@@ -460,6 +501,8 @@ impl Editor {
                 if let Some(mut s) = from.pop() {
                     s.camera = self.scene.camera;
                     to.push(std::mem::replace(&mut self.scene, s));
+                    self.reset_control();
+                    self.message = None;
                     self.dirty = true;
                     self.panel = Panel::Closed
                 }
@@ -642,7 +685,14 @@ impl Editor {
             self.play = None
         }
         let mut edit = false;
-        if let Some(Action::Handle(i)) = button {
+        if self.edit.is_some() && button.is_none() {
+            let part = self.part_at(size, p);
+            if part.is_some() {
+                self.edit.as_mut().unwrap().part = part;
+            }
+            self.message = None;
+            edit = part.is_some();
+        } else if let Some(Action::Handle(i)) = button {
             if i >= 3
                 || self.scene.active().is_none()
                 || self.play.is_some()
@@ -693,7 +743,9 @@ impl Editor {
         d.moved = true;
         let delta = p - d.last;
         if d.edit {
-            if self.tool == Tool::Sculpt {
+            if self.edit.is_some() {
+                self.drag_part(delta, size.y, &mut d.recorded);
+            } else if self.tool == Tool::Sculpt {
                 if delta.length() < 2. {
                     return;
                 }
@@ -745,6 +797,11 @@ impl Editor {
             if !d.moved && d.start.distance(p) < 12. && d.button == button {
                 if let Some(a) = button {
                     self.act(a)
+                } else if let Some(edit) = &mut self.edit {
+                    // Orbiting over the background preserves the component.
+                    if !d.edit {
+                        edit.part = None;
+                    }
                 } else if self.tool == Tool::Sculpt && d.edit {
                     let mut recorded = false;
                     self.sculpt(p, size, &mut recorded);

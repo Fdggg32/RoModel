@@ -300,6 +300,7 @@ struct Geometry {
     buffers: [u32; 3],
     shape: Option<Shape>,
     source: Weak<Mesh>,
+    indices: Weak<Vec<u16>>,
     failed: bool,
 }
 impl Geometry {
@@ -326,8 +327,9 @@ impl Geometry {
                     usage,
                 );
             }
-            // Sculpting never changes the topology.
-            if !same_shape {
+            // A cut/undo can change the indices without changing the primitive.
+            if !same_shape || self.indices.as_ptr() != Arc::as_ptr(&mesh.indices) {
+                self.indices = Arc::downgrade(&mesh.indices);
                 glBindBuffer(ELEMENTS, self.buffers[2]);
                 glBufferData(
                     ELEMENTS,
@@ -696,7 +698,7 @@ impl Renderer {
         let mut culling = false;
         for (i, n) in e.scene.nodes.iter().enumerate().filter(|(_, n)| n.visible) {
             let model = n.sampled(time).matrix();
-            let selected = e.scene.selected == Some(i) && time.is_none();
+            let selected = e.edit.is_none() && e.scene.selected == Some(i) && time.is_none();
             let outline = if selected {
                 model * Mat4::from_scale(Vec3::splat(1.026))
             } else {

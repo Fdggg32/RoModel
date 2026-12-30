@@ -1,3 +1,4 @@
+mod model;
 use crate::{
     display::Api,
     editor::{Action, Action::*, Editor, Panel, Tool},
@@ -935,6 +936,10 @@ impl<'a> Ui<'a> {
         self.fps_badge(e);
         self.panel(Rect(12., h - 57., 49., 45.));
         self.icon_btn(Rect(12., h - 57., 49., 45.), Focus, "focus", ICE);
+        if active.is_some() && e.play.is_none() {
+            self.panel(Rect(66., h - 57., 70., 45.));
+            self.btn(Rect(68., h - 55., 66., 41.), ToggleEdit, "تعديل", true);
+        }
         let by = h - 63.;
         if let Some(n) = active {
             let adjust = matches!(e.tool, Tool::Move | Tool::Rotate | Tool::Scale);
@@ -998,7 +1003,9 @@ impl<'a> Ui<'a> {
 
     fn draw(&mut self, e: &Editor) {
         let (w, h) = (self.size.x, self.size.y);
-        if e.panel == Panel::Graphics {
+        if e.edit.is_some() && e.scene.active().is_some() {
+            self.edit_controls(e);
+        } else if e.panel == Panel::Graphics {
             // Leave only the live preview and performance shortcuts visible.
             self.dialog(e);
             self.fps_badge(e);

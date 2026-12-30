@@ -2,6 +2,17 @@
 
 A separate Rust editor module. It has its own Android application ID, private projects, and release artifact. The existing app and its data are independent. The only shared project configuration is module inclusion in the root settings.
 
+## تعديل المجسمات في النسخة 0.4.0
+
+- حدّد مكعبًا واضغط **تعديل** أسفل اليسار، ثم اختر **أوجه** أو **حواف** أو **رؤوس**. المس الجزء المطلوب ليتلوّن بالذهبي. يعرض العدّاد السفلي عدد الرؤوس والأوجه.
+- اسحب الجزء لتحريكه، أو اختر محورًا واستخدم الزرين **+** و **−** لخطوات قدرها ٠٫١. في الوضع الحر يتحرك الوجه بالزرين في اتجاه العمود عليه. اسحب في الفراغ لتدوير الكاميرا، والمس الفراغ لإلغاء تحديد الجزء.
+- اختر وجهًا ثم **بثق** لتمديده أو **إطار داخلي** لتصغيره ضمن حدوده. يشطف زر **شطف** محيط الوجه بخطوة واحدة. يبقى الوجه الجديد محددًا لتكرار العملية أو تعديل الارتفاع.
+- اختر حافة واضغط **قطع حلقي** لشطر صف الأوجه الرباعية المارة بها. يتوقف القطع عند الحدود المفتوحة، ويُرفض إن وصل إلى وجه مثلث.
+- يضيف **تقسيم** تفاصيل إلى الشبكة كاملة مع إبقاء مواضع الرؤوس القديمة. يفيد ذلك قبل نحت وجه كبير. يطبّق **تنعيم** خطوة Catmull-Clark على المجسم كله.
+- يعكس **عكس أفقي** المجسم حول محوره المحلي X. فعّل **تناظر** لتحريك الرؤوس المطابقة على الجهة الأخرى أثناء السحب أو استخدام الخطوات. يحتاج التناظر إلى وجود الطرف المقابل مسبقًا.
+- تراجع عن السحبة كاملة بزر واحد، واضغط **تم** للخروج. تُحفظ التعديلات تلقائيًا وتدخل في تصدير OBJ. لتجربة سريعة، ابثق وجهًا من مكعب جديد وتحقق من ارتفاع العدّاد من ٨ رؤوس و٦ أوجه إلى ١٢ رأسًا و١٠ أوجه، ثم تراجع وأعد العملية وافتح المشروع من جديد.
+- يمكن فتح المشاريع السابقة. يبقى تنسيق الحفظ القديم حتى تُعدل الشبكة فعليًا. عند حفظ أوجه جديدة يستخدم المشروع التنسيق الثاني الذي يتطلب إصدار 0.4.0 أو أحدث لفتحه. جرّب على مشروع منفصل إن كنت تحتاج إلى فتحه بإصدار سابق.
+
 ## محرك الرسومات في النسخة 0.3.0
 
 - اضغط **الرسومات** أسفل الأداء. يعرض السطر العلوي اسم المحرك الذي يعمل حاليًا. يبدأ الوضع التلقائي بـ OpenGL ES 3 ثم يجرّب GLES 2 عند تعذّر التشغيل. يتوفر Vulkan كخيار يدوي، ويعود التطبيق إلى المسار التلقائي إذا فشلت تهيئته. يمكن اختيار GLES 2 مباشرة لوضع التوافق.
@@ -37,7 +48,7 @@ A separate Rust editor module. It has its own Android application ID, private pr
 
 ## Scope
 
-Eight primitives, triangle picking, orbit/pan/zoom, object transforms, simple vertex sculpting, 12 colors, two finishes, two-pose previews, three save slots, 32 undo steps, up to 40 objects per scene. The on-demand GLES 3 and Vulkan backends share scene preparation and GLSL lighting. A cached directional depth map covers all visible casters, including those outside the camera. GLES 2 retains batched floor shadows. Advanced mesh editing, rigging, the full timeline, asset import and the original Filament pipeline are outside this prototype.
+Eight primitives, triangle picking, orbit/pan/zoom, object transforms, simple vertex sculpting, 12 colors, two finishes, two-pose previews, three save slots, 32 undo steps, up to 40 objects per scene. The on-demand GLES 3 and Vulkan backends share scene preparation and GLSL lighting. A cached directional depth map covers all visible casters, including those outside the camera. GLES 2 retains batched floor shadows. Edit mode supports one component at a time, face extrude/inset/chamfer, quad loop cuts, linear and Catmull-Clark subdivision, X reflection and paired movement. Limits per edited object are 1,024 welded vertices, 2,048 triangles and 4,096 draw vertices after splitting creases. Boolean operations, multi-selection, arbitrary edge bevels, rigging, the full timeline, asset import and the original Filament pipeline are outside this build.
 
 ## Build
 

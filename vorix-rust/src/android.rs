@@ -170,9 +170,14 @@ fn input(app: &AndroidApp, window: &Window, e: &mut Editor) {
             InputStatus::Handled
         }
         InputEvent::KeyEvent(k)
-            if k.key_code() == Keycode::Back && (e.panel != Panel::Closed || e.play.is_some()) =>
+            if k.key_code() == Keycode::Back
+                && (e.panel != Panel::Closed || e.play.is_some() || e.edit_mode().is_some()) =>
         {
             if k.action() == KeyAction::Up {
+                if e.panel == Panel::Closed && e.edit_mode().is_some() {
+                    e.cancel();
+                    e.act(crate::editor::Action::ToggleEdit);
+                }
                 e.panel = Panel::Closed;
                 e.play = None;
             }

@@ -1,3 +1,4 @@
+use crate::model::{Cage, Face};
 use glam::{vec3, Mat4, Vec3};
 use serde::{Deserialize, Serialize};
 use std::f32::consts::{PI, TAU};
@@ -40,7 +41,7 @@ impl Shape {
     }
     pub fn geometry(self) -> &'static Mesh {
         static BASE: [OnceLock<Mesh>; SHAPES.len()] = [const { OnceLock::new() }; SHAPES.len()];
-        BASE[self as usize].get_or_init(|| generate(self))
+        BASE[self as usize].get_or_init(|| generate(self, false))
     }
 }
 
@@ -135,9 +136,15 @@ impl Bounds {
     };
 }
 
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Mesh {
+    #[serde(default)]
     pub points: Vec<Vec3>,
+    #[serde(default)]
+    pub(crate) model: Option<Arc<Cage>>,
+    #[serde(skip)]
+    pub(crate) cells: Arc<Vec<Face>>,
     #[serde(skip)]
     pub indices: Arc<Vec<u16>>,
     #[serde(skip)]
@@ -145,7 +152,33 @@ pub struct Mesh {
     #[serde(skip)]
     pub normals: Vec<Vec3>,
 }
+// Render vertices on hard edges are split. Only write the compact, welded
+// control mesh, or just the points for legacy sculpted primitives.
+impl Serialize for Mesh {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let mut state = serializer.serialize_struct("Mesh", 1)?;
+        match &self.model {
+            Some(control) => state.serialize_field("model", control)?,
+            None => state.serialize_field("points", &self.points)?,
+        }
+        state.end()
+    }
+}
 impl Mesh {
+    // Record the patch cells before the drawing API splits them into triangles.
+    // Pole rows use only the surviving triangle.
+    fn quad(&mut self, a: usize, b: usize, c: usize, d: usize) {
+        let start = self.indices.len();
+        self.tri(a, b, c);
+        self.tri(a, c, d);
+        let face = match &self.indices[start..] {
+            [a, b, c] => Face::triangle(*a, *b, *c),
+            [a, b, c, _, _, d] => Face([*a, *b, *c, *d]),
+            _ => return,
+        };
+        Arc::make_mut(&mut self.cells).push(face);
+    }
     fn tri(&mut self, a: usize, b: usize, c: usize) {
         let p = &self.points;
         if (p[b] - p[a]).cross(p[c] - p[a]).length_squared() > 1e-14 {
@@ -161,8 +194,7 @@ impl Mesh {
                     .push(f(i as f32 / w as f32, j as f32 / h as f32));
                 if i > 0 && j > 0 {
                     let a = base + (j - 1) * (w + 1) + i - 1;
-                    self.tri(a, a + 1, a + w + 2);
-                    self.tri(a, a + w + 2, a + w + 1);
+                    self.quad(a, a + 1, a + w + 2, a + w + 1);
                 }
             }
         }
@@ -184,14 +216,13 @@ impl Mesh {
             if let Some(last) = ids.last() {
                 for i in 0..steps {
                     let k = (i + 1) % steps;
-                    self.tri(last[i], last[k], row[k]);
-                    self.tri(last[i], row[k], row[i]);
+                    self.quad(last[i], last[k], row[k], row[i]);
                 }
             }
             ids.push(row);
         }
     }
-    fn recalc(&mut self) {
+    pub(crate) fn recalc(&mut self) {
         self.bounds = Bounds::from_points(&self.points);
         self.normals.clear();
         self.normals.resize(self.points.len(), Vec3::ZERO);
@@ -210,6 +241,7 @@ impl Mesh {
         let mut changed = Self {
             points,
             indices: self.indices.clone(),
+            cells: self.cells.clone(),
             ..Self::default()
         };
         changed.recalc();
@@ -229,13 +261,37 @@ impl Mesh {
         dir.filter(|_| nearest.sqrt() < radius)
     }
     pub(crate) fn displace(&mut self, hit: Vec3, radius: f32, dir: Vec3, strength: f32) {
-        // One direction at seams keeps duplicated hard-edge corners welded.
-        for p in &mut self.points {
+        let brush = |p: &mut Vec3| {
             let w = (1. - p.distance(hit) / radius).clamp(0., 1.);
             if w > 0. {
                 *p = (*p + dir * (strength * w * w * (3. - 2. * w)))
                     .clamp(Vec3::splat(-4.), Vec3::splat(4.));
             }
+        };
+        if let Some(model) = &mut self.model {
+            // Validate on the welded vertices first. A brush dab that
+            // collapses a short edge must never produce an unreadable save.
+            let mut next = (**model).clone();
+            next.points.iter_mut().for_each(brush);
+            if next.validate().is_err() {
+                return;
+            }
+            if next.smooth {
+                self.points.clone_from(&next.points);
+            } else {
+                for (id, point) in next
+                    .faces
+                    .iter()
+                    .flat_map(|f| f.ids())
+                    .zip(&mut self.points)
+                {
+                    *point = next.points[*id as usize];
+                }
+            }
+            *model = Arc::new(next);
+        } else {
+            // One direction at seams keeps duplicated hard-edge corners welded.
+            self.points.iter_mut().for_each(brush);
         }
         self.recalc();
     }
@@ -280,16 +336,19 @@ impl Mesh {
     }
 }
 
-fn generate(shape: Shape) -> Mesh {
+pub(crate) fn generate(shape: Shape, control: bool) -> Mesh {
+    let slices = |n| if control { 1 } else { n };
     let mut m = Mesh::default();
     let (x, y, z) = (Vec3::X, Vec3::Y, Vec3::Z);
     match shape {
         Shape::Cube | Shape::Plane => {
             if shape == Shape::Plane {
-                m.patch(18, 18, |u, v| vec3(2. * u - 1., 0., 1. - 2. * v));
+                m.patch(slices(18), slices(18), |u, v| {
+                    vec3(2. * u - 1., 0., 1. - 2. * v)
+                });
             } else {
                 for (a, b) in [(x, y), (-x, y), (z, y), (-z, y), (x, -z), (x, z)] {
-                    m.patch(9, 9, |u, v| {
+                    m.patch(slices(9), slices(9), |u, v| {
                         a * (u - 0.5) + b * (v - 0.5) + a.cross(b) * 0.5
                     });
                 }
@@ -322,27 +381,26 @@ fn generate(shape: Shape) -> Mesh {
                     let b = ((i + 1) % w) * h + j;
                     let c = i * h + (j + 1) % h;
                     let d = ((i + 1) % w) * h + (j + 1) % h;
-                    m.tri(a, b, d);
-                    m.tri(a, d, c);
+                    m.quad(a, b, d, c);
                 }
             }
         }
         Shape::Pyramid => {
-            m.patch(8, 8, |u, v| vec3(u - 0.5, -0.5, v - 0.5));
+            m.patch(slices(8), slices(8), |u, v| vec3(u - 0.5, -0.5, v - 0.5));
             for (a, b) in [(x, z), (z, -x), (-x, -z), (-z, x)] {
-                m.patch(8, 8, |u, v| {
+                m.patch(slices(8), slices(8), |u, v| {
                     (a * (u - 0.5) + b * 0.5) * (1. - v) + y * (v - 0.5)
                 });
             }
         }
         Shape::Cylinder | Shape::Cone => {
             let cone = shape == Shape::Cone;
-            m.revolve(32, 5, |t| (t * 0.52, -0.55));
-            m.revolve(32, 10, |t| {
+            m.revolve(32, slices(5), |t| (t * 0.52, -0.55));
+            m.revolve(32, slices(10), |t| {
                 (if cone { 0.52 * (1. - t) } else { 0.52 }, 1.1 * t - 0.55)
             });
             if !cone {
-                m.revolve(32, 5, |t| ((1. - t) * 0.52, 0.55));
+                m.revolve(32, slices(5), |t| ((1. - t) * 0.52, 0.55));
             }
         }
     }

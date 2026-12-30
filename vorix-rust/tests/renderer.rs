@@ -85,3 +85,33 @@ fn closing_an_independent_context_keeps_the_first_surface_alive() {
     assert!(first == pixels(&mut gl, &e));
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+#[ignore = "requires a host EGL context"]
+fn compatibility_refreshes_indices_for_cuts_and_undo() {
+    use vorix::{editor::Action::*, model::Operation::*};
+    let root = std::env::temp_dir().join(format!("vorix-gl-topology-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let mut e = Editor::new(root.clone());
+    let mut gl = Renderer::offscreen(800, 400).unwrap();
+    e.act(ToggleEdit);
+    let initial = pixels(&mut gl, &e);
+    let size = gl.size;
+    let p = size / 2.;
+    e.start(p, size, None);
+    e.end(p, size, None);
+    e.act(Model(Extrude));
+    let after = pixels(&mut gl, &e);
+    assert!(after != initial);
+    e.act(Model(Split));
+    let dense = pixels(&mut gl, &e);
+    assert!(after != dense);
+    e.act(Undo);
+    assert!(dense != pixels(&mut gl, &e));
+    e.act(Redo);
+    assert!(dense == pixels(&mut gl, &e));
+    drop(gl);
+    let mut fresh = Renderer::offscreen(800, 400).unwrap();
+    assert!(dense == pixels(&mut fresh, &e));
+    fs::remove_dir_all(root).unwrap();
+}

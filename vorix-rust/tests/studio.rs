@@ -141,3 +141,37 @@ fn gles3_shadow_cache_sculpt_undo_and_saver() {
 fn vulkan_shadow_cache_sculpt_undo_and_saver() {
     check_scene(Api::Vulkan, "vk")
 }
+
+#[test]
+#[ignore = "requires GLES 3 and a Vulkan device"]
+fn topology_replacements_render_identically_after_undo_and_context_recreation() {
+    use vorix::{editor::Action::*, model::Operation::*};
+    for api in [Api::Gl3, Api::Vulkan] {
+        let (root, mut e) = scene(&format!("topology-{api:?}"));
+        e.active_api = api;
+        let mut s = Studio::offscreen(api, 800, 400, 1024).unwrap();
+        e.act(ToggleEdit);
+        let empty = render(&mut s, &e);
+        let size = s.size;
+        let p = size / 2.;
+        e.start(p, size, None);
+        e.end(p, size, None);
+        let highlighted = render(&mut s, &e);
+        assert!(changed(&empty, &highlighted) > 400);
+        e.act(Model(Extrude));
+        let extruded = render(&mut s, &e);
+        assert!(changed(&extruded, &highlighted) > 400);
+        e.act(Model(Subdivide));
+        let smooth = render(&mut s, &e);
+        assert!(changed(&smooth, &extruded) > 400);
+        e.act(Undo);
+        let raw = render(&mut s, &e);
+        assert!(changed(&raw, &smooth) > 400);
+        e.act(Redo);
+        assert!(smooth == render(&mut s, &e));
+        drop(s);
+        let mut fresh = Studio::offscreen(api, 800, 400, 1024).unwrap();
+        assert!(smooth == render(&mut fresh, &e));
+        fs::remove_dir_all(root).unwrap();
+    }
+}
