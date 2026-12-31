@@ -1,7 +1,38 @@
+use super::selection::{Task, Ticket};
 use super::*;
+use crate::model::{refine, remesh, SculptMesh};
 use crate::sculpt::{Brush, Stroke};
 
 impl Editor {
+    pub(super) fn start_remesh(&mut self) {
+        let (Some(id), Some(node)) = (self.scene.selected, self.scene.active()) else {
+            self.note("اختر مجسمًا أولًا");
+            return;
+        };
+        self.panel = Panel::Closed;
+        let level = self.brushes.voxels;
+        if let Some(worker) = &mut self.solids {
+            if worker.submit(Task::Remesh(node.clone(), level)) {
+                self.pending = Some(Ticket::Remesh(id));
+            }
+            self.note("الحساب جارٍ");
+        } else {
+            self.apply_remesh(id, remesh(node, level));
+        }
+    }
+    pub(super) fn apply_remesh(&mut self, id: usize, result: Result<SculptMesh, &'static str>) {
+        match result {
+            Err(err) => self.note(err),
+            Ok(output) => {
+                self.record();
+                self.stroke = None;
+                let node = &mut self.scene.nodes[id];
+                node.sculpt = Some(Arc::new(output.mesh));
+                node.mask = output.mask;
+                self.note("تمت إعادة بناء المجسم");
+            }
+        }
+    }
     pub(super) fn persist_brushes(&mut self) {
         if storage::atomic_write(&self.root.join("brushes"), &self.brushes.encode()).is_err() {
             self.note("تعذّر حفظ التفضيلات");
@@ -13,6 +44,15 @@ impl Editor {
         }
         self.message = None;
         match a {
+            Action::ToggleDynamic | Action::Detail(0..=2) | Action::VoxelSize(0..=2) => {
+                match a {
+                    Action::Detail(v) => self.brushes.detail = v,
+                    Action::VoxelSize(v) => self.brushes.voxels = v,
+                    _ => self.brushes.dynamic = !self.brushes.dynamic,
+                }
+                self.persist_brushes();
+                return;
+            }
             Action::ToggleSymmetry(axis) if axis < 3 => {
                 self.brushes.axes ^= 1 << axis;
                 self.persist_brushes();
@@ -100,30 +140,59 @@ impl Editor {
             return;
         };
         let Some(n) = self.scene.active() else { return };
-        let mut stroke = self
-            .stroke
-            .take()
-            .filter(|s| s.matches(n.mesh()))
-            .unwrap_or_else(|| Stroke::new(n));
-        let grabbing = self.brushes.active == Brush::Grab;
-        let mut changed = false;
-        if !stroke.grabbing() {
-            if let Some((_, point, tri)) = self.scene.pick_surface(size, p).filter(|s| s.0 == id) {
-                changed = stroke.dab(
-                    n,
-                    self.scene.camera,
-                    size.y,
-                    (point, tri),
-                    self.brushes,
-                    self.push,
-                );
-                if !changed && !stroke.grabbing() && stroke.missed() && !*recorded {
-                    self.note("كبّر الفرشاة أو قسّم السطح")
+        let mut cached = self.stroke.take().filter(|s| s.matches(n.mesh()));
+        let anchored = cached.as_ref().is_some_and(Stroke::grabbing);
+        let mut hit = if anchored {
+            None
+        } else {
+            self.scene
+                .pick_surface(size, p)
+                .filter(|v| v.0 == id)
+                .map(|(_, point, tri)| (point, tri))
+        };
+        let mut candidate = None;
+        let mut warning = None;
+        let mut anchor = cached.as_ref().and_then(|s| s.refined_at);
+        if let Some(contact) = hit {
+            // Resample topology less often than brush falloff. A stationary
+            // finger and a Grab drag must not repeatedly retessellate.
+            let spacing = (f32::from(self.brushes.current().radius) * 0.5).max(8.);
+            if self.brushes.dynamic
+                && self.brushes.active != Brush::Mask
+                && anchor.is_none_or(|last| p.distance(last) >= spacing)
+            {
+                anchor = Some(p);
+                match refine(n, self.scene.camera, size, p, self.brushes, contact) {
+                    Ok(Some((replacement, new_contact))) => {
+                        candidate = Some(replacement);
+                        hit = Some(new_contact);
+                        cached = None;
+                    }
+                    Ok(None) => (),
+                    Err(err) => warning = Some(err),
                 }
             }
         }
-        if grabbing {
-            changed = stroke.drag(&self.scene.nodes[id], delta);
+        let current = candidate.as_ref().unwrap_or(n);
+        let mut stroke = cached.unwrap_or_else(|| Stroke::new(current));
+        stroke.refined_at = anchor;
+        let mut changed = false;
+        if let Some(contact) = hit {
+            changed = stroke.dab(
+                current,
+                self.scene.camera,
+                size.y,
+                contact,
+                self.brushes,
+                self.push,
+            );
+            if !changed && !stroke.grabbing() && stroke.missed() && !*recorded && warning.is_none()
+            {
+                warning = Some("كبّر الفرشاة أو قسّم السطح");
+            }
+        }
+        if self.brushes.active == Brush::Grab {
+            changed = stroke.drag(current, delta);
         }
         if changed {
             self.message = None;
@@ -132,6 +201,10 @@ impl Editor {
                 *recorded = true;
             }
             let node = &mut self.scene.nodes[id];
+            if let Some(new) = candidate {
+                node.sculpt = new.sculpt;
+                node.mask = new.mask;
+            }
             if self.brushes.active == Brush::Mask {
                 if stroke.mask.iter().all(|&v| v == 0) {
                     node.mask = None;
@@ -145,6 +218,9 @@ impl Editor {
                     .get_or_insert_with(|| Arc::new(node.shape.geometry().clone()));
                 Arc::make_mut(mesh).set_sculpt(&stroke.next);
             }
+        }
+        if let Some(msg) = warning {
+            self.note(msg);
         }
         self.stroke = Some(stroke);
     }

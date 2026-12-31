@@ -130,6 +130,9 @@ impl Profile {
 pub struct Brushes {
     pub active: Brush,
     pub axes: u8,
+    pub dynamic: bool,
+    pub detail: u8,
+    pub voxels: u8,
     profiles: [Profile; 9],
 }
 impl Default for Brushes {
@@ -137,6 +140,9 @@ impl Default for Brushes {
         Self {
             active: Brush::Draw,
             axes: 0,
+            dynamic: false,
+            detail: 1,
+            voxels: 1,
             profiles: std::array::from_fn(|i| Brush::from_id(i).defaults()),
         }
     }
@@ -164,12 +170,13 @@ impl Brushes {
     pub(crate) fn reset(&mut self) {
         self.profiles[self.active as usize] = self.active.defaults()
     }
-    pub(crate) fn encode(&self) -> [u8; 30] {
-        let mut out = [0; 30];
-        out[0] = 2;
+    pub(crate) fn encode(&self) -> [u8; 33] {
+        let mut out = [0; 33];
+        out[0] = 3;
+        out[30..].copy_from_slice(&[u8::from(self.dynamic), self.detail, self.voxels]);
         out[29] = self.axes;
         out[1] = self.active as u8;
-        for (p, slot) in self.profiles.iter().zip(out[2..].chunks_exact_mut(3)) {
+        for (p, slot) in self.profiles.iter().zip(out[2..29].chunks_exact_mut(3)) {
             slot.copy_from_slice(&[p.radius, p.strength, p.softness])
         }
         out
@@ -178,6 +185,7 @@ impl Brushes {
         let axes = match bytes {
             [1, 0..=7, ..] if bytes.len() == 26 => 0,
             [2, 0..=8, .., axes @ 0..=7] if bytes.len() == 30 => *axes,
+            [3, 0..=8, .., axes @ 0..=7, 0..=1, 0..=2, 0..=2] if bytes.len() == 33 => *axes,
             _ => return Self::default(),
         };
         let mut b = Self {
@@ -185,6 +193,11 @@ impl Brushes {
             active: Brush::from_id(bytes[1] as usize),
             ..Self::default()
         };
+        if bytes[0] == 3 {
+            b.dynamic = bytes[30] != 0;
+            b.detail = bytes[31];
+            b.voxels = bytes[32];
+        }
         for (p, slot) in b.profiles.iter_mut().zip(bytes[2..].chunks_exact(3)) {
             for (c, v) in Control::ALL.into_iter().zip(slot) {
                 let (lo, hi) = c.range();

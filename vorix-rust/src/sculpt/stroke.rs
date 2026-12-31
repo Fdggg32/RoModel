@@ -88,6 +88,7 @@ pub(crate) struct Stroke {
     weights: Vec<f32>,
     grab: Option<(Vec<Vec3>, Vec3, Vec3)>,
     mirrors: Option<Mirrors>,
+    pub refined_at: Option<Vec2>,
     pub next: Vec<Vec3>,
     pub mask: Vec<u8>,
 }
@@ -105,10 +106,12 @@ impl Stroke {
             mask: Vec::new(),
             mirrors: None,
             grab: None,
+            refined_at: None,
         }
     }
     pub fn release(&mut self) {
         self.grab = None;
+        self.refined_at = None;
         self.mirrors = None;
     }
     pub fn matches(&self, m: &Mesh) -> bool {

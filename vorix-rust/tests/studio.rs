@@ -257,3 +257,12 @@ fn mask_tint_is_per_instance_and_removed_outside_sculpt() {
         support::mask_overlay(|e| render(&mut gl, e));
     }
 }
+
+#[test]
+#[ignore = "requires a headless GPU context"]
+fn adaptive_strokes_and_voxel_remesh_survive_undo_redo() {
+    for api in [Api::Gl3, Api::Vulkan] {
+        let mut gl = Studio::offscreen(api, 800, 400, 512).unwrap();
+        support::adaptive_and_voxel(|e| render(&mut gl, e));
+    }
+}

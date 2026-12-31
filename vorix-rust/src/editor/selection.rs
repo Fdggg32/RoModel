@@ -2,9 +2,21 @@
 use super::*;
 use crate::model::{boolean, Boolean, Projection};
 
-use crate::{jobs::Worker, mesh::Mesh};
+use crate::{
+    jobs::Worker,
+    mesh::Mesh,
+    model::{remesh, SculptMesh},
+};
 type Output = Result<Mesh, &'static str>;
-pub(super) type SolidWorker = Worker<(Node, Node, Boolean), Output>;
+pub(super) enum Ticket {
+    Pair(usize, usize, Boolean),
+    Remesh(usize),
+}
+pub(super) enum Task {
+    Pair(Node, Node, Boolean),
+    Remesh(Node, u8),
+}
+pub(super) type SolidWorker = Worker<Task, Result<SculptMesh, &'static str>>;
 
 fn calculate(a: &Node, b: &Node, op: Boolean) -> Output {
     boolean(a, b, op).and_then(|c| Arc::new(c).mesh())
@@ -119,8 +131,8 @@ impl Editor {
             }
             Action::Combine(op) => {
                 if let Some(worker) = &mut self.solids {
-                    if worker.submit((first.clone(), second.clone(), op)) {
-                        self.pending = Some((a, b, op));
+                    if worker.submit(Task::Pair(first.clone(), second.clone(), op)) {
+                        self.pending = Some(Ticket::Pair(a, b, op));
                     } else {
                         self.note("الحساب جارٍ")
                     }
@@ -135,7 +147,12 @@ impl Editor {
         if self.solids.is_none() {
             self.solids = Some(Worker::new(
                 "vorix-solid",
-                |(a, b, op)| calculate(&a, &b, op),
+                |task| match task {
+                    Task::Pair(a, b, op) => {
+                        calculate(&a, &b, op).map(|mesh| SculptMesh { mesh, mask: None })
+                    }
+                    Task::Remesh(n, level) => remesh(&n, level),
+                },
                 wake,
             )?);
         }
@@ -150,13 +167,20 @@ impl Editor {
         };
         // Every history write, operand change and project switch invalidates
         // the ticket. An old result must never overwrite a later gesture.
-        let Some((a, b, op)) = self.pending.take() else {
-            return true;
-        };
-        if self.selected_objects() != [a, b] {
-            return true;
+        let output = result.unwrap_or(Err(crate::model::INVALID));
+        match self.pending.take() {
+            Some(Ticket::Pair(a, b, op)) if self.selected_objects() == [a, b] => {
+                self.apply_solid(a, b, op, output.map(|v| v.mesh))
+            }
+            Some(Ticket::Remesh(id))
+                if self.scene.selected == Some(id)
+                    && self.scene.active().is_some()
+                    && self.tool == Tool::Sculpt =>
+            {
+                self.apply_remesh(id, output)
+            }
+            _ => return true,
         }
-        self.apply_solid(a, b, op, result.unwrap_or(Err(crate::model::INVALID)));
         self.autosave(false);
         true
     }

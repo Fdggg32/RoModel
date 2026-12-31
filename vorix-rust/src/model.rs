@@ -12,10 +12,14 @@ use std::{
 };
 mod boolean;
 mod picking;
+mod surface;
 mod topology;
+mod voxel;
 pub(crate) use boolean::boolean;
 pub use boolean::Boolean;
 pub(crate) use picking::Projection;
+pub(crate) use surface::{refine, sculpt_counts, SculptMesh};
+pub(crate) use voxel::{remesh, SIZES as VOXEL_SIZES};
 
 pub(crate) const MAX_POINTS: usize = 2048;
 pub(crate) const MAX_INDICES: usize = 12288;

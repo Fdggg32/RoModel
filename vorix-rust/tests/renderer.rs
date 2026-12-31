@@ -124,3 +124,10 @@ fn mask_tint_is_per_instance_and_removed_outside_sculpt() {
     let mut gl = Renderer::offscreen(800, 400).unwrap();
     support::mask_overlay(|e| pixels(&mut gl, e));
 }
+
+#[test]
+#[ignore = "requires a headless GPU context"]
+fn adaptive_strokes_and_voxel_remesh_survive_undo_redo() {
+    let mut gl = Renderer::offscreen(800, 400).unwrap();
+    support::adaptive_and_voxel(|e| pixels(&mut gl, e));
+}

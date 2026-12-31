@@ -1013,6 +1013,9 @@ impl<'a> Ui<'a> {
     fn draw(&mut self, e: &Editor) {
         let (w, h) = (self.size.x, self.size.y);
         self.box_overlay(e);
+        if e.tool == Tool::Sculpt && e.wire && e.play.is_none() && e.edit.is_none() {
+            self.sculpt_wire(e);
+        }
         if e.selecting_objects() {
             self.object_controls(e);
             if e.panel != Panel::Closed {
@@ -1020,6 +1023,8 @@ impl<'a> Ui<'a> {
             }
         } else if e.edit.is_some() && e.scene.active().is_some() {
             self.edit_controls(e);
+        } else if e.panel == Panel::Topology {
+            self.dialog(e);
         } else if e.panel == Panel::Graphics {
             // Leave only the live preview and performance shortcuts visible.
             self.dialog(e);
@@ -1031,7 +1036,7 @@ impl<'a> Ui<'a> {
             }
         }
         if let Some((msg, _)) = e.message {
-            let center = if e.panel == Panel::Graphics {
+            let center = if matches!(e.panel, Panel::Graphics | Panel::Topology) {
                 (w - 324.) / 2.
             } else {
                 w / 2.
@@ -1056,11 +1061,16 @@ impl<'a> Ui<'a> {
             Panel::Help => "طريقة الاستخدام",
             Panel::Performance => "الأداء والطاقة",
             Panel::Graphics => "محرك الرسومات",
+            Panel::Topology => "شبكة النحت",
             _ => return,
         };
         let wide = e.panel == Panel::Add;
         let graphics = e.panel == Panel::Graphics;
-        let side = graphics || matches!(e.panel, Panel::Motion | Panel::Palette | Panel::Layers);
+        let side = graphics
+            || matches!(
+                e.panel,
+                Panel::Motion | Panel::Palette | Panel::Layers | Panel::Topology
+            );
         let perf = e.panel == Panel::Performance;
         let width = if graphics {
             312.
@@ -1073,7 +1083,7 @@ impl<'a> Ui<'a> {
         } else {
             336.
         };
-        let height = if graphics {
+        let height = if graphics || e.panel == Panel::Topology {
             338.
         } else if perf {
             328.
@@ -1119,6 +1129,7 @@ impl<'a> Ui<'a> {
         let left = x + 12.;
         let inner = width - 24.;
         match e.panel {
+            Panel::Topology => self.topology(e, x, y, width),
             Panel::Performance => self.performance(e, x, y, width),
             Panel::Graphics => self.graphics(e, x, y, width),
             Panel::Add => {

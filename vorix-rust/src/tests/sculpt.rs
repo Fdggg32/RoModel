@@ -8,6 +8,7 @@ use crate::{
 use glam::vec2;
 use std::sync::Arc;
 
+mod dynamic;
 mod symmetry;
 
 const SIZE: Vec2 = vec2(800., 366.);

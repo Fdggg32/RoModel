@@ -507,7 +507,7 @@ impl Device {
     unsafe fn texture(&mut self, atlas: &Atlas) -> VkResult<vk::ImageView> {
         use vk::{AccessFlags as A, ImageLayout as L, PipelineStageFlags as S};
         let len = atlas.pixels.len();
-        if len > CAPACITY {
+        if len > self.a.capacity {
             return Err(BAD);
         }
         ptr::copy_nonoverlapping(atlas.pixels.as_ptr(), self.a.mapped, len);
@@ -777,9 +777,11 @@ impl Device {
             &vk::FenceCreateInfo::default().flags(vk::FenceCreateFlags::SIGNALED),
             None,
         )?;
-        self.a.capacity = CAPACITY;
+        // This buffer stages the UI atlas once before it holds geometry.
+        // The expanded alpha texture can exceed the initial mesh budget.
+        self.a.capacity = CAPACITY.max(atlas.pixels.len());
         (self.a.geometry, self.a.mapped, self.a.geometry_memory) = self.buffer(
-            CAPACITY as u64 + UNIFORMS,
+            self.a.capacity as u64 + UNIFORMS,
             B::VERTEX_BUFFER | B::INDEX_BUFFER | B::UNIFORM_BUFFER | B::TRANSFER_SRC,
         )?;
         let (format, outputs) = self.output()?;

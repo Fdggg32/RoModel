@@ -31,6 +31,7 @@ pub enum Panel {
     Layers,
     Motion,
     Help,
+    Topology,
     Performance,
     Graphics,
 }
@@ -87,6 +88,11 @@ pub enum Action {
     ClearMask,
     Slider(Control),
     ResetBrush,
+    ToggleDynamic,
+    ToggleWire,
+    Detail(u8),
+    VoxelSize(u8),
+    Remesh,
     Push,
     Pull,
     Rest,
@@ -106,7 +112,7 @@ struct Drag {
 }
 pub struct Editor {
     solids: Option<selection::SolidWorker>,
-    pending: Option<(usize, usize, crate::model::Boolean)>,
+    pending: Option<selection::Ticket>,
     pub(crate) group: Option<Vec<usize>>,
     pub pick_tool: PickTool,
     pub(crate) edit: Option<components::Edit>,
@@ -118,6 +124,7 @@ pub struct Editor {
     pub grid: bool,
     pub push: bool,
     pub brushes: Brushes,
+    pub wire: bool,
     stroke: Option<Stroke>,
     pub undo: Vec<Scene>,
     pub redo: Vec<Scene>,
@@ -158,6 +165,7 @@ impl Editor {
             axis: 3,
             grid: std::fs::read(root.join("grid")).as_deref().ok() != Some(b"0"),
             push: true,
+            wire: false,
             brushes: Brushes::decode(&std::fs::read(root.join("brushes")).unwrap_or_default()),
             stroke: None,
             undo: vec![],
@@ -324,6 +332,7 @@ impl Editor {
     fn select(&mut self, selected: Option<usize>) {
         // A tap on the current selection must not serialize and sync the project.
         if self.scene.selected != selected {
+            self.pending = None;
             self.scene.selected = selected;
             self.dirty = true;
         }
@@ -339,6 +348,12 @@ impl Editor {
     }
     pub fn act(&mut self, a: Action) {
         use Action::*;
+        if matches!(
+            a,
+            Undo | Redo | Use(_) | ToggleEdit | Project(_) | ToggleGroup | Play
+        ) {
+            self.pending = None;
+        }
         if self.readonly
             && !matches!(
                 a,
@@ -528,6 +543,7 @@ impl Editor {
                 });
             }
             Nothing => (),
+            Open(Panel::Topology) if self.tool != Tool::Sculpt => (),
             Open(p) => {
                 self.page = 0;
                 self.panel = if self.panel == p { Panel::Closed } else { p };
@@ -663,9 +679,10 @@ impl Editor {
                     .clamp(0, self.scene.nodes.len().saturating_sub(1) as i32 / 4)
                     as usize
             }
-            ChooseBrush(_) | ResetBrush | ToggleSymmetry(_) | InvertMask | ClearMask => {
-                self.brush_action(a)
-            }
+            ToggleWire if self.tool == Tool::Sculpt => self.wire = !self.wire,
+            Remesh if self.tool == Tool::Sculpt => self.start_remesh(),
+            ToggleDynamic | Detail(_) | VoxelSize(_) | ChooseBrush(_) | ResetBrush
+            | ToggleSymmetry(_) | InvertMask | ClearMask => self.brush_action(a),
             Push | Pull => self.push = a == Push,
             Play => {
                 if self.play.is_some() {
@@ -783,6 +800,9 @@ impl Editor {
             self.brushes.slider(c, p.x, size.x);
         }
         if button.is_none() {
+            if self.tool == Tool::Sculpt {
+                self.pending = None;
+            }
             self.play = None
         }
         let mut edit = false;

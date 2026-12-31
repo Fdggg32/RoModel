@@ -85,6 +85,115 @@ impl Ui<'_> {
         }
     }
 
+    // Optional front-facing edge view of the actual sculpt samples.
+    // A raw primitive keeps more samples than its initial edit-mode cage.
+    pub(super) fn sculpt_wire(&mut self, e: &Editor) {
+        use crate::model::{Cage, Projection};
+        let Some(node) = e.scene.active() else {
+            return;
+        };
+        let m = node.mesh();
+        let fallback;
+        let c = if let Some(model) = &m.model {
+            model.as_ref()
+        } else {
+            fallback = Cage {
+                points: m.points.clone(),
+                faces: m.cells.clone(),
+                smooth: false,
+            };
+            &fallback
+        };
+        let view = Projection::new(c, &e.scene, self.size);
+        for &(i, j) in &view.edges {
+            if let (Some(a), Some(b)) = (view.point(i), view.point(j)) {
+                let d = (b - a).perp().normalize_or_zero() * 0.42;
+                let ink = tint(0x0b2137, 0.58);
+                self.tri(a - d, b - d, a + d, ink);
+                self.tri(a + d, b - d, b + d, ink);
+            }
+        }
+    }
+
+    pub(super) fn topology(&mut self, e: &Editor, x: f32, y: f32, width: f32) {
+        let left = x + 10.;
+        let inner = width - 20.;
+        let mid = x + width * 0.5;
+        let right = x + width - 10.;
+        let Some(node) = e.scene.active() else {
+            self.label(vec2(mid, y + 80.), "اختر مجسمًا أولًا", 14., WHITE);
+            return;
+        };
+        let (v, t) = crate::model::sculpt_counts(node);
+        self.btn(Rect(left, y + 50., 82., 42.), ToggleWire, "الحواف", e.wire);
+        for (dx, title, value) in [(46., "الرؤوس", v), (116., "المثلثات", t)] {
+            self.label(vec2(right - dx, y + 62.), title, 11.5, DIM);
+            self.metric(vec2(right - dx, y + 79.), value as f64, 15., ICE, false);
+        }
+        let prefs = e.brushes;
+        self.line(vec2(left, y + 97.), vec2(right, y + 97.), 1., STROKE);
+        self.btn(
+            Rect(left, y + 101., 82., 41.),
+            ToggleDynamic,
+            if prefs.dynamic {
+                "مفعّل"
+            } else {
+                "متوقف"
+            },
+            prefs.dynamic,
+        );
+        self.label(vec2(right - 49., y + 113.), "Dyntopo", 15., WHITE);
+        self.label(vec2(right - 63., y + 133.), "تفاصيل تحت الفرشاة", 12., DIM);
+        let w = inner / 3.;
+        for (i, title) in ["خفيف", "متوسط", "دقيق"].into_iter().enumerate() {
+            let k = i as u8;
+            let start = left + w * i as f32;
+            self.btn(
+                Rect(start, y + 146., w, 40.),
+                Detail(k),
+                title,
+                prefs.detail == k,
+            );
+            let r = Rect(start, y + 241., w, 39.);
+            self.hits.push((r, VoxelSize(k)));
+            self.boxed(
+                r.pad(2.),
+                8.,
+                if prefs.voxels == k { BLUE } else { SOFT },
+                1.,
+            );
+            self.metric(
+                r.center(),
+                crate::model::VOXEL_SIZES[i] as f64,
+                15.,
+                WHITE,
+                false,
+            );
+        }
+        self.line(vec2(left, y + 193.), vec2(right, y + 193.), 1., STROKE);
+        self.label(vec2(right - 64., y + 208.), "Voxel Remesh", 15., WHITE);
+        self.label(
+            vec2(mid, y + 228.),
+            if node.mask.is_some() {
+                "يتغيّر السطح ويُعاد توزيع القناع"
+            } else {
+                "عدد الخلايا على أطول بُعد"
+            },
+            12.,
+            DIM,
+        );
+        self.btn(
+            Rect(left, y + 285., inner, 45.),
+            Remesh,
+            if e.calculating() {
+                "الحساب جارٍ"
+            } else {
+                "إعادة بناء المجسم"
+            },
+            !e.calculating(),
+        );
+    }
+
     fn symmetry_and_mask(&mut self, e: &Editor) {
         let purple = 0xc7a6ff;
         self.panel(Rect(86., 69., 50., 77.));
@@ -215,12 +324,30 @@ impl Ui<'_> {
             );
         }
         self.panel(Rect(w - 138., h - 59., 126., 48.));
-        self.btn(
-            Rect(w - 135., h - 57., 120., 44.),
-            ResetBrush,
-            "ضبط افتراضي",
-            false,
+        self.btn(Rect(w - 135., h - 57., 49., 44.), ResetBrush, "ضبط", false);
+        let topology = Rect(w - 86., h - 57., 71., 44.);
+        self.hits.push((topology, Open(Panel::Topology)));
+        self.boxed(
+            topology.pad(2.),
+            8.,
+            if e.brushes.dynamic { 0x10605f } else { SOFT },
+            1.,
         );
+        self.label(topology.center() - vec2(0., 8.), "الشبكة", 13., WHITE);
+        if let Some(n) = e.scene.active() {
+            let (count, _) = crate::model::sculpt_counts(n);
+            self.metric(
+                topology.center() + vec2(0., 9.),
+                count as f64,
+                12.5,
+                if count >= crate::model::MAX_POINTS {
+                    RED
+                } else {
+                    ICE
+                },
+                false,
+            );
+        }
 
         let (_, stride) = Control::Radius.track(w);
         let y = h - 64.;
