@@ -247,53 +247,71 @@ impl Mesh {
         changed.recalc();
         changed
     }
-    // Check the footprint before recording undo or obtaining a mutable mesh.
-    pub(crate) fn brush_direction(&self, hit: Vec3, radius: f32) -> Option<Vec3> {
-        let mut nearest = radius * radius;
-        let mut dir = None;
-        for (p, n) in self.points.iter().zip(&self.normals) {
-            let distance = p.distance_squared(hit);
-            if distance < nearest {
-                nearest = distance;
-                dir = Some(*n);
-            }
-        }
-        dir.filter(|_| nearest.sqrt() < radius)
+    /// The serialized coordinates are the control vertices for edited models,
+    /// or the original, strip-split vertices for older primitive sculpts.
+    pub(crate) fn coordinates(&self) -> &[Vec3] {
+        self.model.as_ref().map_or(&self.points, |c| &c.points)
     }
-    pub(crate) fn displace(&mut self, hit: Vec3, radius: f32, dir: Vec3, strength: f32) {
-        let brush = |p: &mut Vec3| {
-            let w = (1. - p.distance(hit) / radius).clamp(0., 1.);
-            if w > 0. {
-                *p = (*p + dir * (strength * w * w * (3. - 2. * w)))
-                    .clamp(Vec3::splat(-4.), Vec3::splat(4.));
+    // Topology is unchanged for a brush stroke. Validate only moving data
+    // before touching either the history or the renderer's weak cache key.
+    pub(crate) fn valid_sculpt(&self, points: &[Vec3]) -> bool {
+        if points.len() != self.coordinates().len()
+            || points
+                .iter()
+                .any(|p| !p.is_finite() || p.abs().max_element() > 4.)
+        {
+            return false;
+        }
+        let valid = |[a, b, c]: [u16; 3]| {
+            let [i, j, k] = [a, b, c].map(usize::from);
+            let old = self.coordinates();
+            if points[i] == old[i] && points[j] == old[j] && points[k] == old[k] {
+                return true;
             }
+            let normal = |v: &[Vec3]| (v[j] - v[i]).cross(v[k] - v[i]);
+            let before = normal(old);
+            let after = normal(points);
+            after.dot(before) > 0. && after.length_squared() > 1e-20
         };
-        if let Some(model) = &mut self.model {
-            // Validate on the welded vertices first. A brush dab that
-            // collapses a short edge must never produce an unreadable save.
-            let mut next = (**model).clone();
-            next.points.iter_mut().for_each(brush);
-            if next.validate().is_err() {
-                return;
-            }
-            if next.smooth {
-                self.points.clone_from(&next.points);
-            } else {
-                for (id, point) in next
+        match &self.model {
+            Some(c) => c.faces.iter().flat_map(|f| f.tris()).all(valid),
+            None => self
+                .indices
+                .chunks_exact(3)
+                .all(|v| valid([v[0], v[1], v[2]])),
+        }
+    }
+    pub(crate) fn set_sculpt(&mut self, points: &[Vec3]) {
+        debug_assert!(self.valid_sculpt(points));
+        if let Some(cage) = &mut self.model {
+            let cage = Arc::make_mut(cage);
+            cage.points.copy_from_slice(points);
+            if !cage.smooth {
+                for (id, point) in cage
                     .faces
                     .iter()
                     .flat_map(|f| f.ids())
                     .zip(&mut self.points)
                 {
-                    *point = next.points[*id as usize];
+                    *point = points[*id as usize];
                 }
+                self.recalc();
+                return;
             }
-            *model = Arc::new(next);
-        } else {
-            // One direction at seams keeps duplicated hard-edge corners welded.
-            self.points.iter_mut().for_each(brush);
         }
+        self.points.copy_from_slice(points);
         self.recalc();
+    }
+    #[cfg(test)]
+    pub(crate) fn displace(&mut self, hit: Vec3, radius: f32, dir: Vec3, strength: f32) {
+        let mut next = self.coordinates().to_vec();
+        for p in &mut next {
+            let w = (1. - p.distance(hit) / radius).clamp(0., 1.);
+            *p += dir * (strength * w * w * (3. - 2. * w));
+        }
+        if self.valid_sculpt(&next) {
+            self.set_sculpt(&next);
+        }
     }
 
     // Ray parameter remains in world units because local direction is not renormalized.
@@ -301,13 +319,26 @@ impl Mesh {
         self.intersect_before(origin, direction, f32::INFINITY)
     }
     pub(crate) fn intersect_before(&self, origin: Vec3, direction: Vec3, far: f32) -> Option<f32> {
+        self.surface_before(origin, direction, far).map(|s| s.0)
+    }
+    pub(crate) fn surface_before(
+        &self,
+        origin: Vec3,
+        direction: Vec3,
+        far: f32,
+    ) -> Option<(f32, [u16; 3])> {
         if !self.bounds.hit(origin, direction, far) {
             return None;
         }
-        self.triangles(origin, direction)
+        self.surface(origin, direction)
     }
+    #[cfg(test)]
     pub(crate) fn triangles(&self, origin: Vec3, direction: Vec3) -> Option<f32> {
+        self.surface(origin, direction).map(|s| s.0)
+    }
+    fn surface(&self, origin: Vec3, direction: Vec3) -> Option<(f32, [u16; 3])> {
         let mut nearest = f32::INFINITY;
+        let mut face = [0; 3];
         for t in self.indices.chunks_exact(3) {
             let a = self.points[t[0] as usize];
             let e1 = self.points[t[1] as usize] - a;
@@ -328,11 +359,12 @@ impl Mesh {
                 continue;
             }
             let d = e2.dot(q) / det;
-            if d > 0.001 {
-                nearest = nearest.min(d)
+            if d > 0.001 && d < nearest {
+                nearest = d;
+                face.copy_from_slice(t);
             }
         }
-        nearest.is_finite().then_some(nearest)
+        nearest.is_finite().then_some((nearest, face))
     }
 }
 

@@ -174,7 +174,8 @@ fn input(app: &AndroidApp, window: &Window, e: &mut Editor) {
                 && (e.panel != Panel::Closed
                     || e.play.is_some()
                     || e.edit_mode().is_some()
-                    || e.selecting_objects()) =>
+                    || e.selecting_objects()
+                    || e.tool == crate::editor::Tool::Sculpt) =>
         {
             if k.action() == KeyAction::Up {
                 if e.edit.as_ref().is_some_and(|edit| edit.settings) {
@@ -186,6 +187,12 @@ fn input(app: &AndroidApp, window: &Window, e: &mut Editor) {
                 } else if e.panel == Panel::Closed && e.edit_mode().is_some() {
                     e.cancel();
                     e.act(crate::editor::Action::ToggleEdit);
+                } else if e.panel == Panel::Closed
+                    && e.play.is_none()
+                    && e.tool == crate::editor::Tool::Sculpt
+                {
+                    e.cancel();
+                    e.act(crate::editor::Action::Use(crate::editor::Tool::Orbit));
                 }
                 e.panel = Panel::Closed;
                 e.play = None;

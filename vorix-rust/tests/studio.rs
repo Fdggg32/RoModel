@@ -211,3 +211,38 @@ fn packed_geometry_grows_shrinks_and_shares_copies_without_changing_pixels() {
         fs::remove_dir_all(root).unwrap();
     }
 }
+
+#[test]
+#[ignore = "requires GLES 3 and a Vulkan device"]
+fn sculpt_brushes_and_live_cursor_match_on_both_renderers() {
+    use vorix::sculpt::Brush;
+    let (root, mut e) = scene("brushes");
+    let mut gl = Studio::offscreen(Api::Gl3, 800, 400, 512).unwrap();
+    let mut vk = Studio::offscreen(Api::Vulkan, 800, 400, 512).unwrap();
+    e.act(Action::Select(2));
+    e.act(Action::Focus);
+    e.act(Action::Use(Tool::Sculpt));
+    let _ = render(&mut gl, &e);
+    let size = gl.size;
+    for brush in Brush::ALL {
+        e.act(Action::ChooseBrush(brush));
+        let start = size * 0.5 - Vec2::X * 14.;
+        let end = start + Vec2::new(22., 4.);
+        let old = e.undo.len();
+        e.start(start, size, None);
+        e.motion(end, size);
+        let a = render(&mut gl, &e);
+        let b = render(&mut vk, &e);
+        assert!(changed(&a, &b) < 800 * 400 / 100, "{brush:?}");
+        e.end(end, size, None);
+        let after = render(&mut gl, &e);
+        assert!(changed(&after, &a) > 30, "cursor should vanish on release");
+        assert_eq!(e.undo.len(), old + 1, "{brush:?}");
+        e.act(Action::Undo);
+        let _ = render(&mut gl, &e);
+        e.act(Action::Redo);
+        assert!(after == render(&mut gl, &e), "{brush:?}");
+        e.act(Action::Undo);
+    }
+    fs::remove_dir_all(root).unwrap();
+}

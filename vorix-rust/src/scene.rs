@@ -184,6 +184,9 @@ impl Scene {
             .filter(|n| n.visible)
     }
     pub fn pick(&self, size: Vec2, p: Vec2) -> Option<(usize, Vec3)> {
+        self.pick_surface(size, p).map(|(i, point, _)| (i, point))
+    }
+    pub(crate) fn pick_surface(&self, size: Vec2, p: Vec2) -> Option<(usize, Vec3, [u16; 3])> {
         let dir = self.camera.ray(size, p);
         let origin = self.camera.eye();
         let mut hit = None;
@@ -191,9 +194,9 @@ impl Scene {
         for (i, node) in self.nodes.iter().enumerate().filter(|(_, n)| n.visible) {
             let inv = node.pose.matrix().inverse();
             let (o, d) = (inv.transform_point3(origin), inv.transform_vector3(dir));
-            if let Some(t) = node.mesh().intersect_before(o, d, near) {
+            if let Some((t, tri)) = node.mesh().surface_before(o, d, near) {
                 if t < near {
-                    hit = Some((i, o + d * t));
+                    hit = Some((i, o + d * t, tri));
                     near = t;
                 }
             }

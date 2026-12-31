@@ -1,3 +1,5 @@
+mod sculpting;
+use crate::sculpt::{Brush, Brushes, Control, Stroke};
 mod selection;
 pub use selection::PickTool;
 mod components;
@@ -79,6 +81,9 @@ pub enum Action {
     Go(usize),
     Play,
     ClearKeys,
+    ChooseBrush(Brush),
+    Slider(Control),
+    ResetBrush,
     Push,
     Pull,
     Rest,
@@ -89,6 +94,7 @@ pub enum Action {
 struct Drag {
     start: Vec2,
     last: Vec2,
+    contact: Vec2,
     button: Option<Action>,
     moved: bool,
     recorded: bool,
@@ -108,6 +114,8 @@ pub struct Editor {
     pub axis: usize,
     pub grid: bool,
     pub push: bool,
+    pub brushes: Brushes,
+    stroke: Option<Stroke>,
     pub undo: Vec<Scene>,
     pub redo: Vec<Scene>,
     pub page: usize,
@@ -147,6 +155,8 @@ impl Editor {
             axis: 3,
             grid: std::fs::read(root.join("grid")).as_deref().ok() != Some(b"0"),
             push: true,
+            brushes: Brushes::decode(&std::fs::read(root.join("brushes")).unwrap_or_default()),
+            stroke: None,
             undo: vec![],
             redo: vec![],
             page: 0,
@@ -213,6 +223,7 @@ impl Editor {
         self.edit = None;
         self.exit_group();
         self.scene = scene;
+        self.stroke = None;
         self.revision = revision;
         self.message = None;
         if recovered {
@@ -649,6 +660,7 @@ impl Editor {
                     .clamp(0, self.scene.nodes.len().saturating_sub(1) as i32 / 4)
                     as usize
             }
+            ChooseBrush(_) | ResetBrush => self.brush_action(a),
             Push | Pull => self.push = a == Push,
             Play => {
                 if self.play.is_some() {
@@ -755,6 +767,16 @@ impl Editor {
             self.note("اختر مشروعًا سليمًا");
             return;
         }
+        if let Some(stroke) = &mut self.stroke {
+            stroke.release();
+        }
+        if let Some(Action::Slider(c)) = button {
+            if self.tool != Tool::Sculpt || self.panel != Panel::Closed {
+                return;
+            }
+            self.message = None;
+            self.brushes.slider(c, p.x, size.x);
+        }
         if button.is_none() {
             self.play = None
         }
@@ -799,6 +821,7 @@ impl Editor {
         self.drag = Some(Drag {
             start: p,
             last: p,
+            contact: p,
             button,
             moved: false,
             recorded: false,
@@ -808,6 +831,15 @@ impl Editor {
         self.pinch = None;
     }
     pub fn two_fingers(&mut self, a: Vec2, b: Vec2, size: Vec2) {
+        self.stroke = None;
+        if self
+            .drag
+            .is_some_and(|d| matches!(d.button, Some(Action::Slider(_))))
+        {
+            self.persist_brushes();
+            self.drag = None;
+            return;
+        }
         if self.readonly
             || self.panel != Panel::Closed
             || self.edit.as_ref().is_some_and(|e| e.settings)
@@ -827,9 +859,22 @@ impl Editor {
     }
     pub fn motion(&mut self, p: Vec2, size: Vec2) {
         let Some(mut d) = self.drag else { return };
+        if let Some(Action::Slider(c)) = d.button {
+            self.brushes.slider(c, p.x, size.x);
+            return;
+        }
+        if self.tool == Tool::Sculpt && d.edit {
+            d.contact = p;
+            self.drag = Some(d);
+        }
         if !matches!(d.button, None | Some(Action::Handle(_)))
             || (!d.moved && p.distance(d.start) < 4.)
         {
+            return;
+        }
+        if d.edit && self.tool == Tool::Sculpt && self.edit.is_none() && self.group.is_none() {
+            self.brush_motion(&mut d, p, size);
+            self.drag = Some(d);
             return;
         }
         d.moved = true;
@@ -844,11 +889,6 @@ impl Editor {
                 self.group_drag(delta, size.y, &mut d.recorded);
             } else if self.edit.is_some() {
                 self.drag_part(delta, size.y, &mut d.recorded);
-            } else if self.tool == Tool::Sculpt {
-                if delta.length() < 2. {
-                    return;
-                }
-                self.sculpt(p, size, &mut d.recorded);
             } else if let Some(node) = self.scene.active() {
                 let pose = self.transformed(node.pose, delta, size.y);
                 if pose != node.pose {
@@ -868,32 +908,19 @@ impl Editor {
         d.last = p;
         self.drag = Some(d)
     }
-    fn sculpt(&mut self, p: Vec2, size: Vec2, recorded: &mut bool) {
-        let Some((id, point)) = self.scene.pick(size, p) else {
-            return;
-        };
-        if Some(id) != self.scene.selected {
-            return;
-        }
-        let strength = if self.push { 0.042 } else { -0.042 };
-        const RADIUS: f32 = 0.28;
-        let Some(dir) = self.scene.nodes[id].mesh().brush_direction(point, RADIUS) else {
-            return;
-        };
-        if !*recorded {
-            self.record();
-            *recorded = true;
-        }
-        let node = &mut self.scene.nodes[id];
-        let mesh = node
-            .sculpt
-            .get_or_insert_with(|| Arc::new(node.shape.geometry().clone()));
-        // Only the first dab detaches from an undo snapshot or duplicate.
-        Arc::make_mut(mesh).displace(point, RADIUS, dir, strength);
-    }
     pub fn end(&mut self, p: Vec2, size: Vec2, button: Option<Action>) {
+        if self.tool == Tool::Sculpt
+            && self
+                .drag
+                .is_some_and(|d| d.edit && d.button.is_none() && p != d.last)
+        {
+            self.motion(p, size);
+        }
         if let Some(d) = self.drag.take() {
-            if d.button.is_none()
+            if let Some(Action::Slider(c)) = d.button {
+                self.brushes.slider(c, p.x, size.x);
+                self.persist_brushes();
+            } else if d.button.is_none()
                 && self.pick_tool == PickTool::Box
                 && (d.moved || d.start.distance(p) > 4.)
             {
@@ -911,20 +938,38 @@ impl Editor {
                     } else if !d.edit && self.pick_tool == PickTool::Single {
                         edit.replace(Vec::new())
                     }
-                } else if self.tool == Tool::Sculpt && d.edit {
+                } else if self.tool == Tool::Sculpt {
                     let mut recorded = false;
-                    self.sculpt(p, size, &mut recorded);
+                    if d.edit && self.brushes.active != Brush::Grab {
+                        self.dab(p, size, Vec2::ZERO, &mut recorded);
+                    }
                 } else if !d.edit || p != d.start {
                     self.select(self.scene.pick(size, p).map(|v| v.0));
                 }
             }
         }
         self.pinch = None;
+        // Reuse adjacency and scratch buffers between strokes. No snapshot or
+        // brush anchor survives the release.
+        if self.tool == Tool::Sculpt {
+            if let Some(stroke) = &mut self.stroke {
+                stroke.release()
+            }
+        } else {
+            self.stroke = None;
+        }
         self.autosave(false);
     }
     pub fn cancel(&mut self) {
+        if self
+            .drag
+            .is_some_and(|d| matches!(d.button, Some(Action::Slider(_))))
+        {
+            self.persist_brushes();
+        }
         self.drag = None;
         self.pinch = None;
+        self.stroke = None;
         self.autosave(false);
     }
 }

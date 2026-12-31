@@ -2,6 +2,15 @@
 
 A separate Rust editor module. It has its own Android application ID, private projects, and release artifact. The existing app and its data are independent. The only shared project configuration is module inclusion in the root settings.
 
+## فرش النحت في النسخة 0.5.0
+
+- اختر الكرة البيضاء واضغط **نحت** ثم أيقونة التركيز في أسفل اليسار. اختر فرشاة من اللوحة اليمنى والمس السطح أو اسحب عليه. اسحب في الفراغ لتدوير الكاميرا وقرّب بإصبعين. يخرج **تم** أو زر الرجوع من وضع النحت.
+- **رسم** يرفع أو يخفض السطح في اتجاه واحد. **طين** يبني طبقة عريضة تتبع مستوى السطح. **تنعيم** يقرّب كل رأس من متوسط جيرانه. **نفخ** يدفع كل نقطة في اتجاهها العمودي أو يعكسه للتقليص.
+- **سحب** يمسك البقعة التي بدأت عليها وينقلها مع الإصبع. **أخدود** يضمّ جانبي الخط مع حفره أو إبراز وسطه. **تسطيح** يقرّب الرؤوس من مستوى محلي مشترك. **ضم** يجمع النقاط نحو مركز الفرشاة أو يفرّقها على امتداد السطح.
+- اسحب **الحجم** لضبط نصف قطر الفرشاة على الشاشة، و**القوة** لتغيير شدّة الأثر، و**النعومة** لتخفيف الأثر تدريجيًا عند الأطراف. الدائرة الخارجية تبيّن الحجم والداخلية المنقطة تبيّن المنطقة كاملة التأثير. تُحفظ القيم الثلاث لكل فرشاة على الجهاز خارج المشروع. يعيد **ضبط افتراضي** الفرشاة الحالية وحدها إلى إعداداتها الأولى.
+- كل سحبة غيّرت السطح تُسترجع بخطوة تراجع واحدة. إيقاف السحب والبدء بلمستين ينقل الكاميرا. يظل أثر النحت في الملف والتصدير. لا تُضاف رؤوس أثناء النحت. إذا لم تصل الفرشاة لأي رأس على وجه كبير، كبّر الفرشاة أو استخدم **تعديل** ثم **تقسيم** قبل النحت.
+- للتجربة، مرّر **أخدود** على الكرة، وخفّف حواف الخط بفرشاة **تنعيم** ثم تراجع خطوة. احفظ وافتح المشروع وتحقق من بقاء الأخدود.
+
 ## التحديد وعمليات المجسمات في النسخة 0.4.1
 
 - من المشهد اضغط **تحديد** أسفل اليمين. يظهر إطار أزرق حول المجسم الأول A، وإطار ذهبي حول الثاني B. اضغط على أي مجسم لإضافته أو إلغاء تحديده. استخدم **العناصر** لتحديد مجسم محجوب، و**تبديل** لعكس ترتيب المجسمين.
@@ -58,7 +67,9 @@ A separate Rust editor module. It has its own Android application ID, private pr
 
 ## Scope
 
-Eight primitives, triangle picking, orbit/pan/zoom, object transforms, simple vertex sculpting, 12 colors, two finishes, two-pose previews, three save slots, 32 undo steps, up to 40 objects per scene. The on-demand GLES 3 and Vulkan backends share scene preparation and GLSL lighting. A cached directional depth map covers all visible casters, including those outside the camera. GLES 2 retains batched floor shadows. Object and component selections support taps and a screen rectangle. The Android editor runs solid union, ordered subtraction and intersection on a worker, validating the output before committing a single undo step. Operations require two consistently wound closed solids. Very small features, self-intersections, non-manifold inputs and nearly coincident surfaces can fail. Edit mode also supports face extrude/inset/chamfer, quad loop cuts, vertex merging, face removal, simple hole filling, linear and Catmull-Clark subdivision, X reflection and paired movement. Limits per edited object are 2,048 welded vertices and 4,096 triangles. The advanced renderers pack visible geometry, share identical mesh allocations across duplicates and resize their initial 2.5 MiB geometry/HUD buffer on demand. Arbitrary edge bevels, rigging, the full timeline, asset import and the original Filament pipeline are outside this build.
+Eight primitives, triangle picking, orbit/pan/zoom, object transforms, eight touch sculpt brushes with per-brush radius, strength and falloff, 12 colors, two finishes, two-pose previews, three save slots, 32 undo steps, up to 40 objects per scene. The on-demand GLES 3 and Vulkan backends share scene preparation and GLSL lighting. A cached directional depth map covers all visible casters, including those outside the camera. GLES 2 retains batched floor shadows. Object and component selections support taps and a screen rectangle. The Android editor runs solid union, ordered subtraction and intersection on a worker, validating the output before committing a single undo step. Operations require two consistently wound closed solids. Very small features, self-intersections, non-manifold inputs and nearly coincident surfaces can fail. Edit mode also supports face extrude/inset/chamfer, quad loop cuts, vertex merging, face removal, simple hole filling, linear and Catmull-Clark subdivision, X reflection and paired movement. Limits per edited object are 2,048 welded vertices and 4,096 triangles. The advanced renderers pack visible geometry, share identical mesh allocations across duplicates and resize their initial 2.5 MiB geometry/HUD buffer on demand. Arbitrary edge bevels, rigging, the full timeline, asset import and the original Filament pipeline are outside this build.
+
+The sculptor samples by stroke distance. It follows the connected patch of the picked triangle and scales the radius by hit depth, using welded coordinates at shared seams. It reuses adjacency while topology stays unchanged. Grab keeps initial weights as the pointer moves. Individual steps are reduced if they would flip or collapse a triangle. The guard does not detect all self-intersections. Sculpt symmetry, masks and adaptive remeshing are outside this first sculpting release.
 
 ## Build
 

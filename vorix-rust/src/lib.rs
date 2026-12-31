@@ -10,6 +10,7 @@ pub mod mesh;
 pub mod model;
 pub mod performance;
 pub mod scene;
+pub mod sculpt;
 mod storage;
 #[cfg(not(test))]
 pub mod studio;

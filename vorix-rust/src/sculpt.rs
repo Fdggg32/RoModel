@@ -1,0 +1,178 @@
+//! Sculpt preferences live outside projects. Distances on the HUD are in
+//! logical display units, independent of the selected rendering backend.
+mod stroke;
+pub(crate) use stroke::Stroke;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[repr(u8)]
+pub enum Brush {
+    #[default]
+    Draw,
+    Clay,
+    Smooth,
+    Inflate,
+    Grab,
+    Crease,
+    Flatten,
+    Pinch,
+}
+impl Brush {
+    pub const ALL: [Self; 8] = [
+        Self::Draw,
+        Self::Clay,
+        Self::Smooth,
+        Self::Inflate,
+        Self::Grab,
+        Self::Crease,
+        Self::Flatten,
+        Self::Pinch,
+    ];
+    pub fn title(self) -> &'static str {
+        ["رسم", "طين", "تنعيم", "نفخ", "سحب", "أخدود", "تسطيح", "ضم"][self as usize]
+    }
+    pub fn directions(self) -> Option<[&'static str; 2]> {
+        match self {
+            Self::Draw | Self::Clay => Some(["رفع", "خفض"]),
+            Self::Inflate => Some(["نفخ", "تقليص"]),
+            Self::Crease => Some(["حفر", "بروز"]),
+            Self::Pinch => Some(["ضم", "تفريق"]),
+            _ => None,
+        }
+    }
+    fn defaults(self) -> Profile {
+        let [radius, strength, softness] = [
+            [32, 42, 85],
+            [38, 50, 52],
+            [40, 60, 90],
+            [36, 34, 85],
+            [54, 85, 90],
+            [24, 44, 86],
+            [40, 52, 70],
+            [34, 36, 80],
+        ][self as usize];
+        Profile {
+            radius,
+            strength,
+            softness,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub enum Control {
+    Radius,
+    Strength,
+    Softness,
+}
+impl Control {
+    pub const ALL: [Self; 3] = [Self::Radius, Self::Strength, Self::Softness];
+    pub fn range(self) -> (u8, u8) {
+        match self {
+            Self::Radius => (10, 96),
+            Self::Strength => (1, 100),
+            Self::Softness => (0, 100),
+        }
+    }
+    // A generous full-height hit area with one inset for both drawing and input.
+    pub(crate) fn track(self, width: f32) -> (f32, f32) {
+        let stride = ((width - 304.) / 3.).min(168.);
+        (width * 0.5 + (0.5 - self as u8 as f32) * stride, stride)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Profile {
+    pub radius: u8,
+    pub strength: u8,
+    pub softness: u8,
+}
+impl Profile {
+    pub fn value(self, which: Control) -> u8 {
+        match which {
+            Control::Radius => self.radius,
+            Control::Strength => self.strength,
+            Control::Softness => self.softness,
+        }
+    }
+    pub fn fraction(self, which: Control) -> f32 {
+        let (lo, hi) = which.range();
+        f32::from(self.value(which) - lo) / f32::from(hi - lo)
+    }
+    pub(crate) fn weight(self, normalized: f32) -> f32 {
+        if normalized >= 1. {
+            return 0.;
+        }
+        let fade = (self.softness as f32 * 0.01).max(0.001);
+        let t = ((1. - normalized) / fade).clamp(0., 1.);
+        t * t * (3. - 2. * t)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Brushes {
+    pub active: Brush,
+    profiles: [Profile; 8],
+}
+impl Default for Brushes {
+    fn default() -> Self {
+        Self {
+            active: Brush::Draw,
+            profiles: Brush::ALL.map(Brush::defaults),
+        }
+    }
+}
+impl Brushes {
+    pub fn current(&self) -> Profile {
+        self.profiles[self.active as usize]
+    }
+    pub fn adjust(&mut self, which: Control, value: u8) {
+        let p = &mut self.profiles[self.active as usize];
+        let (lo, hi) = which.range();
+        let field = match which {
+            Control::Radius => &mut p.radius,
+            Control::Strength => &mut p.strength,
+            Control::Softness => &mut p.softness,
+        };
+        *field = value.clamp(lo, hi)
+    }
+    pub(crate) fn slider(&mut self, which: Control, x: f32, width: f32) {
+        let (left, stride) = which.track(width);
+        let (lo, hi) = which.range();
+        let t = ((x - left - 14.) / (stride - 28.)).clamp(0., 1.);
+        self.adjust(which, lo + (t * f32::from(hi - lo)).round() as u8)
+    }
+    pub(crate) fn reset(&mut self) {
+        self.profiles[self.active as usize] = self.active.defaults()
+    }
+    pub(crate) fn encode(&self) -> [u8; 26] {
+        let mut out = [0; 26];
+        out[0] = 1;
+        out[1] = self.active as u8;
+        for (p, slot) in self.profiles.iter().zip(out[2..].chunks_exact_mut(3)) {
+            slot.copy_from_slice(&[p.radius, p.strength, p.softness])
+        }
+        out
+    }
+    pub(crate) fn decode(bytes: &[u8]) -> Self {
+        if bytes.len() != 26 || bytes[0] != 1 || bytes[1] >= 8 {
+            return Self::default();
+        }
+        let mut b = Self::default();
+        for (p, slot) in b.profiles.iter_mut().zip(bytes[2..].chunks_exact(3)) {
+            for (c, v) in Control::ALL.into_iter().zip(slot) {
+                let (lo, hi) = c.range();
+                if !(lo..=hi).contains(v) {
+                    return Self::default();
+                }
+            }
+            *p = Profile {
+                radius: slot[0],
+                strength: slot[1],
+                softness: slot[2],
+            };
+        }
+        b.active = Brush::ALL[bytes[1] as usize];
+        b
+    }
+}

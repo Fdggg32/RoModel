@@ -26,6 +26,7 @@ fn editor(case: &str) -> Editor {
     let _ = fs::remove_file(dir.join("grid"));
     let _ = fs::remove_file(dir.join("performance"));
     let _ = fs::remove_file(dir.join("graphics"));
+    let _ = fs::remove_file(dir.join("brushes"));
     Editor::new(dir)
 }
 #[test]
@@ -984,3 +985,5 @@ fn invalid_graphics_data_and_unavailable_drivers_have_safe_defaults() {
 mod modeling;
 
 mod selection;
+
+mod sculpt;

@@ -1,4 +1,5 @@
 mod model;
+mod sculpt;
 mod selection;
 use crate::{
     display::Api,
@@ -809,6 +810,19 @@ impl<'a> Ui<'a> {
         );
     }
 
+    fn compass(&mut self, e: &Editor) {
+        // View compass and camera reset.
+        let c = vec2(49., 110.);
+        self.hits.push((Rect(12., 72., 74., 74.), ResetView));
+        let (right, up, _) = e.scene.camera.basis();
+        for (i, v) in [Vec3::X, Vec3::Y, Vec3::Z].into_iter().enumerate() {
+            let end = c + vec2(v.dot(right), -v.dot(up)) * 29.;
+            self.line(c, end, 1.4, AXIS[i]);
+            self.disk(end, 8., AXIS[i]);
+            self.label(end, ["X", "Y", "Z"][i], 10., PANEL);
+        }
+        self.disk(c, 3., WHITE);
+    }
     fn editor_controls(&mut self, e: &Editor) {
         let (w, h) = (self.size.x, self.size.y);
         let center = w / 2.;
@@ -862,6 +876,10 @@ impl<'a> Ui<'a> {
             "redo",
             if e.redo.is_empty() { 0x55677e } else { WHITE },
         );
+        if e.tool == Tool::Sculpt && e.play.is_none() && active.is_some() {
+            self.sculpt_controls(e);
+            return;
+        }
         let l = center - 145.;
         self.panel(Rect(l, 8., 290., 56.));
         for (i, (tool, icon, name)) in [
@@ -923,17 +941,7 @@ impl<'a> Ui<'a> {
                 on,
             );
         }
-        // View compass and camera reset.
-        let c = vec2(49., 110.);
-        self.hits.push((Rect(12., 72., 74., 74.), ResetView));
-        let (right, up, _) = e.scene.camera.basis();
-        for (i, v) in [Vec3::X, Vec3::Y, Vec3::Z].into_iter().enumerate() {
-            let end = c + vec2(v.dot(right), -v.dot(up)) * 29.;
-            self.line(c, end, 1.4, AXIS[i]);
-            self.disk(end, 8., AXIS[i]);
-            self.label(end, ["X", "Y", "Z"][i], 10., PANEL);
-        }
-        self.disk(c, 3., WHITE);
+        self.compass(e);
         self.fps_badge(e);
         self.panel(Rect(12., h - 57., 49., 45.));
         self.icon_btn(Rect(12., h - 57., 49., 45.), Focus, "focus", ICE);
@@ -953,13 +961,7 @@ impl<'a> Ui<'a> {
         let by = h - 63.;
         if let Some(n) = active {
             let adjust = matches!(e.tool, Tool::Move | Tool::Rotate | Tool::Scale);
-            let bw = if adjust {
-                433.
-            } else if e.tool == Tool::Sculpt {
-                362.
-            } else {
-                292.
-            };
+            let bw = if adjust { 433. } else { 292. };
             let bx = center - bw / 2.;
             self.panel(Rect(bx, by, bw, 52.));
             self.icon_btn(Rect(bx + 2., by, 43., 52.), Delete, "delete", RED);
@@ -984,9 +986,6 @@ impl<'a> Ui<'a> {
                 }
                 self.btn(Rect(bx + 251., by + 6., 38., 40.), Step(-1), "-", false);
                 self.btn(Rect(bx + 289., by + 6., 38., 40.), Step(1), "+", false);
-            } else if e.tool == Tool::Sculpt {
-                self.btn(Rect(bx + 96., by + 6., 78., 40.), Push, "رفع", e.push);
-                self.btn(Rect(bx + 174., by + 6., 78., 40.), Pull, "خفض", !e.push);
             } else {
                 self.btn(Rect(bx + 95., by + 6., 96., 40.), Focus, "تركيز", false);
             }
