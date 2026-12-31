@@ -77,6 +77,7 @@ extern "C" {
     fn glUniformMatrix4fv(loc: i32, count: i32, transpose: u8, p: *const f32);
     fn glEnableVertexAttribArray(index: u32);
     fn glDisableVertexAttribArray(index: u32);
+    fn glVertexAttrib1f(index: u32, value: f32);
     fn glVertexAttribPointer(
         index: u32,
         size: i32,
@@ -119,16 +120,20 @@ extern "C" {
 const MESH_V: &str = r#"
 attribute vec3 a;
 attribute vec3 b;
+attribute float c;
 uniform mat4 model, vp, normalMat;
 varying mediump vec3 N, P;
+varying mediump float protection;
 void main(){
     vec4 w=model*vec4(a,1.);
+    protection=c;
     P=w.xyz; N=(normalMat*vec4(b,0.)).xyz;
     gl_Position=vp*w;
 }"#;
 const MESH_F: &str = r#"
 precision mediump float;
 varying mediump vec3 N, P;
+varying mediump float protection;
 uniform vec3 eye;
 uniform vec4 color;
 uniform float gloss;
@@ -145,7 +150,7 @@ void main(){
     float rim=max(0.,dot(n,normalize(vec3(0.4,0.6,-1.))));
     vec3 diffuse=color.rgb*(vec3(0.43,0.48,0.60)+d*0.54+0.08*n.y);
     vec3 light=diffuse + vec3(0.38,0.58,0.88)*(0.19*rim+edge*0.4)+h*(0.13+gloss*0.67);
-    gl_FragColor=vec4(light,1.);
+    gl_FragColor=vec4(mix(light,vec3(.48,.20,.92)*(.65+.35*d),.9*protection),1.);
 }"#;
 const HUD_V: &str = r#"
 attribute vec2 a,b;
@@ -695,6 +700,9 @@ impl Renderer {
         glUniform3f(u.eye, eye.x, eye.y, eye.z);
         matrix(u.vp, vp);
         let mut bound = None;
+        let mut mask_bytes = Vec::new();
+        glDisableVertexAttribArray(2);
+        glVertexAttrib1f(2, 0.);
         let mut culling = false;
         for (i, n) in e.scene.nodes.iter().enumerate().filter(|(_, n)| n.visible) {
             let model = n.sampled(time).matrix();
@@ -723,6 +731,13 @@ impl Renderer {
                     }
                 }
             };
+            let overlay = e.mask_overlay(i);
+            if let Some(weights) = overlay {
+                geo.render_mask(weights, &mut mask_bytes);
+                glBindBuffer(ARRAY, 0);
+                glEnableVertexAttribArray(2);
+                glVertexAttribPointer(2, 1, 0x1401, 1, 1, mask_bytes.as_ptr().cast());
+            }
             let count = geo.indices.len() as i32;
             matrix(u.normal, model.inverse().transpose());
             if selected {
@@ -755,6 +770,10 @@ impl Renderer {
             glUniform4fv(u.color, 1, rgba(COLORS[n.color], 1.).as_ptr());
             glUniform1f(u.gloss, if n.gloss { 1. } else { 0. });
             glDrawElements(4, count, 0x1403, indices);
+            if overlay.is_some() {
+                glDisableVertexAttribArray(2);
+                glVertexAttrib1f(2, 0.);
+            }
         }
         glDisable(0x0b44);
     }

@@ -34,6 +34,8 @@ words += """
 رسم|طين|نفخ|سحب|أخدود|تسطيح|ضم|تقليص|حفر|بروز|تفريق
 الحجم|القوة|النعومة|ضبط افتراضي|كبّر الفرشاة أو قسّم السطح
 اسحب لتشكيل السطح|مرّر لإزالة النتوءات|مرّر لتسوية السطح"""
+words += """
+تناظر|قناع|حماية|ممحاة|عكس|مسح|تم مسح القناع لتغيّر الشبكة"""
 labels=list(dict.fromkeys(words.replace("\n","|").split("|")+list("0123456789")))
 fonts = [ImageFont.truetype("/usr/share/fonts/truetype/noto/NotoSans"+name+".ttf",40) for name in ("-Bold","Arabic-Regular")]
 W,H=2048,2048

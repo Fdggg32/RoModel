@@ -1,4 +1,4 @@
-use super::{Brush, Brushes, Profile};
+use super::{symmetry::Mirrors, Brush, Brushes, Profile};
 use crate::{
     mesh::Mesh,
     scene::{Camera, Node},
@@ -87,7 +87,9 @@ pub(crate) struct Stroke {
     normals: Vec<Vec3>,
     weights: Vec<f32>,
     grab: Option<(Vec<Vec3>, Vec3, Vec3)>,
+    mirrors: Option<Mirrors>,
     pub next: Vec<Vec3>,
+    pub mask: Vec<u8>,
 }
 impl Stroke {
     pub fn new(n: &Node) -> Self {
@@ -100,11 +102,14 @@ impl Stroke {
             normals: vec![Vec3::ZERO; count],
             weights: vec![0.; count],
             next: Vec::with_capacity(count),
+            mask: Vec::new(),
+            mirrors: None,
             grab: None,
         }
     }
     pub fn release(&mut self) {
         self.grab = None;
+        self.mirrors = None;
     }
     pub fn matches(&self, m: &Mesh) -> bool {
         Arc::ptr_eq(&self.indices, &m.indices)
@@ -121,6 +126,7 @@ impl Stroke {
         let face = (b - a).cross(d - a).try_normalize()?;
         self.inside.clear();
         self.visited.fill(false);
+        self.weights.fill(0.);
         self.normals.fill(Vec3::ZERO);
         // Area weights at shared seams keep inflation continuous across caps.
         for t in m.indices.chunks_exact(3) {
@@ -200,6 +206,12 @@ impl Stroke {
             return false;
         };
         let points = m.coordinates();
+        if brushes.axes != 0 && self.mirrors.is_none() {
+            self.mirrors = Some(Mirrors::new(n, brushes.axes, &self.surface.canonical));
+        }
+        if brushes.active == Brush::Mask {
+            return self.paint(n, p.strength, positive);
+        }
         if brushes.active == Brush::Grab {
             // Pin the initial footprint. Moving past the silhouette must not
             // re-pick other objects or accumulate motion on already moved points.
@@ -249,14 +261,14 @@ impl Stroke {
                 Brush::Crease => (inward * 0.24 - axis * (sign * c.radius * 0.135 * w)) * (w * s),
                 Brush::Flatten => axis * ((mean - height) * w * s),
                 Brush::Pinch => inward * (0.42 * w * s * sign),
-                Brush::Grab => unreachable!(),
+                Brush::Grab | Brush::Mask => unreachable!(),
             };
             self.next[i] = points[i] + delta / scale;
         }
-        self.finish(m)
+        self.finish(n)
     }
 
-    pub fn drag(&mut self, m: &Mesh, delta: Vec2) -> bool {
+    pub fn drag(&mut self, n: &Node, delta: Vec2) -> bool {
         let Some((base, right, down)) = &self.grab else {
             return false;
         };
@@ -265,12 +277,57 @@ impl Stroke {
         for &i in &self.inside {
             self.next[i] += movement * self.weights[i];
         }
-        self.finish(m)
+        self.finish(n)
     }
-    fn finish(&mut self, m: &Mesh) -> bool {
-        let points = m.coordinates();
+    fn paint(&mut self, n: &Node, strength: u8, protect: bool) -> bool {
+        if !protect && n.mask.is_none() {
+            return false;
+        }
+        if let Some(mirrors) = &mut self.mirrors {
+            mirrors.gather(&self.inside, &self.weights, |_| Vec3::ZERO);
+        }
+        self.mask.clear();
         let mut changed = false;
-        for &i in &self.inside {
+        for (i, &k) in self.surface.canonical.iter().enumerate() {
+            let old = n.mask.as_ref().map_or(0, |m| m[i]);
+            let weight = self
+                .mirrors
+                .as_ref()
+                .map_or(self.weights[k], |m| m.weight(k));
+            // Apply opacity once even when consecutive samples overlap.
+            let ink = (weight * f32::from(strength) * 2.55).round() as u8;
+            let value = if protect {
+                old.max(ink)
+            } else {
+                old.min(255 - ink)
+            };
+            changed |= old != value;
+            self.mask.push(value);
+        }
+        changed
+    }
+
+    fn finish(&mut self, n: &Node) -> bool {
+        let m = n.mesh();
+        let points = m.coordinates();
+        let base = self.grab.as_ref().map_or(points, |g| g.0.as_slice());
+        if let Some(mirrors) = &mut self.mirrors {
+            mirrors.gather(&self.inside, &self.weights, |i| self.next[i] - base[i]);
+        }
+        let mut changed = false;
+        for (i, &origin) in base.iter().enumerate() {
+            if self.surface.canonical[i] != i {
+                continue;
+            }
+            if let Some(mirrors) = &self.mirrors {
+                self.next[i] = origin + mirrors.delta(i);
+            }
+            // The destination mask is independent of the source. A protected
+            // vertex must stay fixed even when only its reflection was hit.
+            if let Some(mask) = &n.mask {
+                let freedom = f32::from(255 - mask[i]) / 255.;
+                self.next[i] = origin + (self.next[i] - origin) * freedom;
+            }
             let p = self.next[i].clamp(Vec3::splat(-4.), Vec3::splat(4.));
             if !p.is_finite() {
                 return false;

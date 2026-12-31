@@ -680,7 +680,7 @@ impl Device {
             stage.stage(vk::ShaderStageFlags::FRAGMENT).module(pair[1]),
         ];
         let bindings = [
-            vk::VertexInputBindingDescription::default().stride(if kind == HUD { 16 } else { 24 }),
+            vk::VertexInputBindingDescription::default().stride(if kind == HUD { 16 } else { 28 }),
         ];
         let attr = |location, format, offset| {
             vk::VertexInputAttributeDescription::default()
@@ -690,7 +690,7 @@ impl Device {
         };
         let mesh = [
             attr(0, F::R32G32B32_SFLOAT, 0),
-            attr(1, F::R32G32B32_SFLOAT, 12),
+            attr(1, F::R32G32B32A32_SFLOAT, 12),
         ];
         let hud = [
             attr(0, F::R32G32_SFLOAT, 0),

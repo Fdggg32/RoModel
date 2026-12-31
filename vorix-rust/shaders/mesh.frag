@@ -10,6 +10,10 @@ in vec3 worldNormal;
 layout(location=2)
 #endif
 in vec4 material;
+#ifdef VULKAN
+layout(location=3)
+#endif
+in float protection;
 layout(location=0) out vec4 outputColor;
 
 void main(){
@@ -45,4 +49,5 @@ void main(){
     color+=vec3(.06,.13,.22)*pow(clamp(1.-nv,0.,1.),3.);
     vec3 mapped=color*(1.+.20*color)/(1.+.62*color);
     outputColor=vec4(pow(clamp(mapped,0.,1.),vec3(1./2.2)),1.);
+    outputColor.rgb=mix(outputColor.rgb,vec3(.48,.20,.92)*(.65+.35*nl),.9*protection);
 }

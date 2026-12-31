@@ -1,6 +1,7 @@
 //! Sculpt preferences live outside projects. Distances on the HUD are in
 //! logical display units, independent of the selected rendering backend.
 mod stroke;
+mod symmetry;
 pub(crate) use stroke::Stroke;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -15,6 +16,7 @@ pub enum Brush {
     Crease,
     Flatten,
     Pinch,
+    Mask,
 }
 impl Brush {
     pub const ALL: [Self; 8] = [
@@ -27,14 +29,28 @@ impl Brush {
         Self::Flatten,
         Self::Pinch,
     ];
+    fn from_id(id: usize) -> Self {
+        Self::ALL.get(id).copied().unwrap_or(Self::Mask)
+    }
     pub fn title(self) -> &'static str {
-        ["رسم", "طين", "تنعيم", "نفخ", "سحب", "أخدود", "تسطيح", "ضم"][self as usize]
+        [
+            "رسم",
+            "طين",
+            "تنعيم",
+            "نفخ",
+            "سحب",
+            "أخدود",
+            "تسطيح",
+            "ضم",
+            "قناع",
+        ][self as usize]
     }
     pub fn directions(self) -> Option<[&'static str; 2]> {
         match self {
             Self::Draw | Self::Clay => Some(["رفع", "خفض"]),
             Self::Inflate => Some(["نفخ", "تقليص"]),
             Self::Crease => Some(["حفر", "بروز"]),
+            Self::Mask => Some(["حماية", "ممحاة"]),
             Self::Pinch => Some(["ضم", "تفريق"]),
             _ => None,
         }
@@ -49,6 +65,7 @@ impl Brush {
             [24, 44, 86],
             [40, 52, 70],
             [34, 36, 80],
+            [36, 100, 35],
         ][self as usize];
         Profile {
             radius,
@@ -112,13 +129,15 @@ impl Profile {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Brushes {
     pub active: Brush,
-    profiles: [Profile; 8],
+    pub axes: u8,
+    profiles: [Profile; 9],
 }
 impl Default for Brushes {
     fn default() -> Self {
         Self {
             active: Brush::Draw,
-            profiles: Brush::ALL.map(Brush::defaults),
+            axes: 0,
+            profiles: std::array::from_fn(|i| Brush::from_id(i).defaults()),
         }
     }
 }
@@ -145,9 +164,10 @@ impl Brushes {
     pub(crate) fn reset(&mut self) {
         self.profiles[self.active as usize] = self.active.defaults()
     }
-    pub(crate) fn encode(&self) -> [u8; 26] {
-        let mut out = [0; 26];
-        out[0] = 1;
+    pub(crate) fn encode(&self) -> [u8; 30] {
+        let mut out = [0; 30];
+        out[0] = 2;
+        out[29] = self.axes;
         out[1] = self.active as u8;
         for (p, slot) in self.profiles.iter().zip(out[2..].chunks_exact_mut(3)) {
             slot.copy_from_slice(&[p.radius, p.strength, p.softness])
@@ -155,10 +175,16 @@ impl Brushes {
         out
     }
     pub(crate) fn decode(bytes: &[u8]) -> Self {
-        if bytes.len() != 26 || bytes[0] != 1 || bytes[1] >= 8 {
-            return Self::default();
-        }
-        let mut b = Self::default();
+        let axes = match bytes {
+            [1, 0..=7, ..] if bytes.len() == 26 => 0,
+            [2, 0..=8, .., axes @ 0..=7] if bytes.len() == 30 => *axes,
+            _ => return Self::default(),
+        };
+        let mut b = Self {
+            axes,
+            active: Brush::from_id(bytes[1] as usize),
+            ..Self::default()
+        };
         for (p, slot) in b.profiles.iter_mut().zip(bytes[2..].chunks_exact(3)) {
             for (c, v) in Control::ALL.into_iter().zip(slot) {
                 let (lo, hi) = c.range();
@@ -172,7 +198,6 @@ impl Brushes {
                 softness: slot[2],
             };
         }
-        b.active = Brush::ALL[bytes[1] as usize];
         b
     }
 }

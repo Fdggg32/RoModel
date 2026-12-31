@@ -82,6 +82,9 @@ pub enum Action {
     Play,
     ClearKeys,
     ChooseBrush(Brush),
+    ToggleSymmetry(usize),
+    InvertMask,
+    ClearMask,
     Slider(Control),
     ResetBrush,
     Push,
@@ -660,7 +663,9 @@ impl Editor {
                     .clamp(0, self.scene.nodes.len().saturating_sub(1) as i32 / 4)
                     as usize
             }
-            ChooseBrush(_) | ResetBrush => self.brush_action(a),
+            ChooseBrush(_) | ResetBrush | ToggleSymmetry(_) | InvertMask | ClearMask => {
+                self.brush_action(a)
+            }
             Push | Pull => self.push = a == Push,
             Play => {
                 if self.play.is_some() {

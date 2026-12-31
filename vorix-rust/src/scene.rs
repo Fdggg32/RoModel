@@ -42,6 +42,9 @@ pub struct Node {
     pub visible: bool,
     pub keys: [Option<Pose>; 2],
     pub sculpt: Option<Arc<Mesh>>,
+    // One protection value per editable point, independent of the material.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask: Option<Arc<Vec<u8>>>,
 }
 
 impl Node {
@@ -58,6 +61,7 @@ impl Node {
             visible: true,
             keys: [None, None],
             sculpt: None,
+            mask: None,
         }
     }
     pub fn mesh(&self) -> &Mesh {
@@ -341,7 +345,7 @@ impl Scene {
             }
             if let Some(s) = n.sculpt.take() {
                 if let Some(control) = &s.model {
-                    if version != 2 || !s.points.is_empty() {
+                    if version < 2 || !s.points.is_empty() {
                         return Err("unexpected control data".into());
                     }
                     n.sculpt = Some(Arc::new(control.mesh()?));
@@ -356,6 +360,13 @@ impl Scene {
                     return Err("invalid mesh".into());
                 }
                 n.sculpt = Some(Arc::new(base.deformed(Arc::unwrap_or_clone(s).points)));
+            }
+        }
+        for n in &self.nodes {
+            if let Some(mask) = &n.mask {
+                if version < 3 || mask.len() != n.mesh().coordinates().len() {
+                    return Err("invalid sculpt mask".into());
+                }
             }
         }
         Ok(())
@@ -373,7 +384,13 @@ pub(crate) fn encode(scene: &Scene) -> io::Result<Vec<u8>> {
         .iter()
         .any(|n| n.sculpt.as_ref().is_some_and(|m| m.model.is_some()));
     Ok(serde_json::to_vec(&FileData {
-        version: if edited { 2 } else { 1 },
+        version: if scene.nodes.iter().any(|n| n.mask.is_some()) {
+            3
+        } else if edited {
+            2
+        } else {
+            1
+        },
         scene,
     })?)
 }
@@ -387,7 +404,7 @@ pub(crate) fn decode(data: &[u8]) -> io::Result<Scene> {
             struct Header {
                 version: u32,
             }
-            if serde_json::from_slice::<Header>(data).is_ok_and(|h| !matches!(h.version, 1 | 2)) {
+            if serde_json::from_slice::<Header>(data).is_ok_and(|h| !matches!(h.version, 1..=3)) {
                 return Err(io::Error::new(
                     io::ErrorKind::Unsupported,
                     "unsupported format",
@@ -396,7 +413,7 @@ pub(crate) fn decode(data: &[u8]) -> io::Result<Scene> {
             return Err(io::Error::new(io::ErrorKind::InvalidData, e));
         }
     };
-    if !matches!(state.version, 1 | 2) {
+    if !matches!(state.version, 1..=3) {
         return Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "unsupported format",

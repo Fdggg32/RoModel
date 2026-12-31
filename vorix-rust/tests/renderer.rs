@@ -115,3 +115,12 @@ fn compatibility_refreshes_indices_for_cuts_and_undo() {
     assert!(dense == pixels(&mut fresh, &e));
     fs::remove_dir_all(root).unwrap();
 }
+
+mod support;
+
+#[test]
+#[ignore = "requires a headless GPU context"]
+fn mask_tint_is_per_instance_and_removed_outside_sculpt() {
+    let mut gl = Renderer::offscreen(800, 400).unwrap();
+    support::mask_overlay(|e| pixels(&mut gl, e));
+}

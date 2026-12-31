@@ -82,7 +82,8 @@ pub(crate) trait Driver {
 struct Slot {
     offset: usize,
     shape: Option<Shape>,
-    source: Weak<Mesh>,
+    source: Option<Weak<Mesh>>,
+    mask: Option<Weak<Vec<u8>>>,
     indices: Weak<Vec<u16>>,
 }
 pub struct Studio {
@@ -91,7 +92,8 @@ pub struct Studio {
     frame: Frame,
     slots: [Slot; SLOTS],
     capacity: usize,
-    staging: Vec<[f32; 6]>,
+    staging: Vec<[f32; 7]>,
+    mask_bytes: Vec<u8>,
     vertices: Vec<UiVertex>,
     signature: [Option<(usize, [f32; 16])>; MAX],
     pub origin: Vec2,
@@ -140,6 +142,7 @@ impl Studio {
             slots: std::array::from_fn(|_| Slot::default()),
             capacity: CAPACITY,
             staging: Vec::with_capacity(1024),
+            mask_bytes: Vec::new(),
             vertices: Vec::with_capacity(8000),
             signature: [None; MAX],
             origin: Vec2::ZERO,
@@ -151,17 +154,20 @@ impl Studio {
             shadow_passes: 0,
         })
     }
-    fn upload(&mut self, slot: usize, offset: usize, node: &Node) -> Result<bool, String> {
+    fn upload(
+        &mut self,
+        slot: usize,
+        offset: usize,
+        node: &Node,
+        mask: Option<&Arc<Vec<u8>>>,
+    ) -> Result<bool, String> {
         let prev = &mut self.slots[slot];
         let topology = prev.offset != offset
             || prev.shape != Some(node.shape)
             || prev.indices.as_ptr() != Arc::as_ptr(&node.mesh().indices);
-        if !topology
-            && node
-                .sculpt
-                .as_ref()
-                .is_none_or(|m| prev.source.as_ptr() == Arc::as_ptr(m))
-        {
+        let geometry = topology
+            || prev.source.as_ref().map(Weak::as_ptr) != node.sculpt.as_ref().map(Arc::as_ptr);
+        if !geometry && prev.mask.as_ref().map(Weak::as_ptr) == mask.map(Arc::as_ptr) {
             return Ok(false);
         }
         let geo = node.mesh();
@@ -173,22 +179,32 @@ impl Studio {
         }
         prev.offset = offset;
         self.staging.clear();
+        self.mask_bytes.clear();
+        if let Some(weights) = mask {
+            geo.render_mask(weights, &mut self.mask_bytes);
+        }
         self.staging.extend(
             geo.points
                 .iter()
                 .zip(&geo.normals)
-                .map(|(p, n)| [p.x, p.y, p.z, n.x, n.y, n.z]),
+                .enumerate()
+                .map(|(i, (p, n))| {
+                    let protection = self.mask_bytes.get(i).copied().unwrap_or(0);
+                    [p.x, p.y, p.z, n.x, n.y, n.z, f32::from(protection) / 255.]
+                }),
         );
         self.driver.write(offset, unsafe { bytes(&self.staging) });
         if topology {
             prev.indices = Arc::downgrade(&geo.indices);
-            self.driver.write(offset + geo.points.len() * 24, unsafe {
-                bytes(&geo.indices[..])
-            });
+            self.driver
+                .write(offset + geo.points.len() * size_of::<[f32; 7]>(), unsafe {
+                    bytes(&geo.indices[..])
+                });
         }
         prev.shape = Some(node.shape);
-        prev.source = node.sculpt.as_ref().map(Arc::downgrade).unwrap_or_default();
-        Ok(true)
+        prev.source = node.sculpt.as_ref().map(Arc::downgrade);
+        prev.mask = mask.map(Arc::downgrade);
+        Ok(geometry)
     }
     pub fn frame(&mut self, e: &Editor, content: Option<[i32; 4]>) -> Result<(), String> {
         let (w, h) = self.driver.begin()?;
@@ -230,9 +246,15 @@ impl Studio {
             .enumerate()
             .filter(|(_, n)| n.visible)
         {
-            let slot = if let Some(source) = &node.sculpt {
-                let shared = e.scene.nodes[..i].iter().position(|n| {
-                    n.visible && n.sculpt.as_ref().is_some_and(|m| Arc::ptr_eq(source, m))
+            // Only the selected instance can draw its mask. A duplicate
+            // sharing the mesh must not inherit the selection's overlay.
+            let slot = if e.mask_overlay(i).is_some() {
+                SHAPES.len() + i
+            } else if let Some(source) = &node.sculpt {
+                let shared = e.scene.nodes[..i].iter().enumerate().position(|(j, n)| {
+                    n.visible
+                        && e.mask_overlay(j).is_none()
+                        && n.sculpt.as_ref().is_some_and(|m| Arc::ptr_eq(source, m))
                 });
                 SHAPES.len() + shared.unwrap_or(i)
             } else {
@@ -241,7 +263,8 @@ impl Studio {
             if offsets[slot] == 0 {
                 let m = node.mesh();
                 offsets[slot] = used;
-                used += (m.points.len() * 24 + m.indices.len() * 2).next_multiple_of(16);
+                used += (m.points.len() * size_of::<[f32; 7]>() + m.indices.len() * 2)
+                    .next_multiple_of(16);
             }
             layout[i] = (slot, offsets[slot]);
         }
@@ -277,7 +300,7 @@ impl Studio {
             if !shadows && !visible {
                 continue;
             }
-            changed |= self.upload(slot, offset, node)?;
+            changed |= self.upload(slot, offset, node, e.mask_overlay(i))?;
             resident[slot] = true;
             let transform = model.to_cols_array();
             now[i] = Some((slot, transform));
@@ -290,7 +313,7 @@ impl Studio {
             };
             self.frame.draws.push(Draw {
                 vertex_offset: offset,
-                index_offset: offset + mesh.points.len() * 24,
+                index_offset: offset + mesh.points.len() * size_of::<[f32; 7]>(),
                 count: mesh.indices.len() as u32,
                 visible,
                 solid: node.sculpt.is_none()

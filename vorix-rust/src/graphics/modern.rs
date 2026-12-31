@@ -178,13 +178,13 @@ impl Gl {
             }
             let offset = obj.vertex_offset;
             let index = obj.index_offset;
-            glVertexAttribPointer(0, 3, FLOAT, 0, 24, offset as *const c_void);
+            glVertexAttribPointer(0, 3, FLOAT, 0, 28, offset as *const c_void);
             if depth {
                 glUniformMatrix4fv(self.shadow_model, 1, 0, obj.data.model.as_ptr());
                 glDrawElements(4, obj.count as i32, SHORT, index as *const c_void);
                 continue;
             }
-            glVertexAttribPointer(1, 3, FLOAT, 0, 24, (offset + 12) as *const c_void);
+            glVertexAttribPointer(1, 4, FLOAT, 0, 28, (offset + 12) as *const c_void);
             if let Some(outline) = obj.outline {
                 glEnable(0x0b44);
                 glCullFace(0x0404);

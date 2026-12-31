@@ -479,7 +479,7 @@ fn external_change_and_newer_version_are_preserved() {
     assert!(e.flush(true));
     let main = root.join("studio-1.json");
     let backup = fs::read(main.with_extension("bak")).unwrap();
-    let other = br#"{"version":3,"scene":{"newer":1}}"#;
+    let other = br#"{"version":4,"scene":{"newer":1}}"#;
     fs::write(&main, other).unwrap();
     e.act(Delete);
     assert!(!e.flush(false));

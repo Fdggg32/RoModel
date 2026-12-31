@@ -8,6 +8,8 @@ use crate::{
 use glam::vec2;
 use std::sync::Arc;
 
+mod symmetry;
+
 const SIZE: Vec2 = vec2(800., 366.);
 const MID: Vec2 = vec2(400., 183.);
 
@@ -231,7 +233,7 @@ fn all_brush_controls_fit_the_phone_and_leave_the_center_clear() {
     let atlas = Atlas::read();
     let mut e = sphere("fit-brushes");
     for size in [vec2(720., 366.), SIZE, vec2(945., 366.), vec2(720., 540.)] {
-        for b in Brush::ALL {
+        for b in Brush::ALL.into_iter().chain([Brush::Mask]) {
             let a = ChooseBrush(b);
             let pos = button(&e, size, &atlas, a);
             e.start(pos, size, Some(a));
@@ -246,6 +248,12 @@ fn all_brush_controls_fit_the_phone_and_leave_the_center_clear() {
                 Redo,
                 Use(Tool::Orbit),
                 ResetBrush,
+                Measure,
+                ToggleSymmetry(0),
+                ToggleSymmetry(1),
+                ToggleSymmetry(2),
+                ClearMask,
+                InvertMask,
                 Focus,
                 ToggleEdit,
                 Open(Panel::Layers),
@@ -344,7 +352,7 @@ fn reject_single_step_flips_and_invalid_values() {
     moved.clone_from(&m.points);
     moved[0].x = f32::NAN;
     assert!(!m.valid_sculpt(&moved));
-    for b in Brush::ALL {
+    for b in Brush::ALL.into_iter().chain([Brush::Mask]) {
         e.act(ChooseBrush(b));
         e.brushes.adjust(Control::Radius, 72);
         e.brushes.adjust(Control::Softness, 0);

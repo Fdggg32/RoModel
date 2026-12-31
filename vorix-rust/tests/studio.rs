@@ -224,7 +224,7 @@ fn sculpt_brushes_and_live_cursor_match_on_both_renderers() {
     e.act(Action::Use(Tool::Sculpt));
     let _ = render(&mut gl, &e);
     let size = gl.size;
-    for brush in Brush::ALL {
+    for brush in Brush::ALL.into_iter().chain([Brush::Mask]) {
         e.act(Action::ChooseBrush(brush));
         let start = size * 0.5 - Vec2::X * 14.;
         let end = start + Vec2::new(22., 4.);
@@ -245,4 +245,15 @@ fn sculpt_brushes_and_live_cursor_match_on_both_renderers() {
         e.act(Action::Undo);
     }
     fs::remove_dir_all(root).unwrap();
+}
+
+mod support;
+
+#[test]
+#[ignore = "requires a headless GPU context"]
+fn mask_tint_is_per_instance_and_removed_outside_sculpt() {
+    for api in [Api::Gl3, Api::Vulkan] {
+        let mut gl = Studio::offscreen(api, 800, 400, 512).unwrap();
+        support::mask_overlay(|e| render(&mut gl, e));
+    }
 }

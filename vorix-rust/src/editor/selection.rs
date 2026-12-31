@@ -166,6 +166,7 @@ impl Editor {
             Ok(geo) => {
                 self.record();
                 self.scene.nodes[a].sculpt = Some(Arc::new(geo));
+                self.scene.nodes[a].mask = None;
                 // Keep the tool as a hidden layer with all of its properties.
                 self.scene.nodes[b].visible = false;
                 self.scene.selected = Some(a);

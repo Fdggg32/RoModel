@@ -252,6 +252,22 @@ impl Mesh {
     pub(crate) fn coordinates(&self) -> &[Vec3] {
         self.model.as_ref().map_or(&self.points, |c| &c.points)
     }
+    // Flat faces have a separate render vertex per corner. Both renderer
+    // paths must use the same ordering as the editable control mesh.
+    pub(crate) fn render_mask(&self, mask: &[u8], out: &mut Vec<u8>) {
+        out.clear();
+        if let Some(c) = self.model.as_ref().filter(|c| !c.smooth) {
+            out.extend(
+                c.faces
+                    .iter()
+                    .flat_map(|f| f.ids())
+                    .map(|&i| mask[i as usize]),
+            );
+        } else {
+            out.extend_from_slice(mask);
+        }
+        debug_assert_eq!(out.len(), self.points.len());
+    }
     // Topology is unchanged for a brush stroke. Validate only moving data
     // before touching either the history or the renderer's weak cache key.
     pub(crate) fn valid_sculpt(&self, points: &[Vec3]) -> bool {

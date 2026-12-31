@@ -168,7 +168,9 @@ impl Editor {
             self.record();
             *recorded = true;
         }
-        self.scene.active_mut().unwrap().sculpt = Some(Arc::new(mesh));
+        let node = self.scene.active_mut().unwrap();
+        let cleared = (!same_indices || node.mesh().model.is_none()) && node.mask.take().is_some();
+        node.sculpt = Some(Arc::new(mesh));
         let edit = self.edit.as_mut().unwrap();
         edit.cage = control;
         if !same_indices {
@@ -177,6 +179,9 @@ impl Editor {
         edit.part = part;
         self.dirty = true;
         self.message = None;
+        if cleared {
+            self.note("تم مسح القناع لتغيّر الشبكة");
+        }
     }
     fn move_component(&mut self, world: Vec3, recorded: &mut bool) {
         let Some(edit) = &self.edit else { return };

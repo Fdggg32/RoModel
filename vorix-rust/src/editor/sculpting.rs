@@ -13,12 +13,45 @@ impl Editor {
         }
         self.message = None;
         match a {
+            Action::ToggleSymmetry(axis) if axis < 3 => {
+                self.brushes.axes ^= 1 << axis;
+                self.persist_brushes();
+                return;
+            }
+            Action::InvertMask | Action::ClearMask => {
+                let Some(n) = self.scene.active() else {
+                    self.note("اختر مجسمًا أولًا");
+                    return;
+                };
+                let mask = if a == Action::InvertMask {
+                    let data = n.mask.as_ref().map_or_else(
+                        || vec![255; n.mesh().coordinates().len()],
+                        |m| m.iter().map(|&v| 255 - v).collect::<Vec<_>>(),
+                    );
+                    data.iter().any(|&v| v != 0).then(|| Arc::new(data))
+                } else {
+                    if n.mask.is_none() {
+                        return;
+                    }
+                    None
+                };
+                self.record();
+                self.scene.active_mut().unwrap().mask = mask;
+                return;
+            }
             Action::ChooseBrush(brush) => self.brushes.active = brush,
             Action::ResetBrush => self.brushes.reset(),
             _ => return,
         }
         self.push = true;
         self.persist_brushes();
+    }
+    pub(crate) fn mask_overlay(&self, i: usize) -> Option<&Arc<Vec<u8>>> {
+        if self.tool == Tool::Sculpt && self.scene.selected == Some(i) && self.play.is_none() {
+            self.scene.nodes[i].mask.as_ref()
+        } else {
+            None
+        }
     }
     pub(crate) fn brush_cursor(&self, size: Vec2) -> Option<Vec2> {
         if self.panel != Panel::Closed || self.play.is_some() || self.tool != Tool::Sculpt {
@@ -90,7 +123,7 @@ impl Editor {
             }
         }
         if grabbing {
-            changed = stroke.drag(self.scene.nodes[id].mesh(), delta);
+            changed = stroke.drag(&self.scene.nodes[id], delta);
         }
         if changed {
             self.message = None;
@@ -99,10 +132,19 @@ impl Editor {
                 *recorded = true;
             }
             let node = &mut self.scene.nodes[id];
-            let mesh = node
-                .sculpt
-                .get_or_insert_with(|| Arc::new(node.shape.geometry().clone()));
-            Arc::make_mut(mesh).set_sculpt(&stroke.next);
+            if self.brushes.active == Brush::Mask {
+                if stroke.mask.iter().all(|&v| v == 0) {
+                    node.mask = None;
+                } else {
+                    let mask = node.mask.get_or_insert_with(|| Arc::new(Vec::new()));
+                    Arc::make_mut(mask).clone_from(&stroke.mask);
+                }
+            } else {
+                let mesh = node
+                    .sculpt
+                    .get_or_insert_with(|| Arc::new(node.shape.geometry().clone()));
+                Arc::make_mut(mesh).set_sculpt(&stroke.next);
+            }
         }
         self.stroke = Some(stroke);
     }
