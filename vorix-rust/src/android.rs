@@ -171,10 +171,19 @@ fn input(app: &AndroidApp, window: &Window, e: &mut Editor) {
         }
         InputEvent::KeyEvent(k)
             if k.key_code() == Keycode::Back
-                && (e.panel != Panel::Closed || e.play.is_some() || e.edit_mode().is_some()) =>
+                && (e.panel != Panel::Closed
+                    || e.play.is_some()
+                    || e.edit_mode().is_some()
+                    || e.selecting_objects()) =>
         {
             if k.action() == KeyAction::Up {
-                if e.panel == Panel::Closed && e.edit_mode().is_some() {
+                if e.edit.as_ref().is_some_and(|edit| edit.settings) {
+                    e.cancel();
+                    e.act(crate::editor::Action::EditSettings)
+                } else if e.panel == Panel::Closed && e.selecting_objects() {
+                    e.cancel();
+                    e.act(crate::editor::Action::ToggleGroup)
+                } else if e.panel == Panel::Closed && e.edit_mode().is_some() {
                     e.cancel();
                     e.act(crate::editor::Action::ToggleEdit);
                 }
@@ -197,6 +206,10 @@ fn android_main(app: AndroidApp) {
     let wake = app.create_waker();
     if let Err(err) = e.background_saves(move || wake.wake()) {
         eprintln!("VORIX synchronous save fallback {err}");
+    }
+    let wake = app.create_waker();
+    if let Err(err) = e.background_solids(move || wake.wake()) {
+        eprintln!("VORIX synchronous geometry fallback {err}");
     }
     // The activity is a global JNI reference. Each export attaches on its own
     // worker and is joined before android_main returns. Never borrow the UI's JNIEnv.
@@ -273,12 +286,14 @@ fn android_main(app: AndroidApp) {
                     MainEvent::Pause | MainEvent::Stop => {
                         e.fps.reset();
                         e.cancel();
+                        e.poll_solids(true);
                         e.flush(false);
                         resumed = false;
                         e.play = None;
                     }
                     MainEvent::SaveState { .. } => {
                         e.cancel();
+                        e.poll_solids(true);
                         e.flush(false);
                     }
                     MainEvent::LostFocus => {
@@ -287,6 +302,7 @@ fn android_main(app: AndroidApp) {
                     }
                     MainEvent::Destroy => {
                         e.cancel();
+                        e.poll_solids(true);
                         e.flush(false);
                         renderer.take();
                         exiting = true;
@@ -305,6 +321,7 @@ fn android_main(app: AndroidApp) {
         if exiting {
             break;
         }
+        redraw |= e.poll_solids(false);
         redraw |= e.poll_saves();
         if let Some(done) = exports.as_mut().and_then(|w| w.poll(false)) {
             e.note(if matches!(done, Ok(true)) {

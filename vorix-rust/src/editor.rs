@@ -1,3 +1,5 @@
+mod selection;
+pub use selection::PickTool;
 mod components;
 use crate::display::{Api, Display};
 use crate::mesh::Shape;
@@ -32,10 +34,18 @@ pub enum Panel {
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Action {
+    ToggleGroup,
+    Pick(PickTool),
+    Swap,
+    CenterPair,
+    Combine(crate::model::Boolean),
+    ClearSelection,
     ToggleEdit,
     Component(Mode),
     Model(Operation),
     MirrorDrag,
+    EditSettings,
+    Adjust(crate::model::Parameter, i8),
     Measure,
     Driver(Api),
     Quality(u8),
@@ -83,8 +93,13 @@ struct Drag {
     moved: bool,
     recorded: bool,
     edit: bool,
+    toggle: Option<crate::model::Part>,
 }
 pub struct Editor {
+    solids: Option<selection::SolidWorker>,
+    pending: Option<(usize, usize, crate::model::Boolean)>,
+    pub(crate) group: Option<Vec<usize>>,
+    pub pick_tool: PickTool,
     pub(crate) edit: Option<components::Edit>,
     pub fps: crate::fps::Meter,
     pub scene: Scene,
@@ -120,6 +135,10 @@ impl Editor {
             .filter(|n| *n < 3)
             .unwrap_or(0);
         let mut e = Self {
+            solids: None,
+            pending: None,
+            group: None,
+            pick_tool: PickTool::Single,
             edit: None,
             fps: Default::default(),
             scene: Scene::default(),
@@ -192,6 +211,7 @@ impl Editor {
             }
         };
         self.edit = None;
+        self.exit_group();
         self.scene = scene;
         self.revision = revision;
         self.message = None;
@@ -295,6 +315,7 @@ impl Editor {
         }
     }
     fn record(&mut self) {
+        self.pending = None;
         if self.undo.len() >= 32 {
             self.undo.remove(0);
         }
@@ -347,6 +368,27 @@ impl Editor {
         ) {
             self.play = None;
         }
+        if self.group.is_some()
+            && matches!(
+                a,
+                Use(_)
+                    | Add(_)
+                    | Copy
+                    | Delete
+                    | ToggleEdit
+                    | Play
+                    | Open(
+                        Panel::Projects
+                            | Panel::Palette
+                            | Panel::Motion
+                            | Panel::Add
+                            | Panel::Graphics
+                            | Panel::Performance
+                    )
+            )
+        {
+            self.exit_group();
+        }
         if self.edit.is_some()
             && matches!(
                 a,
@@ -367,9 +409,33 @@ impl Editor {
             )
         {
             self.edit = None;
+            self.pick_tool = PickTool::Single;
         }
         match a {
+            ToggleGroup => self.toggle_group(),
+            Combine(_) | Swap | CenterPair => self.pair_action(a),
+            Pick(mode) if self.group.is_some() || self.edit.is_some() => {
+                self.pick_tool = if mode == self.pick_tool && self.edit.is_some() {
+                    PickTool::Single
+                } else {
+                    mode
+                };
+                self.message = None;
+            }
+            ClearSelection => {
+                if let Some(edit) = self.edit.as_mut() {
+                    edit.replace(Vec::new())
+                } else {
+                    self.toggle_node(None);
+                }
+            }
+            Select(i) if self.group.is_some() => self.toggle_node(Some(i)),
+            Step(d) if self.group.is_some() => {
+                let axis = [Vec3::X, Vec3::Y, Vec3::Z, Vec3::Y][self.axis];
+                self.move_group(axis * (0.1 * d as f32), &mut false);
+            }
             ToggleEdit => {
+                self.pick_tool = PickTool::Single;
                 if self.edit.take().is_none() {
                     self.begin_edit()
                 } else {
@@ -378,7 +444,9 @@ impl Editor {
                     self.message = None;
                 }
             }
-            Component(_) | Model(_) | MirrorDrag => self.edit_action(a),
+            Component(_) | Model(_) | MirrorDrag | EditSettings | Adjust(_, _) => {
+                self.edit_action(a)
+            }
             Step(_) if self.edit.is_some() => self.edit_action(a),
             Driver(_) | Quality(_) | Lighting(_) | ToggleReflection => {
                 let mut next = self.display;
@@ -501,6 +569,7 @@ impl Editor {
                 if let Some(mut s) = from.pop() {
                     s.camera = self.scene.camera;
                     to.push(std::mem::replace(&mut self.scene, s));
+                    self.reset_group();
                     self.reset_control();
                     self.message = None;
                     self.dirty = true;
@@ -568,6 +637,11 @@ impl Editor {
                     self.select(None);
                 } else if self.scene.nodes[i].visible && self.scene.selected.is_none() {
                     self.select(Some(i));
+                }
+                if let Some(ids) = self.group.as_mut() {
+                    ids.retain(|&id| self.scene.nodes[id].visible);
+                    let active = ids.first().copied();
+                    self.select(active);
                 }
             }
             Page(d) => {
@@ -685,10 +759,24 @@ impl Editor {
             self.play = None
         }
         let mut edit = false;
-        if self.edit.is_some() && button.is_none() {
+        let mut toggle = None;
+        if button.is_none() && self.pick_tool == PickTool::Box {
+            self.message = None;
+        } else if self.group.is_some() && button.is_none() {
+            edit = self.pick_tool == PickTool::Move;
+        } else if self.edit.is_some() && button.is_none() {
             let part = self.part_at(size, p);
-            if part.is_some() {
-                self.edit.as_mut().unwrap().part = part;
+            if let Some(hit) = part {
+                let state = self.edit.as_mut().unwrap();
+                if self.pick_tool == PickTool::Add {
+                    if state.contains(hit) {
+                        toggle = Some(hit)
+                    } else {
+                        state.add(hit)
+                    }
+                } else {
+                    state.replace(vec![hit])
+                }
             }
             self.message = None;
             edit = part.is_some();
@@ -714,12 +802,16 @@ impl Editor {
             button,
             moved: false,
             recorded: false,
+            toggle,
             edit,
         });
         self.pinch = None;
     }
     pub fn two_fingers(&mut self, a: Vec2, b: Vec2, size: Vec2) {
-        if self.readonly || self.panel != Panel::Closed {
+        if self.readonly
+            || self.panel != Panel::Closed
+            || self.edit.as_ref().is_some_and(|e| e.settings)
+        {
             self.drag = None;
             return;
         }
@@ -742,8 +834,15 @@ impl Editor {
         }
         d.moved = true;
         let delta = p - d.last;
+        if self.pick_tool == PickTool::Box {
+            d.last = p;
+            self.drag = Some(d);
+            return;
+        }
         if d.edit {
-            if self.edit.is_some() {
+            if self.group.is_some() {
+                self.group_drag(delta, size.y, &mut d.recorded);
+            } else if self.edit.is_some() {
                 self.drag_part(delta, size.y, &mut d.recorded);
             } else if self.tool == Tool::Sculpt {
                 if delta.length() < 2. {
@@ -794,13 +893,23 @@ impl Editor {
     }
     pub fn end(&mut self, p: Vec2, size: Vec2, button: Option<Action>) {
         if let Some(d) = self.drag.take() {
-            if !d.moved && d.start.distance(p) < 12. && d.button == button {
+            if d.button.is_none()
+                && self.pick_tool == PickTool::Box
+                && (d.moved || d.start.distance(p) > 4.)
+            {
+                self.box_select(d.start, p, size);
+            } else if !d.moved && d.start.distance(p) < 12. && d.button == button {
                 if let Some(a) = button {
                     self.act(a)
+                } else if self.group.is_some() {
+                    if self.pick_tool != PickTool::Move && self.pick_tool != PickTool::Box {
+                        self.toggle_node(self.scene.pick(size, p).map(|v| v.0));
+                    }
                 } else if let Some(edit) = &mut self.edit {
-                    // Orbiting over the background preserves the component.
-                    if !d.edit {
-                        edit.part = None;
+                    if let Some(part) = d.toggle {
+                        edit.remove(part)
+                    } else if !d.edit && self.pick_tool == PickTool::Single {
+                        edit.replace(Vec::new())
                     }
                 } else if self.tool == Tool::Sculpt && d.edit {
                     let mut recorded = false;

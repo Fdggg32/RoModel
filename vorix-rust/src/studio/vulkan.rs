@@ -1,7 +1,7 @@
 //! Vulkan 1.0, single frame in flight. CPU-visible writes are fenced, presentation
 //! semaphores belong to individual swapchain images. All handles are private to
 //! the activity thread and destroyed before releasing its native window.
-use super::{bytes, Atlas, Driver, Frame, Instance, CAPACITY, SLOT_BYTES, UI_OFFSET, VERTEX_BYTES};
+use super::{bytes, Atlas, Driver, Frame, Instance, CAPACITY, UI_OFFSET};
 use ash::{khr, prelude::VkResult, vk, Entry};
 use std::{ffi::c_void, ptr, slice};
 
@@ -118,6 +118,8 @@ struct Assets {
     presented: Vec<vk::Semaphore>,
     swapchain: vk::SwapchainKHR,
     geometry: vk::Buffer,
+    geometry_memory: vk::DeviceMemory,
+    capacity: usize,
     mapped: *mut u8,
     readback: vk::Buffer,
     output: *mut u8,
@@ -274,7 +276,7 @@ impl Device {
         &mut self,
         len: u64,
         usage: vk::BufferUsageFlags,
-    ) -> VkResult<(vk::Buffer, *mut u8)> {
+    ) -> VkResult<(vk::Buffer, *mut u8, vk::DeviceMemory)> {
         let buffer = self.gpu.create_buffer(
             &vk::BufferCreateInfo::default().size(len).usage(usage),
             None,
@@ -290,6 +292,7 @@ impl Device {
             self.gpu
                 .map_memory(memory, 0, len, vk::MemoryMapFlags::empty())?
                 .cast(),
+            memory,
         ))
     }
     unsafe fn image(
@@ -344,7 +347,7 @@ impl Device {
                 self.size,
                 Uses::COLOR_ATTACHMENT | Uses::TRANSFER_SRC,
             )?;
-            (self.a.readback, self.a.output) = self.buffer(
+            (self.a.readback, self.a.output, _) = self.buffer(
                 self.size.width as u64 * self.size.height as u64 * 4,
                 vk::BufferUsageFlags::TRANSFER_DST,
             )?;
@@ -774,7 +777,8 @@ impl Device {
             &vk::FenceCreateInfo::default().flags(vk::FenceCreateFlags::SIGNALED),
             None,
         )?;
-        (self.a.geometry, self.a.mapped) = self.buffer(
+        self.a.capacity = CAPACITY;
+        (self.a.geometry, self.a.mapped, self.a.geometry_memory) = self.buffer(
             CAPACITY as u64 + UNIFORMS,
             B::VERTEX_BUFFER | B::INDEX_BUFFER | B::UNIFORM_BUFFER | B::TRANSFER_SRC,
         )?;
@@ -839,17 +843,17 @@ impl Device {
             if !depth && !obj.visible {
                 continue;
             }
-            if bound != Some(obj.slot) {
-                let base = UNIFORMS + (obj.slot * SLOT_BYTES) as u64;
+            if bound != Some(obj.vertex_offset) {
+                let base = UNIFORMS + obj.vertex_offset as u64;
                 self.gpu
                     .cmd_bind_vertex_buffers(cmd, 0, &[self.a.geometry], &[base]);
                 self.gpu.cmd_bind_index_buffer(
                     cmd,
                     self.a.geometry,
-                    base + VERTEX_BYTES as u64,
+                    UNIFORMS + obj.index_offset as u64,
                     vk::IndexType::UINT16,
                 );
-                bound = Some(obj.slot);
+                bound = Some(obj.vertex_offset);
             }
             let mut draw = |kind: u32, object: &Instance| {
                 if last != Some(kind) {
@@ -1033,8 +1037,41 @@ impl Driver for Device {
         .map_err(|e| format!("Vulkan wait {e:?}"))?;
         Ok((self.size.width as i32, self.size.height as i32))
     }
+    fn resize(&mut self, bytes: usize) -> Result<(), String> {
+        // begin() already waited for the single in-flight frame. Allocate the
+        // replacement before retiring the descriptor and backing allocation.
+        use vk::BufferUsageFlags as B;
+        unsafe {
+            let (geometry, mapped, memory) = self
+                .buffer(
+                    UNIFORMS + bytes as u64,
+                    B::VERTEX_BUFFER | B::INDEX_BUFFER | B::UNIFORM_BUFFER,
+                )
+                .map_err(|e| format!("Vulkan buffer {e:?}"))?;
+            let a = &mut self.a;
+            let info = [vk::DescriptorBufferInfo::default()
+                .buffer(geometry)
+                .range(UNIFORMS)];
+            let binding = vk::WriteDescriptorSet::default()
+                .dst_set(a.set)
+                .dst_binding(0)
+                .descriptor_type(vk::DescriptorType::UNIFORM_BUFFER)
+                .buffer_info(&info);
+            self.gpu.update_descriptor_sets(&[binding], &[]);
+            self.gpu.unmap_memory(a.geometry_memory);
+            self.gpu.destroy_buffer(a.geometry, None);
+            self.gpu.free_memory(a.geometry_memory, None);
+            a.buffers.retain(|&b| b != a.geometry);
+            a.memory.retain(|&m| m != a.geometry_memory);
+            a.geometry = geometry;
+            a.mapped = mapped;
+            a.geometry_memory = memory;
+            a.capacity = bytes;
+        }
+        Ok(())
+    }
     fn write(&mut self, offset: usize, data: &[u8]) {
-        assert!(offset <= CAPACITY && data.len() <= CAPACITY - offset);
+        assert!(offset <= self.a.capacity && data.len() <= self.a.capacity - offset);
         unsafe {
             ptr::copy_nonoverlapping(
                 data.as_ptr(),

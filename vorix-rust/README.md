@@ -2,6 +2,16 @@
 
 A separate Rust editor module. It has its own Android application ID, private projects, and release artifact. The existing app and its data are independent. The only shared project configuration is module inclusion in the root settings.
 
+## التحديد وعمليات المجسمات في النسخة 0.4.1
+
+- من المشهد اضغط **تحديد** أسفل اليمين. يظهر إطار أزرق حول المجسم الأول A، وإطار ذهبي حول الثاني B. اضغط على أي مجسم لإضافته أو إلغاء تحديده. استخدم **العناصر** لتحديد مجسم محجوب، و**تبديل** لعكس ترتيب المجسمين.
+- اسحب في الفراغ لتدوير الكاميرا، أو اختر **مستطيل** واسحب حول مراكز المجسمات الظاهرة. يحل التحديد الجديد محل السابق. اختر **تحريك** واسحب المجموعة، أو استخدم المحاور والأزرار لتغيير موضعها معًا. تحافظ المجموعة على المسافات بين أجزائها.
+- اختر مجسمين مغلقين. يضع **توسيط** مركز الثاني عند مركز الأول. **دمج** يجمع حجميهما، و**طرح** يحفر الأول بالثاني، و**تقاطع** يُبقي الحجم المشترك فقط. لإحداث ثقب نافذ، مدّد المجسم الثاني على أحد المحاور حتى يمرّ عبر المجسم الأول قبل تنفيذ الطرح.
+- بعد نجاح العملية يحمل الأول النتيجة وخامته الأصلية، ويُخفى الثاني. يمكنك إظهاره من **العناصر** أو التراجع لاسترجاع المجسمين. إذا كانت النتيجة فارغة أو تجاوزت حدّ التفاصيل أو تعذّر إغلاق سطحها، يحتفظ المحرّر بالأصلين. انتظر رسالة النتيجة قبل تغيير التحديد. تغيير التحديد أو المشروع يلغي تطبيق الحساب المعلّق.
+- من **تعديل** اختر رؤوسًا أو حواف أو أوجه، ثم فعّل **متعدد** لإضافة أجزاء باللمس أو **مستطيل** لتحديد مراكز الأجزاء المواجهة للكاميرا. تحرّك الرؤوس المشتركة مرة واحدة. يعمل **دمج الرؤوس** على مركز الرؤوس المحددة. يمكنك حذف وجه أو عدة أوجه ثم تحديد حافة واحدة من حدود فتحة بسيطة والضغط على **سد الفتحة**.
+- افتح **ضبط** قبل اختيار أداة الوجه. تتراوح مسافة البثق بين ٠٫١ ووحدتين محليتين. يتراوح عرض الشطف بين ٥٪ و٧٠٪ من المسافة نحو مركز الوجه، وعدد درجاته بين ١ و٨. يستهدف البثق والشطف وجهًا واحدًا في كل عملية.
+- الحدّ الحالي ٢٠٤٨ رأسًا و٤٠٩٦ مثلثًا لكل مجسم. عند تجاوز حدود نسخة سابقة افتح المشروع بهذا الإصدار أو أحدث. احفظ تجاربك في مشروع مستقل إذا كنت ستعود لإصدار سابق.
+
 ## تعديل المجسمات في النسخة 0.4.0
 
 - حدّد مكعبًا واضغط **تعديل** أسفل اليسار، ثم اختر **أوجه** أو **حواف** أو **رؤوس**. المس الجزء المطلوب ليتلوّن بالذهبي. يعرض العدّاد السفلي عدد الرؤوس والأوجه.
@@ -48,7 +58,7 @@ A separate Rust editor module. It has its own Android application ID, private pr
 
 ## Scope
 
-Eight primitives, triangle picking, orbit/pan/zoom, object transforms, simple vertex sculpting, 12 colors, two finishes, two-pose previews, three save slots, 32 undo steps, up to 40 objects per scene. The on-demand GLES 3 and Vulkan backends share scene preparation and GLSL lighting. A cached directional depth map covers all visible casters, including those outside the camera. GLES 2 retains batched floor shadows. Edit mode supports one component at a time, face extrude/inset/chamfer, quad loop cuts, linear and Catmull-Clark subdivision, X reflection and paired movement. Limits per edited object are 1,024 welded vertices, 2,048 triangles and 4,096 draw vertices after splitting creases. Boolean operations, multi-selection, arbitrary edge bevels, rigging, the full timeline, asset import and the original Filament pipeline are outside this build.
+Eight primitives, triangle picking, orbit/pan/zoom, object transforms, simple vertex sculpting, 12 colors, two finishes, two-pose previews, three save slots, 32 undo steps, up to 40 objects per scene. The on-demand GLES 3 and Vulkan backends share scene preparation and GLSL lighting. A cached directional depth map covers all visible casters, including those outside the camera. GLES 2 retains batched floor shadows. Object and component selections support taps and a screen rectangle. The Android editor runs solid union, ordered subtraction and intersection on a worker, validating the output before committing a single undo step. Operations require two consistently wound closed solids. Very small features, self-intersections, non-manifold inputs and nearly coincident surfaces can fail. Edit mode also supports face extrude/inset/chamfer, quad loop cuts, vertex merging, face removal, simple hole filling, linear and Catmull-Clark subdivision, X reflection and paired movement. Limits per edited object are 2,048 welded vertices and 4,096 triangles. The advanced renderers pack visible geometry, share identical mesh allocations across duplicates and resize their initial 2.5 MiB geometry/HUD buffer on demand. Arbitrary edge bevels, rigging, the full timeline, asset import and the original Filament pipeline are outside this build.
 
 ## Build
 

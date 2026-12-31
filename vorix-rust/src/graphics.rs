@@ -698,7 +698,7 @@ impl Renderer {
         let mut culling = false;
         for (i, n) in e.scene.nodes.iter().enumerate().filter(|(_, n)| n.visible) {
             let model = n.sampled(time).matrix();
-            let selected = e.edit.is_none() && e.scene.selected == Some(i) && time.is_none();
+            let selected = e.outline(i).is_some() && time.is_none();
             let outline = if selected {
                 model * Mat4::from_scale(Vec3::splat(1.026))
             } else {
@@ -730,7 +730,11 @@ impl Renderer {
                 glCullFace(0x0404);
                 matrix(u.model, outline);
                 glUniform1f(u.gloss, -1.);
-                glUniform4fv(u.color, 1, rgba(0x64e2ff, 1.).as_ptr());
+                glUniform4fv(
+                    u.color,
+                    1,
+                    rgba(e.outline(i).unwrap_or(0x64e2ff), 1.).as_ptr(),
+                );
                 glDrawElements(4, count, 0x1403, indices);
                 glCullFace(0x0405);
                 culling = true;

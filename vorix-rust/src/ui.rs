@@ -1,4 +1,5 @@
 mod model;
+mod selection;
 use crate::{
     display::Api,
     editor::{Action, Action::*, Editor, Panel, Tool},
@@ -127,7 +128,7 @@ pub struct Ui<'a> {
     pub size: Vec2,
     atlas: &'a Atlas,
 }
-const SOLID: [u16; 2] = [96, 48];
+const SOLID: [u16; 2] = [48, 48];
 pub fn hit(regions: &[(Rect, Action)], p: Vec2) -> Option<Action> {
     regions
         .iter()
@@ -936,6 +937,15 @@ impl<'a> Ui<'a> {
         self.fps_badge(e);
         self.panel(Rect(12., h - 57., 49., 45.));
         self.icon_btn(Rect(12., h - 57., 49., 45.), Focus, "focus", ICE);
+        if e.play.is_none() {
+            self.panel(Rect(w - 124., h - 57., 112., 45.));
+            self.btn(
+                Rect(w - 121., h - 55., 106., 41.),
+                ToggleGroup,
+                "تحديد",
+                false,
+            );
+        }
         if active.is_some() && e.play.is_none() {
             self.panel(Rect(66., h - 57., 70., 45.));
             self.btn(Rect(68., h - 55., 66., 41.), ToggleEdit, "تعديل", true);
@@ -1003,7 +1013,13 @@ impl<'a> Ui<'a> {
 
     fn draw(&mut self, e: &Editor) {
         let (w, h) = (self.size.x, self.size.y);
-        if e.edit.is_some() && e.scene.active().is_some() {
+        self.box_overlay(e);
+        if e.selecting_objects() {
+            self.object_controls(e);
+            if e.panel != Panel::Closed {
+                self.dialog(e)
+            }
+        } else if e.edit.is_some() && e.scene.active().is_some() {
             self.edit_controls(e);
         } else if e.panel == Panel::Graphics {
             // Leave only the live preview and performance shortcuts visible.
@@ -1172,8 +1188,19 @@ impl<'a> Ui<'a> {
                 }
                 for (i, node) in e.scene.nodes.iter().enumerate().skip(start).take(4) {
                     let r = Rect(left, y + 52. + 43. * (i - start) as f32, inner, 43.);
-                    let on = e.scene.selected == Some(i);
-                    self.boxed(r.pad(1.5), 8., if on { BLUE } else { SOFT }, 1.);
+                    let on = e.outline(i).is_some();
+                    self.boxed(
+                        r.pad(1.5),
+                        8.,
+                        if on && e.scene.selected != Some(i) {
+                            0x855725
+                        } else if on {
+                            BLUE
+                        } else {
+                            SOFT
+                        },
+                        1.,
+                    );
                     self.hits.push((r, Select(i)));
                     self.icon_btn(
                         Rect(left, r.1, 44., 43.),

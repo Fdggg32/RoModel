@@ -1,11 +1,53 @@
 use super::*;
 use crate::model::{Cage, Mode, Part, Projection, PICK};
+use std::collections::BTreeSet;
 
 pub(crate) struct Edit {
     pub cage: Arc<Cage>,
     pub mode: Mode,
     pub part: Option<Part>,
     pub mirror: bool,
+    pub others: BTreeSet<Part>,
+    pub profile: crate::model::Profile,
+    pub settings: bool,
+}
+impl Edit {
+    pub fn all(&self) -> impl Iterator<Item = Part> + '_ {
+        self.part.into_iter().chain(self.others.iter().copied())
+    }
+    pub fn contains(&self, p: Part) -> bool {
+        self.part == Some(p) || self.others.contains(&p)
+    }
+    pub fn add(&mut self, p: Part) {
+        if let Some(old) = self.part.replace(p) {
+            self.others.insert(old);
+        }
+        self.others.remove(&p);
+    }
+    pub fn remove(&mut self, p: Part) {
+        if self.part == Some(p) {
+            self.part = self.others.pop_first();
+        } else {
+            self.others.remove(&p);
+        }
+    }
+    pub fn replace(&mut self, mut parts: Vec<Part>) {
+        self.part = parts.pop();
+        self.others = parts.into_iter().collect();
+    }
+    pub fn ids(&self) -> Vec<u16> {
+        let mut ids = Vec::with_capacity((self.others.len() + 1) * 4);
+        for p in self.all() {
+            match p {
+                Part::Point(i) => ids.push(i),
+                Part::Line(a, b) => ids.extend([a, b]),
+                Part::Surface(i) => ids.extend(self.cage.faces[i].ids()),
+            }
+        }
+        ids.sort_unstable();
+        ids.dedup();
+        ids
+    }
 }
 impl Editor {
     pub fn edit_mode(&self) -> Option<Mode> {
@@ -18,6 +60,9 @@ impl Editor {
                 mode: Mode::Face,
                 part: None,
                 mirror: false,
+                others: BTreeSet::new(),
+                profile: Default::default(),
+                settings: false,
             });
             self.axis = 3;
             self.tool = Tool::Orbit;
@@ -37,12 +82,27 @@ impl Editor {
         match action {
             Component(mode) => {
                 edit.mode = mode;
-                edit.part = None;
+                edit.replace(Vec::new());
             }
+            EditSettings => edit.settings = !edit.settings,
+            Adjust(p, d) => edit.profile.adjust(p, d),
             MirrorDrag => edit.mirror = !edit.mirror,
             Model(op) => {
+                if !edit.others.is_empty()
+                    && matches!(
+                        op,
+                        crate::model::Operation::Cut
+                            | crate::model::Operation::Fill
+                            | crate::model::Operation::Extrude
+                            | crate::model::Operation::Inset
+                            | crate::model::Operation::Bevel
+                    )
+                {
+                    self.note("حدّد جزءًا واحدًا");
+                    return;
+                }
                 let mut next = (*edit.cage).clone();
-                match next.operate(edit.part, op) {
+                match next.operate(&edit.all().collect::<Vec<_>>(), op, edit.profile) {
                     Err(err) => self.note(err),
                     Ok(part) => self.commit_control(next, part, &mut false, false),
                 }
@@ -93,16 +153,15 @@ impl Editor {
             return;
         };
         let control = Arc::new(control);
-        let mut mesh = match control.mesh() {
+        let reuse =
+            (same_indices && node.mesh().model.is_some()).then(|| node.mesh().indices.clone());
+        let mesh = match control.render_mesh(reuse) {
             Err(err) => {
                 self.note(err);
                 return;
             }
             Ok(g) => g,
         };
-        if same_indices && node.mesh().model.is_some() {
-            mesh.indices = node.mesh().indices.clone();
-        }
         // Detach only after all validation succeeds. An invalid action neither
         // changes the scene nor consumes an undo entry.
         if !*recorded {
@@ -112,6 +171,9 @@ impl Editor {
         self.scene.active_mut().unwrap().sculpt = Some(Arc::new(mesh));
         let edit = self.edit.as_mut().unwrap();
         edit.cage = control;
+        if !same_indices {
+            edit.others.clear();
+        }
         edit.part = part;
         self.dirty = true;
         self.message = None;
@@ -122,7 +184,7 @@ impl Editor {
         let Some(n) = self.scene.active() else { return };
         let local = n.pose.matrix().inverse().transform_vector3(world);
         let mut next = (*edit.cage).clone();
-        match next.shift(part, local, edit.mirror) {
+        match next.shift(&edit.ids(), local, edit.mirror) {
             Ok(()) => self.commit_control(next, Some(part), recorded, true),
             Err(err) => self.note(err),
         }
@@ -134,8 +196,10 @@ impl Editor {
         let (Some(edit), Some(n)) = (&self.edit, self.scene.active()) else {
             return;
         };
-        let Some(part) = edit.part else { return };
-        let ids = edit.cage.ids(part);
+        if edit.part.is_none() {
+            return;
+        }
+        let ids = edit.ids();
         let center = ids
             .iter()
             .map(|&i| edit.cage.points[i as usize])
@@ -166,7 +230,7 @@ impl Editor {
         if let Some(edit) = &mut self.edit {
             if let Some(n) = self.scene.active() {
                 edit.cage = Cage::of(n);
-                edit.part = None;
+                edit.replace(Vec::new());
             } else {
                 self.edit = None;
             }

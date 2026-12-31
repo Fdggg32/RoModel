@@ -171,3 +171,52 @@ impl Projection {
         Some(part)
     }
 }
+
+impl Projection {
+    /// Select visible-facing components by their screen-space centres. Vertex
+    /// IDs and real face boundaries match the overlay, including welded seams.
+    pub(crate) fn in_rect(
+        &self,
+        cage: &Cage,
+        mode: Mode,
+        inside: impl Fn(Vec2) -> bool,
+    ) -> Vec<Part> {
+        let mut picked = Vec::new();
+        match mode {
+            Mode::Vertex => {
+                for (i, &show) in self.vertices.iter().enumerate() {
+                    if show && self.point(i as u16).is_some_and(&inside) {
+                        picked.push(Part::Point(i as u16))
+                    }
+                }
+            }
+            Mode::Edge => {
+                for &(a, b) in &self.edges {
+                    if let (Some(u), Some(v)) = (self.point(a), self.point(b)) {
+                        if inside((u + v) * 0.5) {
+                            picked.push(Part::Line(a, b))
+                        }
+                    }
+                }
+            }
+            Mode::Face => {
+                for (i, f) in cage.faces.iter().enumerate() {
+                    if !self.visible[i] {
+                        continue;
+                    }
+                    let Some(sum) = f
+                        .ids()
+                        .iter()
+                        .try_fold(Vec2::ZERO, |s, &j| Some(s + self.point(j)?))
+                    else {
+                        continue;
+                    };
+                    if inside(sum / f.ids().len() as f32) {
+                        picked.push(Part::Surface(i))
+                    }
+                }
+            }
+        }
+        picked
+    }
+}

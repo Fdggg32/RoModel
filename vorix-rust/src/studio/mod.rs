@@ -17,11 +17,12 @@ use std::{
     sync::{Arc, Weak},
 };
 
-pub(crate) const VERTEX_BYTES: usize = crate::model::DRAW_POINTS * 24;
-pub(crate) const SLOT_BYTES: usize = VERTEX_BYTES + crate::model::MAX_INDICES * 2;
+// Keep the HUD at a fixed offset. Pack only active meshes behind it, sharing
+// geometry between duplicates. Initial storage also stages the Vulkan atlas.
 const SLOTS: usize = MAX + SHAPES.len();
-pub(crate) const UI_OFFSET: usize = SLOT_BYTES * SLOTS;
-pub(crate) const CAPACITY: usize = UI_OFFSET + 512 * 1024;
+pub(crate) const UI_OFFSET: usize = 0;
+const HUD_BYTES: usize = 1536 * 1024;
+pub(crate) const CAPACITY: usize = 5 * 512 * 1024;
 
 #[derive(Clone, Copy, Default)]
 #[repr(C)]
@@ -52,7 +53,8 @@ pub(crate) unsafe fn bytes<T>(a: &[T]) -> &[u8] {
     std::slice::from_raw_parts(a.as_ptr().cast(), size_of_val(a))
 }
 pub(crate) struct Draw {
-    pub slot: usize,
+    pub vertex_offset: usize,
+    pub index_offset: usize,
     pub count: u32,
     pub visible: bool,
     pub solid: bool,
@@ -69,6 +71,7 @@ pub(crate) struct Frame {
 }
 pub(crate) trait Driver {
     fn begin(&mut self) -> Result<(i32, i32), String>;
+    fn resize(&mut self, bytes: usize) -> Result<(), String>;
     fn write(&mut self, offset: usize, data: &[u8]);
     fn render(&mut self, frame: &Frame) -> Result<(), String>;
     #[cfg(not(target_os = "android"))]
@@ -77,6 +80,7 @@ pub(crate) trait Driver {
 
 #[derive(Default)]
 struct Slot {
+    offset: usize,
     shape: Option<Shape>,
     source: Weak<Mesh>,
     indices: Weak<Vec<u16>>,
@@ -86,6 +90,7 @@ pub struct Studio {
     atlas: Atlas,
     frame: Frame,
     slots: [Slot; SLOTS],
+    capacity: usize,
     staging: Vec<[f32; 6]>,
     vertices: Vec<UiVertex>,
     signature: [Option<(usize, [f32; 16])>; MAX],
@@ -133,6 +138,7 @@ impl Studio {
                 shadows: false,
             },
             slots: std::array::from_fn(|_| Slot::default()),
+            capacity: CAPACITY,
             staging: Vec::with_capacity(1024),
             vertices: Vec::with_capacity(8000),
             signature: [None; MAX],
@@ -145,9 +151,10 @@ impl Studio {
             shadow_passes: 0,
         })
     }
-    fn upload(&mut self, slot: usize, node: &Node) -> Result<bool, String> {
+    fn upload(&mut self, slot: usize, offset: usize, node: &Node) -> Result<bool, String> {
         let prev = &mut self.slots[slot];
-        let topology = prev.shape != Some(node.shape)
+        let topology = prev.offset != offset
+            || prev.shape != Some(node.shape)
             || prev.indices.as_ptr() != Arc::as_ptr(&node.mesh().indices);
         if !topology
             && node
@@ -164,7 +171,7 @@ impl Studio {
         {
             return Err("unsupported mesh".into());
         }
-        let offset = slot * SLOT_BYTES;
+        prev.offset = offset;
         self.staging.clear();
         self.staging.extend(
             geo.points
@@ -175,8 +182,9 @@ impl Studio {
         self.driver.write(offset, unsafe { bytes(&self.staging) });
         if topology {
             prev.indices = Arc::downgrade(&geo.indices);
-            self.driver
-                .write(offset + VERTEX_BYTES, unsafe { bytes(&geo.indices[..]) });
+            self.driver.write(offset + geo.points.len() * 24, unsafe {
+                bytes(&geo.indices[..])
+            });
         }
         prev.shape = Some(node.shape);
         prev.source = node.sculpt.as_ref().map(Arc::downgrade).unwrap_or_default();
@@ -210,7 +218,44 @@ impl Studio {
         let mut changed = self.shadow_passes == 0 || shadows != self.frame.shadows;
         self.frame.shadows = shadows;
         self.frame.draws.clear();
+        // A changed layout invalidates only the slots whose offsets moved.
+        let mut layout = [(0usize, 0usize); MAX];
+        let mut offsets = [0; SLOTS];
+        let mut used = HUD_BYTES;
+        for (i, node) in e
+            .scene
+            .nodes
+            .iter()
+            .take(MAX)
+            .enumerate()
+            .filter(|(_, n)| n.visible)
+        {
+            let slot = if let Some(source) = &node.sculpt {
+                let shared = e.scene.nodes[..i].iter().position(|n| {
+                    n.visible && n.sculpt.as_ref().is_some_and(|m| Arc::ptr_eq(source, m))
+                });
+                SHAPES.len() + shared.unwrap_or(i)
+            } else {
+                node.shape as usize
+            };
+            if offsets[slot] == 0 {
+                let m = node.mesh();
+                offsets[slot] = used;
+                used += (m.points.len() * 24 + m.indices.len() * 2).next_multiple_of(16);
+            }
+            layout[i] = (slot, offsets[slot]);
+        }
+        if used > self.capacity
+            || (self.capacity > CAPACITY && used <= CAPACITY && used < self.capacity / 2)
+        {
+            let bytes = used.next_multiple_of(512 * 1024).max(CAPACITY);
+            self.driver.resize(bytes)?;
+            self.capacity = bytes;
+            self.slots = std::array::from_fn(|_| Slot::default());
+            changed = true;
+        }
         let mut now = [None; MAX];
+        let mut resident = [false; SLOTS];
         let mut low = Vec3::splat(f32::INFINITY);
         let mut high = -low;
         for (i, node) in e
@@ -222,21 +267,18 @@ impl Studio {
             .filter(|(_, n)| n.visible)
         {
             let model = node.sampled(time).matrix();
-            let slot = if node.sculpt.is_some() {
-                SHAPES.len() + i
-            } else {
-                node.shape as usize
-            };
+            let (slot, offset) = layout[i];
             let mesh = node.mesh();
             let clip = vp * model;
-            let selected = e.edit.is_none() && e.scene.selected == Some(i) && time.is_none();
+            let selected = e.outline(i).is_some() && time.is_none();
             let outline = selected.then(|| model * Mat4::from_scale(Vec3::splat(1.026)));
             let visible =
                 mesh.bounds.visible(clip) || outline.is_some_and(|o| mesh.bounds.visible(vp * o));
             if !shadows && !visible {
                 continue;
             }
-            changed |= self.upload(slot, node)?;
+            changed |= self.upload(slot, offset, node)?;
+            resident[slot] = true;
             let transform = model.to_cols_array();
             now[i] = Some((slot, transform));
             let (center, half) = mesh.bounds.footprint(model);
@@ -247,7 +289,8 @@ impl Studio {
                 paint: rgba(COLORS[node.color], if node.gloss { 1. } else { 0. }),
             };
             self.frame.draws.push(Draw {
-                slot,
+                vertex_offset: offset,
+                index_offset: offset + mesh.points.len() * 24,
                 count: mesh.indices.len() as u32,
                 visible,
                 solid: node.sculpt.is_none()
@@ -256,9 +299,16 @@ impl Studio {
                 data,
                 outline: outline.map(|m| Instance {
                     model: m.to_cols_array(),
-                    paint: rgba(0x64e2ff, -1.),
+                    paint: rgba(e.outline(i).unwrap_or(0x64e2ff), -1.),
                 }),
             });
+        }
+        // An absent slot can share its former byte range with a different
+        // mesh. Undo may restore it to the same offset with the same Arc.
+        for (slot, active) in self.slots.iter_mut().zip(resident) {
+            if !active {
+                slot.offset = 0;
+            }
         }
         let light = if self.frame.draws.is_empty() {
             Mat4::IDENTITY
@@ -303,7 +353,7 @@ impl Studio {
             mem::take(&mut self.hits),
         );
         let hud = unsafe { bytes(&ui.vertices) };
-        if hud.len() > CAPACITY - UI_OFFSET {
+        if hud.len() > HUD_BYTES {
             return Err("HUD exceeds buffer".into());
         }
         self.driver.write(UI_OFFSET, hud);

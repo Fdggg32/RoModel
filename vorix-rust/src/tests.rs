@@ -982,3 +982,5 @@ fn invalid_graphics_data_and_unavailable_drivers_have_safe_defaults() {
 }
 
 mod modeling;
+
+mod selection;

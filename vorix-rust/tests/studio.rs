@@ -175,3 +175,39 @@ fn topology_replacements_render_identically_after_undo_and_context_recreation() 
         fs::remove_dir_all(root).unwrap();
     }
 }
+
+#[test]
+#[ignore = "requires GLES 3 and a Vulkan device"]
+fn packed_geometry_grows_shrinks_and_shares_copies_without_changing_pixels() {
+    use vorix::model::Operation;
+    for api in [Api::Gl3, Api::Vulkan] {
+        let (root, mut e) = scene(&format!("packed-{api:?}"));
+        e.active_api = api;
+        e.scene.nodes.truncate(1);
+        e.act(Action::ToggleEdit);
+        for _ in 0..4 {
+            e.act(Action::Model(Operation::Split));
+        }
+        e.act(Action::ToggleEdit);
+        let mut s = Studio::offscreen(api, 800, 400, 512).unwrap();
+        let initial = render(&mut s, &e);
+        let single = e.scene.clone();
+        let n = e.scene.nodes[0].clone();
+        assert_eq!(n.mesh().points.len(), 6144);
+        for i in 1..13 {
+            let mut clone = n.clone();
+            clone.pose.pos.x = (i as f32 - 6.5) * 0.46;
+            e.scene.nodes.push(clone);
+        }
+        let shared = render(&mut s, &e);
+        for node in &mut e.scene.nodes {
+            node.sculpt = Some(std::sync::Arc::new(node.mesh().clone()));
+        }
+        let unique = render(&mut s, &e);
+        assert!(shared == unique);
+        e.scene = single;
+        assert!(render(&mut s, &e) == initial);
+        assert!(render(&mut s, &e) == initial);
+        fs::remove_dir_all(root).unwrap();
+    }
+}

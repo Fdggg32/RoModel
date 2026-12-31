@@ -1,6 +1,6 @@
 //! OpenGL ES 3 path. All resources are owned and released by the EGL context.
 use super::*;
-use crate::studio::{Driver, Frame, Instance, CAPACITY, SLOT_BYTES, UI_OFFSET, VERTEX_BYTES};
+use crate::studio::{Driver, Frame, Instance, CAPACITY, UI_OFFSET};
 
 #[cfg_attr(target_os = "android", link(name = "GLESv3"))]
 extern "C" {
@@ -176,8 +176,8 @@ impl Gl {
             if !depth && !obj.visible {
                 continue;
             }
-            let offset = obj.slot * SLOT_BYTES;
-            let index = offset + VERTEX_BYTES;
+            let offset = obj.vertex_offset;
+            let index = obj.index_offset;
             glVertexAttribPointer(0, 3, FLOAT, 0, 24, offset as *const c_void);
             if depth {
                 glUniformMatrix4fv(self.shadow_model, 1, 0, obj.data.model.as_ptr());
@@ -213,6 +213,13 @@ impl Driver for Gl {
             glBindBuffer(ARRAY, self.buffer);
             Ok((w, self.h))
         }
+    }
+    fn resize(&mut self, bytes: usize) -> Result<(), String> {
+        unsafe {
+            glBindBuffer(ARRAY, self.buffer);
+            glBufferData(ARRAY, bytes as isize, ptr::null(), DYNAMIC)
+        }
+        checked()
     }
     fn write(&mut self, offset: usize, data: &[u8]) {
         unsafe {

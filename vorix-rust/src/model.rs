@@ -10,12 +10,16 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
 };
+mod boolean;
 mod picking;
+mod topology;
+pub(crate) use boolean::boolean;
+pub use boolean::Boolean;
 pub(crate) use picking::Projection;
 
-pub(crate) const MAX_POINTS: usize = 1024;
-pub(crate) const MAX_INDICES: usize = 6144;
-pub(crate) const DRAW_POINTS: usize = 4096;
+pub(crate) const MAX_POINTS: usize = 2048;
+pub(crate) const MAX_INDICES: usize = 12288;
+pub(crate) const DRAW_POINTS: usize = MAX_INDICES;
 pub(crate) const LIMIT: &str = "بلغت حد تفاصيل المجسم";
 pub(crate) const INVALID: &str = "تعذّر تعديل هذا الجزء";
 pub(crate) const PICK: &str = "حدّد جزءًا أولًا";
@@ -36,8 +40,47 @@ pub enum Operation {
     Subdivide,
     Split,
     FlipX,
+    Merge,
+    DeleteFaces,
+    Fill,
 }
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Parameter {
+    Distance,
+    Width,
+    Segments,
+}
+#[derive(Clone, Copy)]
+pub(crate) struct Profile {
+    pub tenths: u8,
+    pub percent: u8,
+    pub segments: u8,
+}
+impl Default for Profile {
+    fn default() -> Self {
+        Self {
+            tenths: 3,
+            percent: 20,
+            segments: 1,
+        }
+    }
+}
+impl Profile {
+    pub fn adjust(&mut self, param: Parameter, delta: i8) {
+        let d = delta.signum();
+        match param {
+            Parameter::Distance => self.tenths = self.tenths.saturating_add_signed(d).clamp(1, 20),
+            Parameter::Width => {
+                self.percent = self.percent.saturating_add_signed(5 * d).clamp(5, 70)
+            }
+            Parameter::Segments => {
+                self.segments = self.segments.saturating_add_signed(d).clamp(1, 8)
+            }
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Part {
     Point(u16),
     Line(u16, u16),
@@ -163,7 +206,7 @@ impl Cage {
             for t in face.tris() {
                 count += 3;
                 let [a, b, c] = t.map(|i| self.points[i as usize]);
-                if (b - a).cross(c - a).length_squared() <= 1e-14 {
+                if (b - a).cross(c - a).length_squared() <= 1e-20 {
                     return Err(INVALID);
                 }
             }
@@ -179,29 +222,43 @@ impl Cage {
 
     // Only the GPU mesh needs duplicate positions for hard edges.
     pub fn mesh(self: &Arc<Self>) -> Result<Mesh> {
+        self.render_mesh(None)
+    }
+    pub fn render_mesh(self: &Arc<Self>, reuse: Option<Arc<Vec<u16>>>) -> Result<Mesh> {
         self.validate()?;
         let mut out = Mesh {
             model: Some(self.clone()),
             ..Mesh::default()
         };
         if self.smooth {
-            out.points.clone_from(&self.points)
+            out.points.clone_from(&self.points);
+        } else {
+            out.points
+                .reserve(self.faces.iter().map(|f| f.ids().len()).sum());
+            out.points.extend(
+                self.faces
+                    .iter()
+                    .flat_map(|f| f.ids())
+                    .map(|&i| self.points[i as usize]),
+            );
         }
-        let mut indices = Vec::with_capacity(self.faces.len() * 6);
-        for f in self.faces.iter() {
-            if self.smooth {
-                indices.extend(f.tris().flatten());
-            } else {
-                let base = out.points.len() as u16;
-                out.points
-                    .extend(f.ids().iter().map(|&i| self.points[i as usize]));
-                indices.extend([base, base + 1, base + 2]);
-                if f.ids().len() == 4 {
-                    indices.extend([base, base + 2, base + 3]);
+        // Coordinate-only drags reuse the existing GPU index stream.
+        out.indices = reuse.unwrap_or_else(|| {
+            let mut indices = Vec::with_capacity(self.faces.len() * 6);
+            let mut base = 0u16;
+            for f in self.faces.iter() {
+                if self.smooth {
+                    indices.extend(f.tris().flatten())
+                } else {
+                    indices.extend([base, base + 1, base + 2]);
+                    if f.ids().len() == 4 {
+                        indices.extend([base, base + 2, base + 3]);
+                    }
+                    base += f.ids().len() as u16;
                 }
             }
-        }
-        out.indices = Arc::new(indices);
+            Arc::new(indices)
+        });
         out.recalc();
         Ok(out)
     }
@@ -214,7 +271,7 @@ impl Cage {
         self.points.push(p);
         Ok(id)
     }
-    fn ring(&mut self, index: usize, op: Operation) -> Result<()> {
+    fn ring(&mut self, index: usize, op: Operation, profile: Profile) -> Result<()> {
         let face = *self.faces.get(index).ok_or(PICK)?;
         let center = face.center(&self.points);
         let normal = face.normal(&self.points);
@@ -222,25 +279,40 @@ impl Cage {
             .edges()
             .map(|(i, j)| self.points[i as usize].distance(self.points[j as usize]))
             .fold(f32::INFINITY, f32::min);
-        let (height, inset) = match op {
-            Operation::Extrude => ((diameter * 0.28).clamp(0.06, 0.3), 0.),
-            Operation::Inset => (0., 0.28),
-            Operation::Bevel => ((diameter * 0.10).min(0.14), 0.20),
-            _ => return Err(INVALID),
+        let count = if op == Operation::Bevel {
+            profile.segments
+        } else {
+            1
         };
-        let mut top = [0; 4];
+        let fraction = profile.percent as f32 / 100.;
+        let mut previous = face;
         let n = face.ids().len();
-        for (j, &id) in face.ids().iter().enumerate() {
-            top[j] = self.push(self.points[id as usize].lerp(center, inset) + normal * height)?;
-        }
-        if n == 3 {
-            top[3] = top[2]
-        }
-        let faces = Arc::make_mut(&mut self.faces);
-        // Keep the cap at the same face ID for the next operation.
-        faces[index] = Face(top);
-        for (j, (a, b)) in face.edges().enumerate() {
-            faces.push(Face([a, b, top[(j + 1) % n], top[j]]));
+        for step in 1..=count {
+            let angle = std::f32::consts::FRAC_PI_2 * step as f32 / count as f32;
+            let (height, inset) = match op {
+                Operation::Extrude => (profile.tenths as f32 / 10., 0.),
+                Operation::Inset => (0., 0.28),
+                Operation::Bevel => (
+                    diameter * 0.5 * fraction * angle.sin(),
+                    fraction * (1. - angle.cos()),
+                ),
+                _ => return Err(INVALID),
+            };
+            let mut top = [0; 4];
+            for (j, &id) in face.ids().iter().enumerate() {
+                top[j] =
+                    self.push(self.points[id as usize].lerp(center, inset) + normal * height)?;
+            }
+            if n == 3 {
+                top[3] = top[2]
+            }
+            let faces = Arc::make_mut(&mut self.faces);
+            // Retain the cap ID through every segment of the quarter arc.
+            faces[index] = Face(top);
+            for (j, (a, b)) in previous.edges().enumerate() {
+                faces.push(Face([a, b, top[(j + 1) % n], top[j]]));
+            }
+            previous = Face(top);
         }
         Ok(())
     }
@@ -363,13 +435,31 @@ impl Cage {
         self.faces = Arc::new(result);
         Ok(())
     }
-    pub fn operate(&mut self, part: Option<Part>, op: Operation) -> Result<Option<Part>> {
+    pub fn operate(
+        &mut self,
+        parts: &[Part],
+        op: Operation,
+        profile: Profile,
+    ) -> Result<Option<Part>> {
+        let part = parts.first().copied();
         let after = match op {
+            Operation::Merge => {
+                self.merge_points(parts)?;
+                None
+            }
+            Operation::DeleteFaces => {
+                self.remove_faces(parts)?;
+                None
+            }
+            Operation::Fill => {
+                self.fill(part)?;
+                None
+            }
             Operation::Extrude | Operation::Inset | Operation::Bevel => {
                 let Some(Part::Surface(id)) = part else {
                     return Err(PICK);
                 };
-                self.ring(id, op)?;
+                self.ring(id, op, profile)?;
                 part
             }
             Operation::Cut => {
@@ -394,20 +484,12 @@ impl Cage {
         };
         Ok(after)
     }
-    pub fn ids(&self, p: Part) -> Vec<u16> {
-        match p {
-            Part::Point(i) => vec![i],
-            Part::Line(a, b) => vec![a, b],
-            Part::Surface(i) => self.faces[i].ids().to_vec(),
-        }
-    }
-    pub fn shift(&mut self, part: Part, delta: Vec3, mirror: bool) -> Result<()> {
-        let ids = self.ids(part);
+    pub fn shift(&mut self, ids: &[u16], delta: Vec3, mirror: bool) -> Result<()> {
         let mut edits = Vec::new();
         if mirror {
             let reflection = Vec3::new(-1., 1., 1.);
             let mut paired = BTreeSet::new();
-            for &i in &ids {
+            for &i in ids {
                 if paired.contains(&i) {
                     continue;
                 }
@@ -436,7 +518,7 @@ impl Cage {
                 }
             }
         } else {
-            edits.extend(ids.into_iter().map(|i| (i, delta)))
+            edits.extend(ids.iter().copied().map(|i| (i, delta)))
         }
         if edits.iter().all(|(_, d)| d.length_squared() < 1e-15) {
             return Err("غيّر محور التحريك");

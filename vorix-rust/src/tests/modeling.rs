@@ -154,7 +154,9 @@ fn cut_traces_quad_strip_and_rejects_triangle_strip() {
     let n = Node::new(Shape::Pyramid, Vec3::ZERO, 1., 0);
     let mut c = (*Cage::of(&n)).clone();
     let (a, b) = c.faces[0].edges().next().unwrap();
-    assert!(c.operate(Some(Part::Line(a, b)), Cut).is_err());
+    assert!(c
+        .operate(&[Part::Line(a, b)], Cut, Default::default())
+        .is_err());
 }
 #[test]
 fn mirror_drag_tracks_partner_and_flip_preserves_winding() {
@@ -199,11 +201,13 @@ fn subdivision_respects_corners_boundaries_and_limits_without_losing_history() {
     closed(cage(&e));
     e.act(Model(Subdivide));
     e.act(Model(Subdivide));
-    assert_eq!(e.undo.len(), 3);
+    e.act(Model(Subdivide));
+    assert_eq!(cage(&e).points.len(), 1538);
+    assert_eq!(e.undo.len(), 4);
     let before = encode(&e.scene).unwrap();
     e.act(Model(Subdivide));
     assert_eq!(e.message.unwrap().0, crate::model::LIMIT);
-    assert_eq!(e.undo.len(), 3);
+    assert_eq!(e.undo.len(), 4);
     assert_eq!(encode(&e.scene).unwrap(), before);
     e.act(Add(Shape::Plane));
     e.act(ToggleEdit);
