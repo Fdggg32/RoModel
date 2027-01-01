@@ -514,6 +514,19 @@ impl<'a> Ui<'a> {
             atlas,
         };
         ui.draw(e);
+        if let Some((p, action)) = e.pressed() {
+            if let Some(&(r, a)) = ui.hits.iter().rev().find(|(r, _)| r.contains(p)) {
+                if a == action
+                    && !matches!(a, Nothing | Handle(_) | Slider(_) | Surface(_))
+                    && r.2 <= 180.
+                    && r.3 <= 80.
+                    && r.2 >= 8.
+                    && r.3 >= 8.
+                {
+                    ui.boxed(r.pad(2.), 8., e.chrome.accent, 0.24);
+                }
+            }
+        }
         ui
     }
     fn fps_badge(&mut self, e: &Editor) {

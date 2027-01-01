@@ -28,7 +28,7 @@ abstract class Board extends FrameLayout {
         setLayoutDirection(LAYOUT_DIRECTION_LTR);
         regular=getResources().getFont(R.font.noto_regular);
         heading=getResources().getFont(R.font.noto_bold);
-        sheet=BitmapFactory.decodeResource(a.getResources(),R.drawable.studio_art);
+        sheet=a.artwork();
         setFocusableInTouchMode(true);
     }
     abstract void render();
@@ -66,7 +66,18 @@ abstract class Board extends FrameLayout {
     }
     void click(View v,String label,Runnable task){
         v.setContentDescription(label);
-        v.setOnClickListener(it->task.run()); v.setFocusable(true);
+        v.setOnClickListener(it->{if(it.isAttachedToWindow()) task.run();}); v.setFocusable(true);
+        v.setOnTouchListener((it,event)->{
+            int action=event.getActionMasked();
+            if(action==MotionEvent.ACTION_DOWN || action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_CANCEL){
+                boolean down=action==MotionEvent.ACTION_DOWN;
+                float k=down?(it.getWidth()>px(160)?.985f:.94f):1f;
+                if(android.animation.ValueAnimator.areAnimatorsEnabled())
+                    it.animate().scaleX(k).scaleY(k).setDuration(down?65:115).start();
+                else {it.setScaleX(1f);it.setScaleY(1f);}
+            }
+            return false;
+        });
         v.setForeground(new RippleDrawable(ColorStateList.valueOf(0x418eefff),null,box(0xffffffff,0,10)));
         if(prefs.getBoolean("tips",true))v.setTooltipText(label);
     }
@@ -113,6 +124,7 @@ abstract class Board extends FrameLayout {
         View v=at(new View(host){
             final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
             final Path path=new Path();
+            final RectF destination=new RectF();
             @Override protected void onDraw(Canvas c){
                 int width=getWidth(),height=getHeight();float r=px(radius);
                 path.reset();path.addRoundRect(0,0,width,height,r,r,Path.Direction.CW);
@@ -124,7 +136,7 @@ abstract class Board extends FrameLayout {
                 }
                 float dx=(width-zoom*source.width())/2,dy=(height-zoom*source.height())/2;
                 p.setShader(null);c.drawColor(0xff002039);
-                c.drawBitmap(bitmap,source,new RectF(dx,dy,width-dx,height-dy),p);
+                destination.set(dx,dy,width-dx,height-dy);c.drawBitmap(bitmap,source,destination,p);
                 if(dx>0){
                     for(int i=0;i<2;i++){
                         if(i==1)c.scale(-1,1,width/2f,0);

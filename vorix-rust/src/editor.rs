@@ -43,6 +43,7 @@ pub enum Action {
     ProjectPage(i8),
     Create(crate::templates::Template),
     Fullscreen,
+    ToggleTools,
     Preferences,
     ToggleGroup,
     Pick(PickTool),
@@ -622,6 +623,7 @@ impl Editor {
             {
                 self.fullscreen = !self.fullscreen
             }
+            ToggleTools => self.chrome.tools = !self.chrome.tools,
             Nothing => (),
             Open(Panel::Topology) if self.tool != Tool::Sculpt => (),
             Open(p) => {
@@ -1060,6 +1062,13 @@ impl Editor {
         }
         d.last = p;
         self.drag = Some(d)
+    }
+    pub(crate) fn pressed(&self) -> Option<(Vec2, Action)> {
+        let d = self.drag?;
+        if d.moved {
+            return None;
+        }
+        Some((d.last, d.button?))
     }
     pub fn end(&mut self, p: Vec2, size: Vec2, button: Option<Action>) {
         if self.tool == Tool::Sculpt

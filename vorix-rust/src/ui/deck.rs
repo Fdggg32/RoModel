@@ -74,39 +74,51 @@ impl Ui<'_> {
         let y = 60.;
         let dy = ((h - 154.) / 6.).min(43.);
         let width = (42. * e.chrome.scale).clamp(38., 49.);
-        self.panel(Rect(12., y, width, 6. * dy + 4.));
-        for (i, (a, icon, name)) in [
-            (Use(Tool::Orbit), "pointer", "مدار"),
-            (Use(Tool::Move), "move", "تحريك"),
-            (Use(Tool::Rotate), "rotate", "تدوير"),
-            (Use(Tool::Scale), "scale", "تحجيم"),
-            (ToggleGroup, "select", "تحديد"),
-            (ToggleEdit, "sculpt", "تعديل"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let r = Rect(12., y + 2. + i as f32 * dy, width, dy);
-            let on = matches!(a,Use(t) if t==e.tool);
-            if on {
-                self.boxed(r.pad(3.), 9., ICE, 1.);
-                if i > 0 && e.chrome.tips && !e.moving() {
-                    let tip = Rect(18. + width, r.center().y - 12., 56., 24.);
-                    self.boxed(tip, 8., PANEL, 0.94);
-                    self.label(tip.center(), name, 12., WHITE);
+        let fold = Rect(12., y, width, 40.);
+        if !e.chrome.tools {
+            self.panel(fold);
+            self.icon_btn(fold, ToggleTools, "right", ICE);
+        } else {
+            self.panel(Rect(12., y, width, 6. * dy + 4.));
+            for (i, (a, icon, name)) in [
+                (Use(Tool::Orbit), "pointer", "مدار"),
+                (Use(Tool::Move), "move", "تحريك"),
+                (Use(Tool::Rotate), "rotate", "تدوير"),
+                (Use(Tool::Scale), "scale", "تحجيم"),
+                (ToggleGroup, "select", "تحديد"),
+                (ToggleEdit, "sculpt", "تعديل"),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let r = Rect(12., y + 2. + i as f32 * dy, width, dy);
+                let on = matches!(a,Use(t) if t==e.tool);
+                if on {
+                    self.boxed(r.pad(3.), 9., ICE, 1.);
+                    if i > 0 && e.chrome.tips && !e.moving() {
+                        let tip = Rect(18. + width, r.center().y - 12., 56., 24.);
+                        self.boxed(tip, 8., PANEL, 0.94);
+                        self.label(tip.center(), name, 12., WHITE);
+                    }
                 }
+                self.hits.push((r, a));
+                self.glyph(
+                    r.center(),
+                    icon,
+                    if on { PANEL } else { WHITE },
+                    e.chrome.scale * 0.92,
+                );
             }
-            self.hits.push((r, a));
-            self.glyph(
-                r.center(),
-                icon,
-                if on { PANEL } else { WHITE },
-                e.chrome.scale * 0.92,
-            );
+            let collapse = Rect(18. + width, h - 84., 37., 37.);
+            self.panel(collapse);
+            self.icon_btn(collapse, ToggleTools, "left", DIM);
         }
         for (y, act, name) in [(h - 84., Fullscreen, "full"), (h - 43., Focus, "focus")] {
             self.panel(Rect(12., y, width, 37.));
             self.icon_btn(Rect(12., y, width, 37.), act, name, WHITE);
+        }
+        if !e.chrome.compass {
+            return;
         }
         let c = vec2(107., 79.);
         let (right, up, _) = e.scene.camera.basis();
@@ -130,7 +142,11 @@ impl Ui<'_> {
             .unwrap_or_default()
             .saturating_sub(1)
             .min(count.saturating_sub(4));
-        let visible = count.clamp(1, 4);
+        let visible = if e.chrome.scene_list {
+            count.clamp(1, 4)
+        } else {
+            0
+        };
         let y = top + 39. + row * visible as f32;
         self.panel(Rect(x, top, 173., y - top + 4.));
         self.hits
@@ -138,45 +154,47 @@ impl Ui<'_> {
         self.glyph(vec2(x + 21., top + 19.), "layers", DIM, 0.9);
         self.metric(vec2(x + 52., top + 19.), count as f64, 13., ICE, false);
         self.label(vec2(x + 126., top + 19.), "المشهد", 15., WHITE);
-        self.line(
-            vec2(x + 10., top + 37.),
-            vec2(x + 163., top + 37.),
-            1.,
-            STROKE,
-        );
-        for (i, node) in e.scene.nodes.iter().enumerate().skip(start).take(4) {
-            let r = Rect(x + 3., top + 39. + (i - start) as f32 * row, 167., row);
-            let p = r.center();
-            if e.scene.selected == Some(i) {
-                self.boxed(r.pad(1.), 9., 0x0b4966, 1.);
-                self.boxed(
-                    Rect(x + 168., r.1 + 4., 3., row - 8.),
-                    1.5,
-                    e.chrome.accent,
-                    1.,
+        if e.chrome.scene_list {
+            self.line(
+                vec2(x + 10., top + 37.),
+                vec2(x + 163., top + 37.),
+                1.,
+                STROKE,
+            );
+            for (i, node) in e.scene.nodes.iter().enumerate().skip(start).take(4) {
+                let r = Rect(x + 3., top + 39. + (i - start) as f32 * row, 167., row);
+                let p = r.center();
+                if e.scene.selected == Some(i) {
+                    self.boxed(r.pad(1.), 9., 0x0b4966, 1.);
+                    self.boxed(
+                        Rect(x + 168., r.1 + 4., 3., row - 8.),
+                        1.5,
+                        e.chrome.accent,
+                        1.,
+                    );
+                }
+                self.hits.push((r, Select(i)));
+                self.icon_btn(
+                    Rect(x + 3., r.1, 38., row),
+                    Visibility(i),
+                    "eye",
+                    if node.visible { WHITE } else { STROKE },
                 );
+                self.metric(vec2(x + 53., p.y), (i + 1) as f64, 12., DIM, false);
+                self.label(
+                    vec2(x + 103., p.y),
+                    node.shape.title(),
+                    13.,
+                    if node.visible { WHITE } else { DIM },
+                );
+                self.disk(vec2(x + 148., p.y), 9., COLORS[node.color]);
+                self.disk(vec2(x + 145., p.y - 3.), 2.2, WHITE);
             }
-            self.hits.push((r, Select(i)));
-            self.icon_btn(
-                Rect(x + 3., r.1, 38., row),
-                Visibility(i),
-                "eye",
-                if node.visible { WHITE } else { STROKE },
-            );
-            self.metric(vec2(x + 53., p.y), (i + 1) as f64, 12., DIM, false);
-            self.label(
-                vec2(x + 103., p.y),
-                node.shape.title(),
-                13.,
-                if node.visible { WHITE } else { DIM },
-            );
-            self.disk(vec2(x + 148., p.y), 9., COLORS[node.color]);
-            self.disk(vec2(x + 145., p.y - 3.), 2.2, WHITE);
-        }
-        if count == 0 {
-            self.label(vec2(x + 86., top + 57.), "إضافة مجسم", 14., ICE);
-            self.hits
-                .push((Rect(x + 1., top + 39., 169., row), Open(Panel::Add)));
+            if count == 0 {
+                self.label(vec2(x + 86., top + 57.), "إضافة مجسم", 14., ICE);
+                self.hits
+                    .push((Rect(x + 1., top + 39., 169., row), Open(Panel::Add)));
+            }
         }
         self.panel(Rect(x, y + 12., 120., 40.));
         self.icon_btn(Rect(x, y + 12., 40., 40.), Copy, "copy", WHITE);
@@ -301,7 +319,9 @@ impl Ui<'_> {
         self.tool_rail(e);
         self.scene_panel(e);
         self.status(e);
-        self.dock(e);
+        if e.chrome.coordinates {
+            self.dock(e);
+        }
     }
 }
 

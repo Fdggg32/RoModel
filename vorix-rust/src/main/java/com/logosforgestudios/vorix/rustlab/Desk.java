@@ -21,6 +21,7 @@ final class Desk extends Board {
     final LocalAccount account;
     final boolean fromEditor;
     int page,tab,first,theme,tint,size,api,quality,lighting,limit;
+    boolean tools,sceneList,coordinates,compass;
     boolean register,reset,running,lists,reverse,tips,meter,adaptive,saver,shadows,reflection,grid;
     String query="";
     final List<Project> projects=new ArrayList<>();
@@ -37,6 +38,16 @@ final class Desk extends Board {
         loadOptions();
         catalog();
     }
+    void transition(){
+        render();
+        animate().cancel();
+        setAlpha(1f);setTranslationY(0f);
+        if(android.animation.ValueAnimator.areAnimatorsEnabled()){
+            setAlpha(.78f);setTranslationY(px(6));
+            animate().alpha(1f).translationY(0f).setDuration(155)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+        }
+    }
     void render() {
         if(u<=0)return;
         removeAllViews();tiles.clear();
@@ -48,6 +59,7 @@ final class Desk extends Board {
         rail();
     }
     void back(){
+        if(page==SETTINGS && tab==5){tab=2;transition();return;}
         if(page==LOGIN){
             if(register||reset){register=false;reset=false;render();}
             else host.finish();
@@ -60,7 +72,7 @@ final class Desk extends Board {
         keyboardOff();
         if(fromEditor && target!=SETTINGS) {host.send(-11);return;}
         if(page==SETTINGS && target!=SETTINGS)loadOptions();
-        page=target;tab=0;first=0;query="";render();
+        page=target;tab=0;first=0;query="";transition();
     }
     void login(){
         host.entered=false;host.identity="";
@@ -137,7 +149,7 @@ final class Desk extends Board {
         pass.setOnEditorActionListener((t,id,event)->{if(id==EditorInfo.IME_ACTION_DONE)apply.run();return true;});
         btn("المتابعة كضيف",465,299,372,43,false,()->enter("guest"));
         TextView link=txt(register||reset?"العودة لتسجيل الدخول":account.exists()?"حساب محلي واحد على الجهاز":"ليس لديك حساب؟  إنشاء حساب",465,347,372,44,15,accent,CENTER,true);
-        if(register||reset||!account.exists())click(link,"إنشاء حساب أو العودة",()->{register=!register&&!reset;reset=false;render();});
+        if(register||reset||!account.exists())click(link,"إنشاء حساب أو العودة",()->{register=!register&&!reset;reset=false;transition();});
     }
     void rail(){
         String imageKey=key("picture");
@@ -260,7 +272,7 @@ final class Desk extends Board {
         image.setTag(tag);
         if(!loading.add(tag))return;
         host.io.execute(()->{
-            if(host.isDestroyed())return;
+            if(host.isDestroyed() || host.desk!=this)return;
             int[] a=StudioActivity.thumbnail(host.getFilesDir().getAbsolutePath(),id);
             Bitmap b=a!=null&&a.length>2 ? Bitmap.createBitmap(a,2,a[0],a[0],a[1],Bitmap.Config.ARGB_8888) : null;
             host.runOnUiThread(()->{
@@ -294,7 +306,7 @@ final class Desk extends Board {
     void favorite(Project p,int x,int y){
         block(x+4,y+4,32,32,0xc80a2339,0,16);
         Symbol star=at(new Symbol(host,star(p.id)?"pin":"star",paper,px(20)),x,y,40,40);
-        click(star,"المفضلة",()->{prefs.edit().putBoolean("star."+p.id,!star(p.id)).apply();refresh();});
+        click(star,"المفضلة",()->{boolean next=!star(p.id);prefs.edit().putBoolean("star."+p.id,next).apply();refresh();host.note(next?"أُضيف إلى المفضلة":"أُزيل من المفضلة");});
     }
     void more(Project p,int x,int y){
         View v=icon("more","خيارات المشروع",x,y,40,false,()->rename(p.id));
@@ -303,11 +315,30 @@ final class Desk extends Board {
     void rename(long id){
         EditText t=new EditText(host); t.setText(title(id));t.setSelectAllOnFocus(true);
         t.setSingleLine();t.setGravity(RIGHT);t.setFilters(new InputFilter[]{new InputFilter.LengthFilter(36)});
-        new AlertDialog.Builder(host).setTitle("تغيير اسم المشروع").setView(t)
-            .setNegativeButton("إلغاء",null).setPositiveButton("حفظ",(d,which)->{
-                String newName=t.getText().toString().trim();
-                if(!newName.isEmpty()){prefs.edit().putString("name."+id,newName).apply();render();}
-            }).show();
+        t.setTypeface(regular);t.setTextColor(ink);t.setBackground(box(bg,edge,12));
+        t.setPadding(px(14),px(9),px(14),px(9));
+        t.setImeOptions(EditorInfo.IME_ACTION_DONE|EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        TextView title=new TextView(host);
+        title.setText("تغيير اسم المشروع");title.setTypeface(heading);title.setTextColor(ink);
+        title.setGravity(RIGHT);title.setTextSize(18);title.setPadding(px(18),px(14),px(18),px(9));
+        FrameLayout field=new FrameLayout(host);field.setPadding(px(16),px(4),px(16),px(6));field.addView(t,-1,-2);
+        AlertDialog dialog=new AlertDialog.Builder(host,light?android.R.style.Theme_Material_Light_Dialog_Alert:android.R.style.Theme_Material_Dialog_Alert)
+            .setCustomTitle(title).setView(field)
+            .setNegativeButton("إلغاء",null).setPositiveButton("حفظ",null).create();
+        dialog.setOnShowListener(ignored->{
+            dialog.getWindow().setBackgroundDrawable(box(panel,edge,18));
+            Button save=dialog.getButton(DialogInterface.BUTTON_POSITIVE);
+            save.setTextColor(light?0xff006f7b:accent);save.setTypeface(heading);
+            dialog.getButton(DialogInterface.BUTTON_NEGATIVE).setTextColor(muted);
+            save.setOnClickListener(v->{
+                String value=t.getText().toString().trim();
+                if(value.isEmpty()){t.setError("اكتب اسم المشروع");return;}
+                prefs.edit().putString("name."+id,value).apply();
+                dialog.dismiss();render();host.note("تم تغيير اسم المشروع");
+            });
+            t.setOnEditorActionListener((v,action,event)->action==EditorInfo.IME_ACTION_DONE && save.performClick());
+        });
+        dialog.show();
     }
     void card(Project p,int x,int y,int w,int h){
         View base=block(x,y,w,h,0xff063450,edge,19);
@@ -342,11 +373,16 @@ final class Desk extends Board {
         try{for(int v:values)out.write(v);f.finishWrite(out);}
         catch(IOException e){f.failWrite(out);throw e;}
     }
-    void defaults(){theme=tint=api=lighting=limit=0;size=100;quality=1;
+    void defaults(){tools=sceneList=coordinates=compass=true;theme=tint=api=lighting=limit=0;size=100;quality=1;
         tips=meter=shadows=reflection=grid=true;adaptive=saver=false;}
     void loadOptions(){
         defaults();
         theme=prefs.getInt("theme",0);
+        byte[] bars=read("bars",(byte)1,(byte)1,(byte)1,(byte)1);
+        int mask=bars[0]|bars[1]|bars[2]|bars[3];
+        if(mask==0 || mask==1){
+            tools=bars[0]==1;sceneList=bars[1]==1;coordinates=bars[2]==1;compass=bars[3]==1;
+        }
         byte[] g=read("graphics",(byte)0,(byte)1,(byte)0,(byte)1);
         api=g[0];quality=g[1];lighting=g[2];reflection=g[3]==1;
         byte[] f=read("performance",(byte)0,(byte)0,(byte)1);
@@ -358,11 +394,13 @@ final class Desk extends Board {
     }
     void save(){
         try{
+            write("bars",tools?1:0,sceneList?1:0,coordinates?1:0,compass?1:0);
             write("chrome",tint,size,tips?1:0,meter?1:0,adaptive?1:0);
             write("performance",limit,saver?1:0,shadows?1:0);
             write("graphics",api,quality,lighting,reflection?1:0);
             write("grid",grid?'1':'0');
             prefs.edit().putInt("theme",theme).putBoolean("tips",tips).apply();
+            host.note("تم حفظ الإعدادات");
             if(fromEditor)host.send(-10);else go(HOME);
         }catch(IOException e){host.note("تعذّر حفظ الإعدادات");}
     }
@@ -392,7 +430,7 @@ final class Desk extends Board {
         block(322,56,477,42,panel,edge,12);
         for(int i=0;i<5;i++){
             int n=i;
-            link(tabs[i],701-i*94,56,94,42,tab==i,()->{tab=n;render();});
+            link(tabs[i],701-i*94,56,94,42,(tab==5?2:tab)==i,()->{if(tab!=n){tab=n;transition();}});
         }
         art(1,null,7,68,303,303,0,false);
         fade(7,68,45,303,true,bg,0);fade(270,68,40,303,true,0,bg);
@@ -453,11 +491,20 @@ final class Desk extends Board {
             toggle("دقة الظلال التكيفية",286,adaptive,()->adaptive=!adaptive);
             toggle("توفير الطاقة  ·  30 FPS",333,saver,()->saver=!saver);
         }else if(tab==2){
+            btn("تخصيص الأشرطة",62,266,201,42,false,()->{tab=5;transition();});
             label("إضاءة المشهد",127);
             choices(330,127,302,new String[]{"استوديو","غروب","باردة"},lighting,i->lighting=i);
             toggle("إظهار الشبكة",189,grid,()->grid=!grid);
             toggle("الانعكاسات",249,reflection,()->reflection=!reflection);
             toggle("ظلال المجسمات",309,shadows,()->shadows=!shadows);
+        }else if(tab==5){
+            btn("العودة للتحكم",62,266,201,42,false,()->{tab=2;transition();});
+            txt("أشرطة النمذجة",322,103,465,40,20,ink,RIGHT,true);
+            toggle("شريط الأدوات عند الفتح",147,tools,()->tools=!tools);
+            toggle("قائمة مجسّمات المشهد",199,sceneList,()->sceneList=!sceneList);
+            toggle("شريط الإحداثيات",251,coordinates,()->coordinates=!coordinates);
+            toggle("محاور الاتجاه",303,compass,()->compass=!compass);
+            txt("السهم على اليسار يطوي الأدوات أو يعيدها",322,351,465,37,14,muted,RIGHT,false);
         }else if(tab==3){
             txt("الحفظ التلقائي مفعّل",322,133,464,48,23,ink,RIGHT,true);
             txt("تُحفظ المشاريع على هذا الجهاز بعد التعديل.",323,186,463,41,16,muted,RIGHT,false);

@@ -77,6 +77,10 @@ impl Display {
 /// Device-local appearance. No additions to the on-disk project format.
 #[derive(Clone, Copy, Debug)]
 pub struct Chrome {
+    pub tools: bool,
+    pub scene_list: bool,
+    pub coordinates: bool,
+    pub compass: bool,
     pub accent: u32,
     pub tips: bool,
     pub fps: bool,
@@ -85,12 +89,21 @@ pub struct Chrome {
 }
 impl Chrome {
     pub fn read(path: &std::path::Path) -> Self {
+        let bars = std::fs::read(path.join("bars")).unwrap_or_default();
+        let [tools, list, coords, axes] = match bars.as_slice() {
+            [a @ 0..=1, b @ 0..=1, c @ 0..=1, d @ 0..=1] => [*a, *b, *c, *d],
+            _ => [1; 4],
+        };
         let bytes = std::fs::read(path.join("chrome")).unwrap_or_default();
         let data = match bytes.as_slice() {
             [0..=4, 85..=115, 0..=1, 0..=1, 0..=1] => bytes.as_slice(),
             _ => &[0, 100, 1, 1, 0],
         };
         Self {
+            tools: tools != 0,
+            scene_list: list != 0,
+            coordinates: coords != 0,
+            compass: axes != 0,
             accent: [0x16e9f4, 0x459cff, 0xb58aff, 0xff9a63, 0x6be898][data[0] as usize],
             scale: f32::from(data[1]) / 100.,
             tips: data[2] != 0,

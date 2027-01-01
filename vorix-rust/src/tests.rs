@@ -1092,3 +1092,52 @@ fn compact_controls_are_reachable_in_their_actual_positions() {
         e.act(Open(Panel::Closed));
     }
 }
+#[test]
+fn custom_bars_can_be_restored_without_editing_projects() {
+    use crate::{
+        editor::Panel,
+        ui::{hit, Atlas, Ui},
+    };
+    let mut e = editor("custom-bars");
+    let root = project_dir("custom-bars");
+    let atlas = Atlas::read();
+    let before = e.scene.obj();
+    for bits in 0..16u8 {
+        fs::write(
+            root.join("bars"),
+            [bits & 1, (bits >> 1) & 1, (bits >> 2) & 1, bits >> 3],
+        )
+        .unwrap();
+        e.reload_preferences();
+        for size in [
+            Vec2::new(720., 366.),
+            Vec2::new(805., 366.),
+            Vec2::new(720., 540.),
+        ] {
+            let ui = Ui::build(&e, size, &atlas);
+            let has = |a| ui.hits.iter().any(|h| h.1 == a);
+            assert_eq!(has(Use(Tool::Rotate)), bits & 1 != 0);
+            assert_eq!(has(Select(0)), bits & 2 != 0);
+            assert_eq!(has(ToggleGrid), bits & 4 != 0);
+            assert_eq!(has(ResetView), bits & 8 != 0);
+            for a in [
+                ToggleTools,
+                Preferences,
+                Fullscreen,
+                Open(Panel::Layers),
+                Home,
+                Save,
+            ] {
+                let r = ui.hits.iter().find(|h| h.1 == a).unwrap().0;
+                assert!(hit(&ui.hits, Vec2::new(r.0 + r.2 * 0.5, r.1 + r.3 * 0.5)) == Some(a));
+            }
+        }
+        e.act(ToggleTools);
+        assert_eq!(e.chrome.tools, bits & 1 == 0);
+    }
+    fs::write(root.join("bars"), [0, 0, 0, 2]).unwrap();
+    e.reload_preferences();
+    assert!(e.chrome.tools && e.chrome.scene_list && e.chrome.coordinates && e.chrome.compass);
+    assert!(e.undo.is_empty());
+    assert_eq!(before, e.scene.obj());
+}

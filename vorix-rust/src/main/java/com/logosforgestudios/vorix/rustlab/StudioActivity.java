@@ -17,7 +17,20 @@ public final class StudioActivity extends NativeActivity {
     static native int[] thumbnail(String directory, long id);
     final ExecutorService io = Executors.newSingleThreadExecutor();
     SharedPreferences prefs;
-    Desk desk;
+    volatile Desk desk;
+    private Bitmap artwork;
+    private Toast toast;
+    Bitmap artwork(){
+        if(artwork==null) artwork=BitmapFactory.decodeResource(getResources(),R.drawable.studio_art);
+        return artwork;
+    }
+    @Override public void onTrimMemory(int level){
+        super.onTrimMemory(level);
+        if(level>=TRIM_MEMORY_RUNNING_LOW){
+            artwork=null;
+            if(desk!=null)desk.thumbs.evictAll();
+        }
+    }
     Dialog sheet;
     String identity = "";
     boolean entered;
@@ -65,7 +78,12 @@ public final class StudioActivity extends NativeActivity {
             if (failed) note("تعذّر فتح المشروع أو حفظه");
         });
     }
-    void note(String s) {Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
+    void note(String s) {
+        if (isFinishing()||isDestroyed())return;
+        if(toast!=null)toast.cancel();
+        toast=Toast.makeText(this,s,Toast.LENGTH_SHORT);
+        toast.show();
+    }
     void send(long action) {
         if (sheet == null) return;
         Dialog old = sheet;
@@ -98,6 +116,7 @@ public final class StudioActivity extends NativeActivity {
         if(sheet!=null) sheet.dismiss();
         sheet=null;
         desk=null;
+        if(toast!=null)toast.cancel();
         io.shutdownNow();
         super.onDestroy();
     }
