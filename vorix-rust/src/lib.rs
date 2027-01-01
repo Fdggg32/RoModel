@@ -17,3 +17,6 @@ pub mod studio;
 #[cfg(test)]
 mod tests;
 pub mod ui;
+
+mod preview;
+pub mod templates;

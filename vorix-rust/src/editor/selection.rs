@@ -42,7 +42,7 @@ impl Editor {
             .unwrap_or(self.scene.selected.as_slice())
     }
     pub(crate) fn outline(&self, i: usize) -> Option<u32> {
-        if self.edit.is_some() || self.play.is_some() {
+        if self.fullscreen || self.edit.is_some() || self.play.is_some() {
             return None;
         }
         if self.scene.selected == Some(i) {

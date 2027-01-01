@@ -986,4 +986,5 @@ mod modeling;
 
 mod selection;
 
+mod home;
 mod sculpt;

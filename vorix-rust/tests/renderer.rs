@@ -131,3 +131,24 @@ fn adaptive_strokes_and_voxel_remesh_survive_undo_redo() {
     let mut gl = Renderer::offscreen(800, 400).unwrap();
     support::adaptive_and_voxel(|e| pixels(&mut gl, e));
 }
+
+#[test]
+#[ignore = "requires a host EGL context"]
+fn home_replaces_scene_and_leaves_legacy_geometry_intact() {
+    let root = std::env::temp_dir().join(format!("vorix-legacy-launch-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let mut e = Editor::launch(root.clone());
+    let mut gl = Renderer::offscreen(800, 400).unwrap();
+    let home = pixels(&mut gl, &e);
+    e.act(Action::Create(vorix::templates::Template::Robot));
+    let first = pixels(&mut gl, &e);
+    assert!(first != home);
+    e.act(Action::Home);
+    let with_project = pixels(&mut gl, &e);
+    assert!(with_project != home);
+    e.act(Action::Browse);
+    assert!(pixels(&mut gl, &e) != with_project);
+    e.act(Action::Project(0));
+    assert!(first == pixels(&mut gl, &e));
+    fs::remove_dir_all(root).unwrap();
+}

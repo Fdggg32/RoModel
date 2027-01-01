@@ -39,6 +39,12 @@ words += """
 words += """
 ضبط|شبكة النحت|الحواف|الرؤوس|المثلثات|مفعّل|متوقف|Dyntopo|تفاصيل تحت الفرشاة|خفيف|دقيق|Voxel Remesh
 يتغيّر السطح ويُعاد توزيع القناع|عدد الخلايا على أطول بُعد|إعادة بناء المجسم|تمت إعادة بناء المجسم|إعادة البناء تتطلب مجسمًا مغلقًا|جرّب دقة أخرى لإعادة البناء"""
+words += """
+الرئيسية|مشاريعي|ابدأ التصميم|مشروع جديد|فتح المثال|متابعة المشروع|قوالب جاهزة|أنشئ مشهدًا فارغًا أو ابدأ من قالب|أنشئ مشهدًا فارغًا أو تابع آخر مشروع
+تُحفظ التعديلات في مشروع مستقل|صاروخ|جزيرة الصنوبر|روبوت|مشهد فارغ|مشهد تجريبي|المجسمات|آخر مشروع|لا توجد مشاريع بعد|المجسمات مخفية
+تعذّر عرض المعاينة|معاينة|حفظ|ملف المشروع|/"""
+strong={"الرئيسية","مشاريعي","ابدأ التصميم","مشروع جديد","قوالب جاهزة","متابعة المشروع","فتح المثال","صاروخ","جزيرة الصنوبر","روبوت","مشروع","إضافة","تعديل","تحديد","ملف المشروع","لا توجد مشاريع بعد"}
+heading=ImageFont.truetype("/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf",40)
 labels=list(dict.fromkeys(words.replace("\n","|").split("|")+list("0123456789")))
 fonts = [ImageFont.truetype("/usr/share/fonts/truetype/noto/NotoSans"+name+".ttf",40) for name in ("-Bold","Arabic-Regular")]
 W,H=2048,2048
@@ -49,7 +55,7 @@ entries=[]
 x,y,row=6,1,0
 for word in labels:
     ar=not word.isascii()
-    font=fonts[ar]
+    font=heading if word in strong else fonts[ar]
     bbox=font.getbbox(word,anchor="ls")
     w,h=bbox[2]-bbox[0]+4,bbox[3]-bbox[1]+4
     if x+w>=W: x,y,row=1,y+row+2,0

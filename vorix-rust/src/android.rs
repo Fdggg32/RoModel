@@ -1,7 +1,7 @@
 //! Android platform boundary. NativeActivity owns the window, Rust owns editor state.
 use crate::{
     display::Api,
-    editor::{Editor, Panel},
+    editor::Editor,
     graphics::Renderer,
     jobs::Worker,
     performance::{Pacer, Retry},
@@ -169,33 +169,9 @@ fn input(app: &AndroidApp, window: &Window, e: &mut Editor) {
             }
             InputStatus::Handled
         }
-        InputEvent::KeyEvent(k)
-            if k.key_code() == Keycode::Back
-                && (e.panel != Panel::Closed
-                    || e.play.is_some()
-                    || e.edit_mode().is_some()
-                    || e.selecting_objects()
-                    || e.tool == crate::editor::Tool::Sculpt) =>
-        {
+        InputEvent::KeyEvent(k) if k.key_code() == Keycode::Back && e.handles_back() => {
             if k.action() == KeyAction::Up {
-                if e.edit.as_ref().is_some_and(|edit| edit.settings) {
-                    e.cancel();
-                    e.act(crate::editor::Action::EditSettings)
-                } else if e.panel == Panel::Closed && e.selecting_objects() {
-                    e.cancel();
-                    e.act(crate::editor::Action::ToggleGroup)
-                } else if e.panel == Panel::Closed && e.edit_mode().is_some() {
-                    e.cancel();
-                    e.act(crate::editor::Action::ToggleEdit);
-                } else if e.panel == Panel::Closed
-                    && e.play.is_none()
-                    && e.tool == crate::editor::Tool::Sculpt
-                {
-                    e.cancel();
-                    e.act(crate::editor::Action::Use(crate::editor::Tool::Orbit));
-                }
-                e.panel = Panel::Closed;
-                e.play = None;
+                e.back();
             }
             InputStatus::Handled
         }
@@ -209,7 +185,11 @@ fn android_main(app: AndroidApp) {
         return;
     };
     let _ = std::fs::create_dir_all(&path);
-    let mut e = Editor::new(path);
+    let mut e = Editor::launch(path);
+    let wake = app.create_waker();
+    if let Err(err) = e.background_previews(move || wake.wake()) {
+        eprintln!("VORIX preview fallback {err}");
+    }
     let wake = app.create_waker();
     if let Err(err) = e.background_saves(move || wake.wake()) {
         eprintln!("VORIX synchronous save fallback {err}");
@@ -330,6 +310,7 @@ fn android_main(app: AndroidApp) {
         }
         redraw |= e.poll_solids(false);
         redraw |= e.poll_saves();
+        redraw |= e.poll_previews(false);
         if let Some(done) = exports.as_mut().and_then(|w| w.poll(false)) {
             e.note(if matches!(done, Ok(true)) {
                 "تم التصدير إلى التنزيلات"
@@ -411,7 +392,7 @@ fn android_main(app: AndroidApp) {
         }
         retry = Retry::default();
         pace.submitted(now, limit);
-        if draw {
+        if draw && !e.on_home() {
             let completed = Instant::now();
             if first {
                 first = false;

@@ -266,3 +266,35 @@ fn adaptive_strokes_and_voxel_remesh_survive_undo_redo() {
         support::adaptive_and_voxel(|e| render(&mut gl, e));
     }
 }
+
+#[test]
+#[ignore = "requires GLES 3 and a Vulkan device"]
+fn launcher_gallery_editor_and_resume_draw_on_both_drivers() {
+    use vorix::templates::Template;
+    let (root, _) = scene("new-home");
+    let mut e = Editor::launch(root.clone());
+    let mut gl = Studio::offscreen(Api::Gl3, 960, 480, 1024).unwrap();
+    let mut vk = Studio::offscreen(Api::Vulkan, 960, 480, 1024).unwrap();
+    let mut draw = |e: &Editor| {
+        let area = Some([15, 0, 950, 450]);
+        gl.frame(e, area).unwrap();
+        vk.frame(e, area).unwrap();
+        let (a, b) = (gl.screenshot().unwrap(), vk.screenshot().unwrap());
+        assert!(changed(&a, &b) < 960 * 480 / 100);
+        assert_eq!(gl.hits.len(), vk.hits.len());
+        a
+    };
+    let start = draw(&e);
+    e.act(Action::Create(Template::Island));
+    let edit = draw(&e);
+    assert!(changed(&start, &edit) > 80_000);
+    e.act(Action::Home);
+    let resume = draw(&e);
+    assert!(changed(&start, &resume) > 200);
+    e.act(Action::Browse);
+    let list = draw(&e);
+    assert!(changed(&resume, &list) > 80_000);
+    e.act(Action::Project(0));
+    assert!(draw(&e) == edit);
+    fs::remove_dir_all(root).unwrap();
+}

@@ -569,11 +569,13 @@ impl Renderer {
             glClear(0x4100);
             glEnableVertexAttribArray(0);
             glDisable(0x0b71);
-            let vp = e.scene.camera.vp(self.size);
-            let time = e.time();
-            self.floor(e, vp, time);
-            glDisable(0x0be2);
-            self.objects(e, vp, time);
+            if !e.on_home() {
+                let vp = e.scene.camera.vp(self.size);
+                let time = e.time();
+                self.floor(e, vp, time);
+                glDisable(0x0be2);
+                self.objects(e, vp, time);
+            }
             glEnable(0x0be2);
             // The HUD and floor use client arrays, not mesh buffer offsets.
             glBindBuffer(ARRAY, 0);

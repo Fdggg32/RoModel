@@ -230,7 +230,7 @@ impl Studio {
             _ => (vec3(-0.48, 0.92, 0.52), [1.04, 0.99, 0.95, 1.41]),
         };
         let sun = sun.normalize();
-        let shadows = e.settings.cast_shadows() && self.resolution > 1;
+        let shadows = !e.on_home() && e.settings.cast_shadows() && self.resolution > 1;
         let mut changed = self.shadow_passes == 0 || shadows != self.frame.shadows;
         self.frame.shadows = shadows;
         self.frame.draws.clear();
@@ -244,7 +244,7 @@ impl Studio {
             .iter()
             .take(MAX)
             .enumerate()
-            .filter(|(_, n)| n.visible)
+            .filter(|(_, n)| !e.on_home() && n.visible)
         {
             // Only the selected instance can draw its mask. A duplicate
             // sharing the mesh must not inherit the selection's overlay.
@@ -287,7 +287,7 @@ impl Studio {
             .iter()
             .enumerate()
             .take(MAX)
-            .filter(|(_, n)| n.visible)
+            .filter(|(_, n)| !e.on_home() && n.visible)
         {
             let model = node.sampled(time).matrix();
             let (slot, offset) = layout[i];

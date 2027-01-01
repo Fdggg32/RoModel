@@ -1,3 +1,4 @@
+mod home;
 mod model;
 mod sculpt;
 mod selection;
@@ -15,13 +16,13 @@ use std::{
     sync::OnceLock,
 };
 
-const PANEL: u32 = 0x111925;
-const SOFT: u32 = 0x233043;
-const STROKE: u32 = 0x324056;
-const WHITE: u32 = 0xf0f5ff;
-const DIM: u32 = 0xa7b8ce;
-const BLUE: u32 = 0x3068e9;
-const ICE: u32 = 0x63d9ff;
+const PANEL: u32 = 0x101927;
+const SOFT: u32 = 0x202f44;
+const STROKE: u32 = 0x35455d;
+const WHITE: u32 = 0xf5f8ff;
+const DIM: u32 = 0xbdcce0;
+const BLUE: u32 = 0x295dd6;
+const ICE: u32 = 0x60e5ff;
 const RED: u32 = 0xff8085;
 const AXIS: [u32; 3] = [RED, 0x66e6aa, 0x78acff];
 
@@ -270,6 +271,56 @@ impl<'a> Ui<'a> {
                 stroke(&[(-8., 0.), (8., 0.)]);
                 stroke(&[(0., -8.), (0., 8.)]);
             }
+            "house" => {
+                stroke(&[(-10., -0.5), (0., -9.), (10., -0.5)]);
+                stroke(&[
+                    (-7.7, -2.),
+                    (-7.7, 8.),
+                    (-2.5, 8.),
+                    (-2.5, 2.),
+                    (2.5, 2.),
+                    (2.5, 8.),
+                    (7.7, 8.),
+                    (7.7, -2.),
+                ]);
+            }
+            "folder" => {
+                stroke(&[
+                    (-10., 7.),
+                    (-10., -8.),
+                    (-2.5, -8.),
+                    (0.2, -5.),
+                    (9.5, -5.),
+                    (9.5, 7.),
+                    (-10., 7.),
+                ]);
+                stroke(&[(-10., -2.), (9.5, -2.)]);
+            }
+            "question" => {
+                stroke(&[
+                    (-3., -3.),
+                    (-1.8, -4.8),
+                    (1.2, -5.),
+                    (2.6, -3.5),
+                    (2.5, -1.7),
+                    (0., 0.5),
+                    (0., 2.),
+                ]);
+                self.disk(p(0., 5.), 1.1 * scale, c);
+                self.brush_ring(at, 9.6 * scale, 1.55 * scale, c, false);
+            }
+            "full" | "compact" => {
+                for x in [-1., 1.] {
+                    for y in [-1., 1.] {
+                        let (a, b) = if icon == "full" { (8., 3.) } else { (3., 9.) };
+                        stroke(&[(x * b, y * a), (x * a, y * a), (x * a, y * b)]);
+                    }
+                }
+            }
+            "arrow" => {
+                stroke(&[(9., 0.), (-8., 0.)]);
+                stroke(&[(-1., -7.), (-8., 0.), (-1., 7.)]);
+            }
             "menu" => {
                 for y in [-6., 0., 6.] {
                     stroke(&[(-8., y), (8., y)])
@@ -424,19 +475,20 @@ impl<'a> Ui<'a> {
     fn tile(&mut self, r: Rect, a: Action, icon: &str, label: &str, on: bool) {
         self.hits.push((r, a));
         if on {
-            self.boxed(r.pad(1.5), 10., BLUE, 1.);
+            self.gradient(r.pad(1.5), 10., 0x1c4d65, 0x1a344b, false);
+            self.boxed(Rect(r.center().x - 10., r.1 + 1., 20., 2.), 1., ICE, 1.);
         }
         self.glyph(
             r.center() - vec2(0., 7.),
             icon,
-            if on { WHITE } else { 0xd4deec },
+            if on { ICE } else { 0xe3ebf7 },
             0.94,
         );
         self.label(
             r.center() + vec2(0., 12.),
             label,
-            12.,
-            if on { WHITE } else { DIM },
+            12.8,
+            if on { ICE } else { 0xd2deed },
         );
     }
     pub fn build(e: &Editor, size: Vec2, atlas: &'a Atlas) -> Self {
@@ -461,7 +513,7 @@ impl<'a> Ui<'a> {
         ui
     }
     fn fps_badge(&mut self, e: &Editor) {
-        self.panel(Rect(12., 151., 112., 132.));
+        self.panel(Rect(12., 151., 112., 112.));
         self.hits.push((Rect(12., 151., 112., 51.), Measure));
         let live = e.fps.live();
         let accent = if live || e.fps.is_average() {
@@ -510,44 +562,32 @@ impl<'a> Ui<'a> {
         if let Some(t) = e.fps.progress(std::time::Instant::now()) {
             self.boxed(Rect(22., 200., 92. * t, 2.), 1., accent, 1.);
         }
-        self.hits
-            .push((Rect(12., 202., 112., 38.), Open(Panel::Performance)));
         let saving = e.settings.saver;
-        self.glyph(
-            vec2(33., 220.),
-            "tune",
-            if saving { 0x65ecbc } else { ICE },
-            0.81,
-        );
-        self.label(
-            vec2(80., 220.),
-            if saving {
-                "توفير الطاقة"
+        self.line(vec2(68., 212.), vec2(68., 253.), 0.85, STROKE);
+        for (i, (panel, title)) in [(Panel::Performance, "الأداء"), (Panel::Graphics, "الرسومات")]
+            .into_iter()
+            .enumerate()
+        {
+            let r = Rect(13. + i as f32 * 55., 203., 55., 57.);
+            self.hits.push((r, Open(panel)));
+            let p = r.center() - vec2(0., 9.);
+            let col = if i == 0 && saving { 0x64f7bd } else { ICE };
+            if i == 0 {
+                self.glyph(p, "tune", col, 0.9);
             } else {
-                "الأداء"
-            },
-            12.6,
-            if saving { 0x65ecbc } else { WHITE },
-        );
-        self.line(vec2(22., 240.), vec2(114., 240.), 1., STROKE);
-        self.hits
-            .push((Rect(12., 240., 112., 43.), Open(Panel::Graphics)));
-        let sun = vec2(33., 260.);
-        self.disk(sun, 4.5, ICE);
-        for i in 0..8 {
-            let d = Vec2::from_angle(TAU * i as f32 / 8.);
-            self.line(sun + d * 7., sun + d * 9.5, 1.7, ICE);
+                self.disk(p, 4.5, col);
+                for j in 0..8 {
+                    let dir = Vec2::from_angle(TAU * j as f32 / 8.);
+                    self.line(p + dir * 7., p + dir * 9.5, 1.7, col);
+                }
+            }
+            self.label(
+                r.center() + vec2(0., 12.),
+                title,
+                11.6,
+                if e.panel == panel { ICE } else { WHITE },
+            );
         }
-        self.label(
-            vec2(80., 260.),
-            "الرسومات",
-            12.6,
-            if e.panel == Panel::Graphics {
-                ICE
-            } else {
-                WHITE
-            },
-        );
     }
 
     fn graphics(&mut self, e: &Editor, x: f32, y: f32, width: f32) {
@@ -857,21 +897,23 @@ impl<'a> Ui<'a> {
                 self.disk(start, 3., WHITE);
             }
         }
-        self.panel(Rect(12., 10., 175., 50.));
-        self.hits
-            .push((Rect(12., 10., 89., 50.), Open(Panel::Projects)));
-        self.glyph(vec2(34., 35.), "menu", WHITE, 0.86);
-        self.label(vec2(72., 30.), "VORIX", 14.2, WHITE);
-        self.label(vec2(68., 44.), "RUST", 8.5, ICE);
-        self.line(vec2(104., 21.), vec2(104., 49.), 1., STROKE);
+        self.panel(Rect(12., 10., 178., 50.));
+        self.icon_btn(Rect(13., 11., 44., 48.), Home, "house", ICE);
         self.icon_btn(
-            Rect(105., 12., 40., 46.),
+            Rect(57., 11., 44., 48.),
+            Open(Panel::Projects),
+            "folder",
+            WHITE,
+        );
+        self.line(vec2(102., 21.), vec2(102., 49.), 1., STROKE);
+        self.icon_btn(
+            Rect(104., 12., 42., 46.),
             Undo,
             "undo",
             if e.undo.is_empty() { 0x55677e } else { WHITE },
         );
         self.icon_btn(
-            Rect(145., 12., 40., 46.),
+            Rect(146., 12., 42., 46.),
             Redo,
             "redo",
             if e.redo.is_empty() { 0x55677e } else { WHITE },
@@ -880,8 +922,9 @@ impl<'a> Ui<'a> {
             self.sculpt_controls(e);
             return;
         }
-        let l = center - 145.;
-        self.panel(Rect(l, 8., 290., 56.));
+        let tw = ((w - 416.) / 5.).clamp(58., 70.);
+        let l = center - tw * 2.5 - 5.;
+        self.panel(Rect(l, 8., tw * 5. + 10., 56.));
         for (i, (tool, icon, name)) in [
             (Tool::Orbit, "orbit", "مدار"),
             (Tool::Move, "move", "تحريك"),
@@ -893,7 +936,7 @@ impl<'a> Ui<'a> {
         .enumerate()
         {
             self.tile(
-                Rect(l + 5. + 56. * i as f32, 11., 56., 50.),
+                Rect(l + 5. + tw * i as f32, 11., tw, 50.),
                 Use(tool),
                 icon,
                 name,
@@ -903,14 +946,14 @@ impl<'a> Ui<'a> {
         self.panel(Rect(w - 153., 10., 141., 50.));
         self.icon_btn(Rect(w - 153., 10., 47., 50.), Save, "save", WHITE);
         let add = Rect(w - 106., 14., 90., 42.);
-        self.boxed(add, 10., BLUE, 1.);
-        self.glyph(vec2(w - 37., 35.), "add", WHITE, 0.88);
-        self.label(vec2(w - 72., 35.), "إضافة", 15., WHITE);
+        self.gradient(add, 10., 0x65eced, 0x52c6ff, true);
+        self.glyph(vec2(w - 37., 35.), "add", 0x0b1725, 0.88);
+        self.label(vec2(w - 72., 35.), "إضافة", 15., 0x0b1725);
         self.hits.push((add, Open(Panel::Add)));
 
-        let x = w - 72.;
+        let x = w - 78.;
         let y = (h - 220.) / 2.;
-        self.panel(Rect(x, y, 60., 220.));
+        self.panel(Rect(x, y, 66., 220.));
         for (i, (action, icon, label, on)) in [
             (Open(Panel::Layers), "layers", "العناصر", false),
             (Open(Panel::Palette), "color", "الخامة", false),
@@ -934,7 +977,7 @@ impl<'a> Ui<'a> {
         .enumerate()
         {
             self.tile(
-                Rect(x + 4., y + 4. + 53. * i as f32, 52., 53.),
+                Rect(x + 4., y + 4. + 53. * i as f32, 58., 53.),
                 action,
                 icon,
                 label,
@@ -943,20 +986,24 @@ impl<'a> Ui<'a> {
         }
         self.compass(e);
         self.fps_badge(e);
-        self.panel(Rect(12., h - 57., 49., 45.));
-        self.icon_btn(Rect(12., h - 57., 49., 45.), Focus, "focus", ICE);
+        self.panel(Rect(12., h - 62., 102., 51.));
+        self.icon_btn(Rect(14., h - 61., 48., 49.), Fullscreen, "full", WHITE);
+        self.line(vec2(63., h - 49.), vec2(63., h - 24.), 1., STROKE);
+        self.icon_btn(Rect(64., h - 61., 48., 49.), Focus, "focus", ICE);
         if e.play.is_none() {
-            self.panel(Rect(w - 124., h - 57., 112., 45.));
-            self.btn(
-                Rect(w - 121., h - 55., 106., 41.),
-                ToggleGroup,
-                "تحديد",
-                false,
-            );
-        }
-        if active.is_some() && e.play.is_none() {
-            self.panel(Rect(66., h - 57., 70., 45.));
-            self.btn(Rect(68., h - 55., 66., 41.), ToggleEdit, "تعديل", true);
+            let edit = active.is_some();
+            let span = if edit { 124. } else { 79. };
+            let x = w - 12. - span;
+            self.panel(Rect(x, h - 62., span, 51.));
+            let sel = Rect(x + 3., h - 59., if edit { 55. } else { 73. }, 45.);
+            self.hits.push((sel, ToggleGroup));
+            self.label(sel.center(), "تحديد", 13., WHITE);
+            if edit {
+                let button = Rect(w - 76., h - 58., 60., 43.);
+                self.boxed(button, 10., 0x1a414e, 1.);
+                self.hits.push((button, ToggleEdit));
+                self.label(button.center(), "تعديل", 13., ICE);
+            }
         }
         let by = h - 63.;
         if let Some(n) = active {
@@ -987,7 +1034,17 @@ impl<'a> Ui<'a> {
                 self.btn(Rect(bx + 251., by + 6., 38., 40.), Step(-1), "-", false);
                 self.btn(Rect(bx + 289., by + 6., 38., 40.), Step(1), "+", false);
             } else {
-                self.btn(Rect(bx + 95., by + 6., 96., 40.), Focus, "تركيز", false);
+                let layers = Rect(bx + 95., by + 5., 94., 42.);
+                self.hits.push((layers, Open(Panel::Layers)));
+                self.boxed(layers, 9., SOFT, 1.);
+                self.glyph(layers.center() + vec2(24., 0.), "layers", ICE, 0.8);
+                self.metric(
+                    layers.center() - vec2(16., 0.),
+                    scene.nodes.len() as f64,
+                    14.,
+                    WHITE,
+                    false,
+                );
             }
             let tx = bx + bw - 52.;
             self.hits
@@ -1012,6 +1069,24 @@ impl<'a> Ui<'a> {
 
     fn draw(&mut self, e: &Editor) {
         let (w, h) = (self.size.x, self.size.y);
+        if let Some(d) = &e.home {
+            self.home_screen(d);
+            if e.panel == Panel::Help {
+                self.dialog(e);
+            }
+            if let Some((msg, _)) = e.message {
+                let toast = Rect(w / 2. - 132., h - 56., 264., 40.);
+                self.boxed(toast, 12., 0x293c57, 1.);
+                self.label(toast.center(), msg, 14., WHITE);
+            }
+            return;
+        }
+        if e.fullscreen {
+            let rect = Rect(12., 12., 46., 46.);
+            self.panel(rect);
+            self.icon_btn(rect, Fullscreen, "compact", ICE);
+            return;
+        }
         self.box_overlay(e);
         if e.tool == Tool::Sculpt && e.wire && e.play.is_none() && e.edit.is_none() {
             self.sculpt_wire(e);
@@ -1053,7 +1128,7 @@ impl<'a> Ui<'a> {
     fn dialog(&mut self, e: &Editor) {
         let (w, h) = (self.size.x, self.size.y);
         let title = match e.panel {
-            Panel::Projects => "المشاريع",
+            Panel::Projects => "ملف المشروع",
             Panel::Add => "إضافة مجسم",
             Panel::Layers => "العناصر",
             Panel::Palette => "الخامة",
@@ -1148,48 +1223,58 @@ impl<'a> Ui<'a> {
                 }
             }
             Panel::Projects => {
-                for i in 0..3 {
-                    let r = Rect(left, y + 54. + 49. * i as f32, inner, 47.);
-                    let on = i == e.slot;
-                    self.hits.push((r, Project(i)));
-                    self.boxed(r.pad(2.), 10., if on { BLUE } else { SOFT }, 1.);
-                    self.glyph(vec2(x + 297., r.center().y), "layers", WHITE, 0.8);
-                    self.label(vec2(x + 243., r.center().y), "مشروع", 15., WHITE);
-                    self.number(
-                        vec2(x + 206., r.center().y),
-                        &(i + 1).to_string(),
-                        13.,
-                        WHITE,
+                let slot = (e.slot + 1).to_string();
+                self.aligned(x + width - 20., y + 72., "مشروع", 16., WHITE);
+                self.number(
+                    vec2(x + width - 74. - slot.len() as f32 * 4.5, y + 72.),
+                    &slot,
+                    14.,
+                    ICE,
+                );
+                self.label(
+                    vec2(left + 79., y + 72.),
+                    if e.is_unavailable() {
+                        "تعذّر الفتح"
+                    } else {
+                        "الحفظ تلقائي على هذا الجهاز"
+                    },
+                    12.,
+                    DIM,
+                );
+                for (i, (action, icon, text)) in [
+                    (Browse, "folder", "مشاريعي"),
+                    (Save, "save", "حفظ"),
+                    (Export, "arrow", "تصدير المجسمات"),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let r = Rect(left + 4., y + 94. + 46. * i as f32, inner - 8., 42.);
+                    let enabled = i == 0 || !e.is_unavailable();
+                    self.boxed(r, 10., if i == 0 { 0x184251 } else { SOFT }, 1.);
+                    if enabled {
+                        self.hits.push((r, action));
+                    }
+                    self.glyph(
+                        vec2(r.0 + r.2 - 22., r.center().y),
+                        icon,
+                        if enabled { ICE } else { DIM },
+                        0.86,
                     );
-                    self.label(
-                        vec2(x + 48., r.center().y),
-                        if on && e.is_unavailable() {
-                            "تعذّر الفتح"
-                        } else if on {
-                            "حالي"
-                        } else if e.exists(i) {
-                            "فتح"
-                        } else {
-                            "جديد"
-                        },
-                        13.,
-                        if on { WHITE } else { ICE },
+                    self.aligned(
+                        r.0 + r.2 - 45.,
+                        r.center().y,
+                        text,
+                        14.,
+                        if enabled { WHITE } else { DIM },
                     );
+                    if i == 2 {
+                        self.label(vec2(r.0 + 27., r.center().y), "OBJ", 11., ICE);
+                    }
                 }
-                self.btn(
-                    Rect(left, y + 205., 104., 42.),
-                    Open(Panel::Help),
-                    "المساعدة",
-                    false,
-                );
-                self.btn(
-                    Rect(left + 107., y + 205., inner - 107., 42.),
-                    Export,
-                    "تصدير المجسمات",
-                    false,
-                );
-                self.label(vec2(left + 139., y + 226.), "OBJ", 10., ICE);
-                self.label(vec2(mid, y + 261.), "الحفظ تلقائي على هذا الجهاز", 11., DIM);
+                self.hits
+                    .push((Rect(left, y + 232., inner, 43.), Open(Panel::Help)));
+                self.label(vec2(mid, y + 251.), "طريقة الاستخدام", 14., ICE);
             }
             Panel::Layers => {
                 let start = e.page * 4;

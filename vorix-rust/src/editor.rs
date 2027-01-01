@@ -1,3 +1,4 @@
+pub(crate) mod home;
 mod sculpting;
 use crate::sculpt::{Brush, Brushes, Control, Stroke};
 mod selection;
@@ -37,6 +38,11 @@ pub enum Panel {
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Action {
+    Home,
+    Browse,
+    ProjectPage(i8),
+    Create(crate::templates::Template),
+    Fullscreen,
     ToggleGroup,
     Pick(PickTool),
     Swap,
@@ -111,6 +117,10 @@ struct Drag {
     toggle: Option<crate::model::Part>,
 }
 pub struct Editor {
+    pub(crate) home: Option<home::Dashboard>,
+    previews: Option<home::Previews>,
+    page_token: u64,
+    pub fullscreen: bool,
     solids: Option<selection::SolidWorker>,
     pending: Option<selection::Ticket>,
     pub(crate) group: Option<Vec<usize>>,
@@ -147,12 +157,21 @@ pub struct Editor {
 }
 impl Editor {
     pub fn new(root: PathBuf) -> Self {
+        let mut editor = Self::preferences(root);
+        editor.open(editor.slot);
+        editor
+    }
+    fn preferences(root: PathBuf) -> Self {
         let slot = std::fs::read_to_string(root.join("active"))
             .ok()
             .and_then(|s| s.parse().ok())
-            .filter(|n| *n < 3)
+            .filter(|n| home::valid_slot(*n))
             .unwrap_or(0);
-        let mut e = Self {
+        Self {
+            home: None,
+            fullscreen: false,
+            previews: None,
+            page_token: 0,
             solids: None,
             pending: None,
             group: None,
@@ -188,9 +207,7 @@ impl Editor {
             pinch: None,
             readonly: false,
             revision: Revision::default(),
-        };
-        e.open(slot);
-        e
+        }
     }
     fn path(&self, slot: usize) -> PathBuf {
         self.root.join(format!("studio-{}.json", slot + 1))
@@ -207,7 +224,7 @@ impl Editor {
             || self.path(slot).with_extension("bak").is_file()
     }
     fn open(&mut self, slot: usize) {
-        if slot >= 3 {
+        if !home::valid_slot(slot) {
             return;
         }
         let path = self.path(slot);
@@ -223,7 +240,7 @@ impl Editor {
                 false,
             ),
             Err(_) => {
-                if slot == self.slot {
+                if slot == self.slot && self.home.is_none() {
                     self.readonly = true;
                     self.panel = Panel::Projects;
                 }
@@ -231,6 +248,11 @@ impl Editor {
                 return;
             }
         };
+        self.enter(slot, scene, revision, recovered);
+    }
+    fn enter(&mut self, slot: usize, scene: Scene, revision: Revision, recovered: bool) {
+        self.home = None;
+        self.fullscreen = false;
         self.edit = None;
         self.exit_group();
         self.scene = scene;
@@ -348,6 +370,17 @@ impl Editor {
     }
     pub fn act(&mut self, a: Action) {
         use Action::*;
+        if self.home.is_some() {
+            self.dashboard_action(a);
+            return;
+        }
+        if self.fullscreen && !matches!(a, Fullscreen | Home | Browse) {
+            return;
+        }
+        if matches!(a, Home | Browse) {
+            self.show_home(a == Browse);
+            return;
+        }
         if matches!(
             a,
             Undo | Redo | Use(_) | ToggleEdit | Project(_) | ToggleGroup | Play
@@ -385,6 +418,7 @@ impl Editor {
             a,
             Measure
                 | Play
+                | Fullscreen
                 | Open(Panel::Closed | Panel::Performance | Panel::Graphics)
                 | Driver(_)
                 | Quality(_)
@@ -541,6 +575,14 @@ impl Editor {
                 } else {
                     "توقف القياس"
                 });
+            }
+            Fullscreen
+                if self.panel == Panel::Closed
+                    && self.edit.is_none()
+                    && self.group.is_none()
+                    && self.tool != Tool::Sculpt =>
+            {
+                self.fullscreen = !self.fullscreen
             }
             Nothing => (),
             Open(Panel::Topology) if self.tool != Tool::Sculpt => (),
@@ -784,6 +826,17 @@ impl Editor {
         p
     }
     pub fn start(&mut self, p: Vec2, size: Vec2, button: Option<Action>) {
+        if self.on_home() {
+            self.drag = None;
+            self.pinch = None;
+            if !button.is_some_and(home::is_control) {
+                return;
+            }
+        } else if button
+            .is_some_and(|action| matches!(action, Action::Create(_) | Action::ProjectPage(_)))
+        {
+            return;
+        }
         if self.readonly && button.is_none() {
             self.panel = Panel::Projects;
             self.note("اختر مشروعًا سليمًا");
@@ -837,7 +890,7 @@ impl Editor {
             }
             self.axis = i;
             edit = true;
-        } else if button.is_none() && self.tool != Tool::Orbit {
+        } else if !self.fullscreen && button.is_none() && self.tool != Tool::Orbit {
             if let Some((id, _)) = self.scene.pick(size, p) {
                 self.select(Some(id));
                 edit = true;
@@ -866,6 +919,7 @@ impl Editor {
             return;
         }
         if self.readonly
+            || self.on_home()
             || self.panel != Panel::Closed
             || self.edit.as_ref().is_some_and(|e| e.settings)
         {
@@ -968,7 +1022,7 @@ impl Editor {
                     if d.edit && self.brushes.active != Brush::Grab {
                         self.dab(p, size, Vec2::ZERO, &mut recorded);
                     }
-                } else if !d.edit || p != d.start {
+                } else if !self.fullscreen && (!d.edit || p != d.start) {
                     self.select(self.scene.pick(size, p).map(|v| v.0));
                 }
             }

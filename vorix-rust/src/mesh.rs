@@ -385,6 +385,13 @@ impl Mesh {
 }
 
 pub(crate) fn generate(shape: Shape, control: bool) -> Mesh {
+    tessellate(shape, control, 36, 24)
+}
+pub(crate) fn thumbnail(shape: Shape) -> &'static Mesh {
+    static BASE: [OnceLock<Mesh>; SHAPES.len()] = [const { OnceLock::new() }; SHAPES.len()];
+    BASE[shape as usize].get_or_init(|| tessellate(shape, true, 22, 16))
+}
+fn tessellate(shape: Shape, control: bool, sides: usize, stacks: usize) -> Mesh {
     let slices = |n| if control { 1 } else { n };
     let mut m = Mesh::default();
     let (x, y, z) = (Vec3::X, Vec3::Y, Vec3::Z);
@@ -402,7 +409,7 @@ pub(crate) fn generate(shape: Shape, control: bool) -> Mesh {
                 }
             }
         }
-        Shape::Sphere | Shape::Capsule => m.revolve(36, 24, |t| {
+        Shape::Sphere | Shape::Capsule => m.revolve(sides, stacks, |t| {
             let phi = (t - 0.5) * PI;
             if shape == Shape::Sphere {
                 (0.6 * phi.cos(), 0.6 * phi.sin())

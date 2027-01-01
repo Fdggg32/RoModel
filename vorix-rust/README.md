@@ -2,6 +2,15 @@
 
 A separate Rust editor module. It has its own Android application ID, private projects, and release artifact. The existing app and its data are independent. The only shared project configuration is module inclusion in the root settings.
 
+## الرئيسية والمشاريع في النسخة 0.5.3
+
+- يبدأ التطبيق على **الرئيسية**. يفتح **مشروع جديد** مشهدًا فارغًا. في أول تشغيل، يفتح **فتح المثال** مشهدًا فيه مكعب وكرة وحلقة. بعد حفظ مشروع، يحل محله **متابعة المشروع**.
+- اضغط **روبوت** أو **جزيرة الصنوبر** أو **صاروخ** لإنشاء مشروع مستقل بأجزاء قابلة للتعديل. تُحفظ النسخة الجديدة على الجهاز عند فتح القالب. يبقى القالب الأصلي متاحًا.
+- تعرض **مشاريعي** ثلاثة مشاريع في كل صفحة. تنقّل بالسهمين أسفل الشاشة. تحتفظ الخانات من الإصدارات السابقة بأرقامها، وتستخدم المشاريع الجديدة أرقامًا تالية.
+- تعرض المعاينة المجسمات المرئية معًا بهندسة مبسطة وإضاءة ثابتة. عند تجاوز سعة المعاينة تعرض البطاقة عدد المجسّمات والمثلثات. تصفّح البطاقات لا يكتب ملفات المشاريع ولا يحاول إصلاحها. عند فتح مشروع تسري آلية استعادة النسخة الاحتياطية السابقة.
+- في المحرّر يعيدك زر البيت إلى الرئيسية. يفتح المجلّد قائمة المشاريع والحفظ وتصدير OBJ. يحتفظ الرجوع للمشروع نفسه بسجل التراجع ما دمت داخل التطبيق ولم تفتح مشروعًا مختلفًا. إذا تعذّر حفظ تعديل، يبقى المحرّر مفتوحًا.
+- يخفي زر التوسيع أسفل اليسار الأدوات وخط التحديد لمعاينة المشهد. اسحب لتدوير الكاميرا واستخدم إصبعين للتحريك والتقريب. اضغط زر التصغير أو رجوع أندرويد لإظهار الأدوات. زر الرجوع يغلق أولًا اللوحة أو الوضع الحالي ثم يعود إلى الرئيسية.
+
 ## شبكة النحت في النسخة 0.5.2
 
 - افتح **نحت** ثم **الشبكة** أسفل اليمين. الرقم تحت الزر هو عدد الرؤوس الفعلية بعد توحيد نقاط التقاء الأوجه. تعرض اللوحة أيضًا عدد المثلثات. فعّل **الحواف** لرؤية توزيعها على الأوجه الأمامية للمجسّم المحدد، وأغلق اللوحة باللمس خارجها أو بزر الإغلاق.
@@ -79,14 +88,14 @@ A separate Rust editor module. It has its own Android application ID, private pr
 - افتح العناصر لإخفاء مجسم أو إظهاره، والخامة لاختيار اللون واللمعان. يضبط زر التثبيت ارتفاع المجسم ليصل أدنى رأس إلى الأرض.
 - عند إخفاء المجسم، يُلغى تحديده لحمايته من التعديل أو الحذف. اضغط رمز العين لإظهاره قبل تحديده. يتذكّر التطبيق إعداد الشبكة بين الجلسات والمشاريع.
 - للحركة سجّل البداية ثم أغلق اللوحة وحرّك المجسم. افتح اللوحة مجددًا وسجّل النهاية وشغّل المعاينة. أوقفها بالزر الجانبي. المعاينة تتنقل بين وضعين ولا تستبدل الوضع المحفوظ.
-- افتح القائمة من أعلى اليسار للتبديل بين ثلاثة مشاريع محلية أو تصدير المجسمات الظاهرة بصيغة OBJ إلى التنزيلات على أندرويد ١٠ أو أحدث. يتضمن التصدير الشكل بعد النحت والتحويلات دون الألوان والحركة.
+- افتح المجلّد أعلى اليسار للتبديل بين المشاريع المحلية أو تصدير المجسمات الظاهرة بصيغة OBJ إلى التنزيلات على أندرويد ١٠ أو أحدث. يتضمن التصدير الشكل بعد النحت والتحويلات دون الألوان والحركة.
 - الحفظ محلي وتلقائي. إزالة التطبيق تمسح المشاريع الخاصة به. هذه النسخة لا تفتح ملفات التطبيق الأصلي ولا تغيّرها.
 
 ## Scope
 
-Eight primitives, triangle picking, orbit/pan/zoom, object transforms, eight touch sculpt brushes with per-brush radius, strength and falloff, 12 colors, two finishes, two-pose previews, three save slots, 32 undo steps, up to 40 objects per scene. The on-demand GLES 3 and Vulkan backends share scene preparation and GLSL lighting. A cached directional depth map covers all visible casters, including those outside the camera. GLES 2 retains batched floor shadows. Object and component selections support taps and a screen rectangle. The Android editor runs solid union, ordered subtraction and intersection on a worker, validating the output before committing a single undo step. Operations require two consistently wound closed solids. Very small features, self-intersections, non-manifold inputs and nearly coincident surfaces can fail. Edit mode also supports face extrude/inset/chamfer, quad loop cuts, vertex merging, face removal, simple hole filling, linear and Catmull-Clark subdivision, X reflection and paired movement. Limits per edited object are 2,048 welded vertices and 4,096 triangles. The advanced renderers pack visible geometry, share identical mesh allocations across duplicates and resize their initial 2.5 MiB geometry/HUD buffer on demand. Arbitrary edge bevels, rigging, the full timeline, asset import and the original Filament pipeline are outside this build.
+Eight primitives, triangle picking, orbit/pan/zoom, object transforms, eight touch sculpt brushes with per-brush radius, strength and falloff, 12 colors, two finishes, two-pose previews, a paged local project gallery, 32 undo steps, up to 40 objects per scene. The on-demand GLES 3 and Vulkan backends share scene preparation and GLSL lighting. A cached directional depth map covers all visible casters, including those outside the camera. GLES 2 retains batched floor shadows. Object and component selections support taps and a screen rectangle. The Android editor runs solid union, ordered subtraction and intersection on a worker, validating the output before committing a single undo step. Operations require two consistently wound closed solids. Very small features, self-intersections, non-manifold inputs and nearly coincident surfaces can fail. Edit mode also supports face extrude/inset/chamfer, quad loop cuts, vertex merging, face removal, simple hole filling, linear and Catmull-Clark subdivision, X reflection and paired movement. Limits per edited object are 2,048 welded vertices and 4,096 triangles. The advanced renderers pack visible geometry, share identical mesh allocations across duplicates and resize their initial 2.5 MiB geometry/HUD buffer on demand. Arbitrary edge bevels, rigging, the full timeline, asset import and the original Filament pipeline are outside this build.
 
-The sculptor samples by stroke distance. It follows the connected patch of the picked triangle and scales the radius by hit depth, using welded coordinates at shared seams. It reuses adjacency while topology stays unchanged. Grab keeps initial weights as the pointer moves. Individual steps are reduced if they would flip or collapse a triangle. The guard does not detect all self-intersections. Sculpt symmetry, masks and adaptive remeshing are outside this first sculpting release.
+The sculptor samples by stroke distance. It follows the connected patch of the picked triangle and scales the radius by hit depth, using welded coordinates at shared seams. It reuses adjacency while topology stays unchanged. Grab keeps initial weights as the pointer moves. Individual steps are reduced if they would flip or collapse a triangle. The guard does not detect all self-intersections. Sculpt symmetry, masks, dynamic subdivision and voxel remeshing are available from the sculpt controls.
 
 ## Build
 

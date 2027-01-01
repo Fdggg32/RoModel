@@ -74,7 +74,7 @@ impl Ui<'_> {
         }
     }
 
-    fn brush_ring(&mut self, at: Vec2, r: f32, weight: f32, color: u32, dashed: bool) {
+    pub(super) fn brush_ring(&mut self, at: Vec2, r: f32, weight: f32, color: u32, dashed: bool) {
         let steps = if r > 15. { 64 } else { 24 };
         for i in 0..steps {
             if dashed && i % 2 == 0 {
