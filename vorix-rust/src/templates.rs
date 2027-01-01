@@ -27,10 +27,11 @@ impl Template {
     pub fn scene(self) -> Scene {
         let mut s = Scene::default();
         let mut part = |shape: Shape, c: usize, p: Vec3, scale: Vec3, rot: Vec3| {
+            let c = if self == Self::Robot && c == 7 { 12 } else { c };
             let mut n = Node::new(shape, p, 1., c);
             n.pose.scale = scale;
             n.pose.rot = rot;
-            n.gloss = matches!(c, 0 | 1 | 4 | 7 | 11);
+            n.gloss = matches!(c, 0 | 1 | 4 | 7 | 11 | 12);
             s.nodes.push(n);
         };
         let z = Vec3::ZERO;
@@ -65,7 +66,7 @@ impl Template {
                     part(Sphere, 7, v(t * 0.79, 0.56, 0.), Vec3::splat(0.30), z);
                     part(Sphere, 7, v(t * 0.31, 0.22, 0.10), v(0.47, 0.36, 0.65), z);
                 }
-                (0.37, 0.18, 6.55, 1.52)
+                (0.37, 0.18, 6.1, 1.52)
             }
             Self::Island => {
                 part(Cylinder, 2, v(0., 1.12, 0.), v(4.65, 0.34, 4.25), z);

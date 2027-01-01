@@ -150,6 +150,7 @@ void main(){
     float rim=max(0.,dot(n,normalize(vec3(0.4,0.6,-1.))));
     vec3 diffuse=color.rgb*(vec3(0.43,0.48,0.60)+d*0.54+0.08*n.y);
     vec3 light=diffuse + vec3(0.38,0.58,0.88)*(0.19*rim+edge*0.4)+h*(0.13+gloss*0.67);
+    light=mix(light,light*color.rgb+color.rgb*h*.4,color.a*.64);
     gl_FragColor=vec4(mix(light,vec3(.48,.20,.92)*(.65+.35*d),.9*protection),1.);
 }"#;
 const HUD_V: &str = r#"
@@ -183,8 +184,8 @@ uniform float mode, pixel;
 uniform vec3 sx,sy,sz,origin;
 void main(){
     float g=clamp(q.y*.5+.5,0.,1.);
-    vec3 bg=mix(vec3(.114,.15,.203),vec3(.32,.39,.48),g);
-    bg+=vec3(.054,.066,.088)*(1.-min(dot(q,q)*.72,1.));
+    vec3 bg=mix(vec3(.006,.075,.132),vec3(.003,.084,.144),g);
+    bg+=vec3(.008,.139,.215)*(1.-min(dot(q,q)*.72,1.));
     gl_FragColor=vec4(bg,1.);
     if(mode<0.5) return;
     vec3 ray=sz+q.x*sx+q.y*sy;
@@ -204,8 +205,8 @@ void main(){
     vec2 majors=1.-smoothstep(vec2(0.),wide,majorGap);
     vec2 axes=1.-smoothstep(vec2(0.),wide*1.45,abs(p));
     float alpha=(.135*max(lines.x,lines.y)+.11*max(majors.x,majors.y))*(1.-smoothstep(.07,.24,max(wide.x,wide.y)));
-    vec3 tone=mix(vec3(.71,.82,.94),vec3(.27,.72,1.),axes.x);
-    tone=mix(tone,vec3(1.,.46,.4),axes.y);
+    vec3 tone=mix(vec3(.06,.68,.87),vec3(.27,.72,1.),axes.x);
+    tone=mix(tone,vec3(.07,.53,.73),axes.y);
     gl_FragColor=vec4(mix(bg,tone,fade*max(alpha,.73*max(axes.x,axes.y))),1.);
 }"#;
 
@@ -769,8 +770,13 @@ impl Renderer {
                 culling = solid;
             }
             matrix(u.model, model);
-            glUniform4fv(u.color, 1, rgba(COLORS[n.color], 1.).as_ptr());
-            glUniform1f(u.gloss, if n.gloss { 1. } else { 0. });
+            let [metal, rough] = n.material();
+            glUniform4fv(
+                u.color,
+                1,
+                rgba(COLORS[n.color], f32::from(metal) * 0.01).as_ptr(),
+            );
+            glUniform1f(u.gloss, 1. - f32::from(rough) * 0.01);
             glDrawElements(4, count, 0x1403, indices);
             if overlay.is_some() {
                 glDisableVertexAttribArray(2);

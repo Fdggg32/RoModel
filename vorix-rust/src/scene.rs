@@ -3,9 +3,9 @@ use glam::{vec3, EulerRot, Mat4, Quat, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 use std::{io, path::Path, sync::Arc};
 pub const MAX: usize = 40;
-pub const COLORS: [u32; 12] = [
+pub const COLORS: [u32; 14] = [
     0x62aaff, 0x38decb, 0x85dd94, 0xf5d36b, 0xff9160, 0xfb697b, 0xce83ff, 0x987efa, 0xe4ebf4,
-    0x8ca3ba, 0x455470, 0x212a3c,
+    0x8ca3ba, 0x455470, 0x212a3c, 0x1558cc, 0xd78050,
 ];
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -39,6 +39,9 @@ pub struct Node {
     pub pose: Pose,
     pub color: usize,
     pub gloss: bool,
+    /// Optional metal and roughness percentages. Old files keep both legacy presets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surface: Option<[u8; 2]>,
     pub visible: bool,
     pub keys: [Option<Pose>; 2],
     pub sculpt: Option<Arc<Mesh>>,
@@ -58,11 +61,22 @@ impl Node {
                 scale: Vec3::splat(size),
             },
             gloss: false,
+            surface: None,
             visible: true,
             keys: [None, None],
             sculpt: None,
             mask: None,
         }
+    }
+    pub fn material(&self) -> [u8; 2] {
+        self.surface
+            .unwrap_or(if self.gloss { [35, 23] } else { [0, 72] })
+    }
+    // A nonnegative exact integer fits in one highp float. Keep the existing
+    // push-constant layout and reserve -1 for the selection silhouette.
+    pub fn material_key(&self) -> f32 {
+        let [m, r] = self.material();
+        128. * f32::from(m) + f32::from(r)
     }
     pub fn mesh(&self) -> &Mesh {
         self.sculpt
@@ -338,6 +352,7 @@ impl Scene {
         }
         for n in &mut self.nodes {
             if n.color >= COLORS.len()
+                || n.surface.is_some_and(|s| s.iter().any(|&v| v > 100))
                 || !n.pose.valid()
                 || !n.keys.iter().flatten().all(Pose::valid)
             {

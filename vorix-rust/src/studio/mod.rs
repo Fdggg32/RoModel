@@ -309,7 +309,7 @@ impl Studio {
             high = high.max(center + half);
             let data = Instance {
                 model: transform,
-                paint: rgba(COLORS[node.color], if node.gloss { 1. } else { 0. }),
+                paint: rgba(COLORS[node.color], node.material_key()),
             };
             self.frame.draws.push(Draw {
                 vertex_offset: offset,

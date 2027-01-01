@@ -12,6 +12,8 @@ pub(crate) struct Facet {
 #[derive(Default)]
 pub(crate) struct Thumbnail {
     pub facets: Vec<Facet>,
+    #[cfg(target_os = "android")]
+    pub android_pixels: Vec<i32>,
     pub size: Vec2,
     pub objects: usize,
     pub visible: usize,
@@ -129,6 +131,20 @@ impl Thumbnail {
             }
         }
         self.size = vec2(w as f32, h as f32);
+        #[cfg(target_os = "android")]
+        {
+            self.android_pixels.reserve(w * h + 2);
+            self.android_pixels.extend([w as i32, h as i32]);
+            for row in pixels.chunks_exact(w).rev() {
+                self.android_pixels.extend(row.iter().map(|(z, c)| {
+                    if !z.is_finite() {
+                        return 0;
+                    }
+                    let [r, g, b, a] = color(*c);
+                    i32::from_be_bytes([a, r, g, b])
+                }));
+            }
+        }
         // Fit scanline colour ramps to the shared HUD buffer.
         for step in [1, 2, 4] {
             self.facets.clear();

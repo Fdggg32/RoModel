@@ -1,3 +1,4 @@
+mod deck;
 mod home;
 mod model;
 mod sculpt;
@@ -16,13 +17,13 @@ use std::{
     sync::OnceLock,
 };
 
-const PANEL: u32 = 0x101927;
-const SOFT: u32 = 0x202f44;
-const STROKE: u32 = 0x35455d;
+const PANEL: u32 = 0x062237;
+const SOFT: u32 = 0x10334b;
+const STROKE: u32 = 0x335369;
 const WHITE: u32 = 0xf5f8ff;
 const DIM: u32 = 0xbdcce0;
-const BLUE: u32 = 0x295dd6;
-const ICE: u32 = 0x60e5ff;
+const BLUE: u32 = 0x006887;
+const ICE: u32 = 0x16e9f4;
 const RED: u32 = 0xff8085;
 const AXIS: [u32; 3] = [RED, 0x66e6aa, 0x78acff];
 
@@ -192,7 +193,7 @@ impl<'a> Ui<'a> {
     fn panel(&mut self, r: Rect) {
         self.boxed(Rect(r.0, r.1 + 3., r.2, r.3), 14., 0x040911, 0.33);
         self.boxed(r, 14., STROKE, 1.);
-        self.boxed(r.pad(0.8), 13.2, PANEL, 0.99);
+        self.boxed(r.pad(0.8), 13.2, PANEL, 0.94);
         self.hits.push((r, Nothing));
     }
     fn label(&mut self, at: Vec2, s: &str, size: f32, c: u32) {
@@ -462,6 +463,28 @@ impl<'a> Ui<'a> {
                 ]);
                 self.disk(at, 3. * scale, c);
             }
+            "minus" => stroke(&[(-6., 0.), (6., 0.)]),
+            "pointer" => stroke(&[(-7., -10.), (10., 1.), (2., 2.), (-1., 10.), (-7., -10.)]),
+            "select" => {
+                for a in [-1., 1.] {
+                    for b in [-1., 1.] {
+                        stroke(&[(a * 4., b * 8.), (a * 8., b * 8.), (a * 8., b * 4.)]);
+                    }
+                }
+            }
+            "display" => {
+                stroke(&[(-9., -7.), (9., -7.), (9., 6.), (-9., 6.), (-9., -7.)]);
+                stroke(&[(0., 6.), (0., 9.)]);
+                stroke(&[(-5., 9.), (5., 9.)]);
+            }
+            "gear" => {
+                self.brush_ring(at, 7., 1.6, c, false);
+                self.brush_ring(at, 2.6, 1.5, c, false);
+                for i in 0..8 {
+                    let d = Vec2::from_angle(TAU * i as f32 / 8.);
+                    self.line(at + d * 7., at + d * 10., 2.8, c);
+                }
+            }
             "tick" => stroke(&[(-6., 0.), (-1., 5.), (8., -5.)]),
             "left" => stroke(&[(4., -7.), (-3., 0.), (4., 7.)]),
             "right" => stroke(&[(-4., -7.), (3., 0.), (-4., 7.)]),
@@ -471,25 +494,6 @@ impl<'a> Ui<'a> {
     fn icon_btn(&mut self, r: Rect, a: Action, icon: &str, c: u32) {
         self.hits.push((r, a));
         self.glyph(r.center(), icon, c, 1.);
-    }
-    fn tile(&mut self, r: Rect, a: Action, icon: &str, label: &str, on: bool) {
-        self.hits.push((r, a));
-        if on {
-            self.gradient(r.pad(1.5), 10., 0x1c4d65, 0x1a344b, false);
-            self.boxed(Rect(r.center().x - 10., r.1 + 1., 20., 2.), 1., ICE, 1.);
-        }
-        self.glyph(
-            r.center() - vec2(0., 7.),
-            icon,
-            if on { ICE } else { 0xe3ebf7 },
-            0.94,
-        );
-        self.label(
-            r.center() + vec2(0., 12.),
-            label,
-            12.8,
-            if on { ICE } else { 0xd2deed },
-        );
     }
     pub fn build(e: &Editor, size: Vec2, atlas: &'a Atlas) -> Self {
         Self::reuse(e, size, atlas, Vec::with_capacity(8000), Vec::new())
@@ -746,8 +750,13 @@ impl<'a> Ui<'a> {
         self.label(vec2(x + width - 66., y + 64.), "حد الإطارات", 14., WHITE);
         self.label(vec2(x + 41., y + 64.), "FPS", 11., ICE);
         for (i, limit) in LIMITS.into_iter().enumerate() {
-            let span = inner / 5.;
-            let r = Rect(left + (4 - i) as f32 * span, y + 77., span, 43.);
+            let span = inner / LIMITS.len() as f32;
+            let r = Rect(
+                left + (LIMITS.len() - 1 - i) as f32 * span,
+                y + 77.,
+                span,
+                43.,
+            );
             let on = prefs.active_limit() == limit;
             let disabled = prefs.saver;
             if !disabled {
@@ -865,7 +874,6 @@ impl<'a> Ui<'a> {
     }
     fn editor_controls(&mut self, e: &Editor) {
         let (w, h) = (self.size.x, self.size.y);
-        let center = w / 2.;
         let scene = &e.scene;
         let active = scene.active();
         // Always draw scene handles under chrome, and only while editing transforms.
@@ -897,173 +905,15 @@ impl<'a> Ui<'a> {
                 self.disk(start, 3., WHITE);
             }
         }
-        self.panel(Rect(12., 10., 178., 50.));
-        self.icon_btn(Rect(13., 11., 44., 48.), Home, "house", ICE);
-        self.icon_btn(
-            Rect(57., 11., 44., 48.),
-            Open(Panel::Projects),
-            "folder",
-            WHITE,
-        );
-        self.line(vec2(102., 21.), vec2(102., 49.), 1., STROKE);
-        self.icon_btn(
-            Rect(104., 12., 42., 46.),
-            Undo,
-            "undo",
-            if e.undo.is_empty() { 0x55677e } else { WHITE },
-        );
-        self.icon_btn(
-            Rect(146., 12., 42., 46.),
-            Redo,
-            "redo",
-            if e.redo.is_empty() { 0x55677e } else { WHITE },
-        );
+        self.header(e);
         if e.tool == Tool::Sculpt && e.play.is_none() && active.is_some() {
             self.sculpt_controls(e);
-            return;
-        }
-        let tw = ((w - 416.) / 5.).clamp(58., 70.);
-        let l = center - tw * 2.5 - 5.;
-        self.panel(Rect(l, 8., tw * 5. + 10., 56.));
-        for (i, (tool, icon, name)) in [
-            (Tool::Orbit, "orbit", "مدار"),
-            (Tool::Move, "move", "تحريك"),
-            (Tool::Rotate, "rotate", "تدوير"),
-            (Tool::Scale, "scale", "تحجيم"),
-            (Tool::Sculpt, "sculpt", "نحت"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            self.tile(
-                Rect(l + 5. + tw * i as f32, 11., tw, 50.),
-                Use(tool),
-                icon,
-                name,
-                tool == e.tool,
-            );
-        }
-        self.panel(Rect(w - 153., 10., 141., 50.));
-        self.icon_btn(Rect(w - 153., 10., 47., 50.), Save, "save", WHITE);
-        let add = Rect(w - 106., 14., 90., 42.);
-        self.gradient(add, 10., 0x65eced, 0x52c6ff, true);
-        self.glyph(vec2(w - 37., 35.), "add", 0x0b1725, 0.88);
-        self.label(vec2(w - 72., 35.), "إضافة", 15., 0x0b1725);
-        self.hits.push((add, Open(Panel::Add)));
-
-        let x = w - 78.;
-        let y = (h - 220.) / 2.;
-        self.panel(Rect(x, y, 66., 220.));
-        for (i, (action, icon, label, on)) in [
-            (Open(Panel::Layers), "layers", "العناصر", false),
-            (Open(Panel::Palette), "color", "الخامة", false),
-            (
-                if e.play.is_some() {
-                    Play
-                } else {
-                    Open(Panel::Motion)
-                },
-                if e.play.is_some() { "stop" } else { "play" },
-                if e.play.is_some() {
-                    "إيقاف"
-                } else {
-                    "التحريك"
-                },
-                e.play.is_some(),
-            ),
-            (ToggleGrid, "grid", "الشبكة", e.grid),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            self.tile(
-                Rect(x + 4., y + 4. + 53. * i as f32, 58., 53.),
-                action,
-                icon,
-                label,
-                on,
-            );
-        }
-        self.compass(e);
-        self.fps_badge(e);
-        self.panel(Rect(12., h - 62., 102., 51.));
-        self.icon_btn(Rect(14., h - 61., 48., 49.), Fullscreen, "full", WHITE);
-        self.line(vec2(63., h - 49.), vec2(63., h - 24.), 1., STROKE);
-        self.icon_btn(Rect(64., h - 61., 48., 49.), Focus, "focus", ICE);
-        if e.play.is_none() {
-            let edit = active.is_some();
-            let span = if edit { 124. } else { 79. };
-            let x = w - 12. - span;
-            self.panel(Rect(x, h - 62., span, 51.));
-            let sel = Rect(x + 3., h - 59., if edit { 55. } else { 73. }, 45.);
-            self.hits.push((sel, ToggleGroup));
-            self.label(sel.center(), "تحديد", 13., WHITE);
-            if edit {
-                let button = Rect(w - 76., h - 58., 60., 43.);
-                self.boxed(button, 10., 0x1a414e, 1.);
-                self.hits.push((button, ToggleEdit));
-                self.label(button.center(), "تعديل", 13., ICE);
-            }
-        }
-        let by = h - 63.;
-        if let Some(n) = active {
-            let adjust = matches!(e.tool, Tool::Move | Tool::Rotate | Tool::Scale);
-            let bw = if adjust { 433. } else { 292. };
-            let bx = center - bw / 2.;
-            self.panel(Rect(bx, by, bw, 52.));
-            self.icon_btn(Rect(bx + 2., by, 43., 52.), Delete, "delete", RED);
-            self.icon_btn(Rect(bx + 46., by, 43., 52.), Copy, "copy", WHITE);
-            self.line(
-                vec2(bx + 91., by + 13.),
-                vec2(bx + 91., by + 39.),
-                1.,
-                STROKE,
-            );
-            if adjust {
-                for (i, label) in ["X", "Y", "Z", "حر"].iter().enumerate() {
-                    let r = Rect(bx + 96. + i as f32 * 38., by + 6., 38., 40.);
-                    self.hits.push((r, Axis(i)));
-                    self.boxed(r.pad(2.), 8., if i == e.axis { BLUE } else { SOFT }, 1.);
-                    self.label(
-                        r.center(),
-                        label,
-                        14.,
-                        if i < 3 && i != e.axis { AXIS[i] } else { WHITE },
-                    );
-                }
-                self.btn(Rect(bx + 251., by + 6., 38., 40.), Step(-1), "-", false);
-                self.btn(Rect(bx + 289., by + 6., 38., 40.), Step(1), "+", false);
-            } else {
-                let layers = Rect(bx + 95., by + 5., 94., 42.);
-                self.hits.push((layers, Open(Panel::Layers)));
-                self.boxed(layers, 9., SOFT, 1.);
-                self.glyph(layers.center() + vec2(24., 0.), "layers", ICE, 0.8);
-                self.metric(
-                    layers.center() - vec2(16., 0.),
-                    scene.nodes.len() as f64,
-                    14.,
-                    WHITE,
-                    false,
-                );
-            }
-            let tx = bx + bw - 52.;
-            self.hits
-                .push((Rect(tx - 47., by, 94., 52.), Open(Panel::Palette)));
-            self.label(
-                vec2(tx - 11., by + 26.),
-                n.shape.title(),
-                14.,
-                if n.visible { WHITE } else { DIM },
-            );
-            self.disk(vec2(tx + 27., by + 26.), 10., COLORS[n.color]);
+        } else if e.play.is_some() {
+            self.fps_badge(e);
+            self.panel(Rect(w - 76., h - 62., 64., 48.));
+            self.icon_btn(Rect(w - 76., h - 62., 64., 48.), Play, "stop", RED);
         } else {
-            self.boxed(Rect(center - 107., by + 6., 214., 40.), 14., PANEL, 0.93);
-            self.label(
-                vec2(center, by + 26.),
-                "اضغط على مجسم أو أضف واحدًا",
-                14.,
-                WHITE,
-            );
+            self.model_controls(e);
         }
     }
 
@@ -1082,7 +932,7 @@ impl<'a> Ui<'a> {
             return;
         }
         if e.fullscreen {
-            let rect = Rect(12., 12., 46., 46.);
+            let rect = Rect(12., h - 84., 42., 37.);
             self.panel(rect);
             self.icon_btn(rect, Fullscreen, "compact", ICE);
             return;
@@ -1098,6 +948,8 @@ impl<'a> Ui<'a> {
             }
         } else if e.edit.is_some() && e.scene.active().is_some() {
             self.edit_controls(e);
+        } else if e.panel == Panel::Palette && e.scene.active().is_some() {
+            self.material_panel(e);
         } else if e.panel == Panel::Topology {
             self.dialog(e);
         } else if e.panel == Panel::Graphics {

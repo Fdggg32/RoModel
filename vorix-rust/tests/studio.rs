@@ -104,12 +104,29 @@ fn check_scene(api: Api, case: &str) {
     e.act(Action::Undo);
     // Redo becomes enabled in the top toolbar after Undo.
     let undone = render(&mut s, &e);
-    assert!(before
+    let redo = s
+        .hits
+        .iter()
+        .find(|(_, a)| *a == Action::Redo)
+        .expect("redo hit target")
+        .0;
+    let at = Vec2::new(redo.0, redo.1) * s.scale + s.origin;
+    let end = at + Vec2::new(redo.2, redo.3) * s.scale;
+    assert_ne!(before, undone, "redo must visibly switch to enabled");
+    for (i, (a, b)) in before
         .chunks_exact(4)
         .zip(undone.chunks_exact(4))
         .enumerate()
-        .all(|(i, (a, b))| a == b
-            || (158..=203).contains(&(i % 800)) && (12..=64).contains(&(i / 800))));
+    {
+        if a == b {
+            continue;
+        }
+        let pixel = Vec2::new((i % 800) as f32 + 0.5, (i / 800) as f32 + 0.5);
+        assert!(
+            pixel.cmpge(at).all() && pixel.cmplt(end).all(),
+            "changed outside redo at {pixel:?}"
+        );
+    }
     e.act(Action::Redo);
     assert!(after == render(&mut s, &e));
     e.scene.nodes.clear();

@@ -2,14 +2,14 @@
 
 A separate Rust editor module. It has its own Android application ID, private projects, and release artifact. The existing app and its data are independent. The only shared project configuration is module inclusion in the root settings.
 
-## الرئيسية والمشاريع في النسخة 0.5.3
+## الواجهة والحساب المحلي في النسخة 0.6.0
 
-- يبدأ التطبيق على **الرئيسية**. يفتح **مشروع جديد** مشهدًا فارغًا. في أول تشغيل، يفتح **فتح المثال** مشهدًا فيه مكعب وكرة وحلقة. بعد حفظ مشروع، يحل محله **متابعة المشروع**.
-- اضغط **روبوت** أو **جزيرة الصنوبر** أو **صاروخ** لإنشاء مشروع مستقل بأجزاء قابلة للتعديل. تُحفظ النسخة الجديدة على الجهاز عند فتح القالب. يبقى القالب الأصلي متاحًا.
-- تعرض **مشاريعي** ثلاثة مشاريع في كل صفحة. تنقّل بالسهمين أسفل الشاشة. تحتفظ الخانات من الإصدارات السابقة بأرقامها، وتستخدم المشاريع الجديدة أرقامًا تالية.
-- تعرض المعاينة المجسمات المرئية معًا بهندسة مبسطة وإضاءة ثابتة. عند تجاوز سعة المعاينة تعرض البطاقة عدد المجسّمات والمثلثات. تصفّح البطاقات لا يكتب ملفات المشاريع ولا يحاول إصلاحها. عند فتح مشروع تسري آلية استعادة النسخة الاحتياطية السابقة.
-- في المحرّر يعيدك زر البيت إلى الرئيسية. يفتح المجلّد قائمة المشاريع والحفظ وتصدير OBJ. يحتفظ الرجوع للمشروع نفسه بسجل التراجع ما دمت داخل التطبيق ولم تفتح مشروعًا مختلفًا. إذا تعذّر حفظ تعديل، يبقى المحرّر مفتوحًا.
-- يخفي زر التوسيع أسفل اليسار الأدوات وخط التحديد لمعاينة المشهد. اسحب لتدوير الكاميرا واستخدم إصبعين للتحريك والتقريب. اضغط زر التصغير أو رجوع أندرويد لإظهار الأدوات. زر الرجوع يغلق أولًا اللوحة أو الوضع الحالي ثم يعود إلى الرئيسية.
+- افتح مساحة العمل بخيار **المتابعة كضيف**، أو أنشئ حسابًا محليًا واحدًا على الجهاز. لا يوجد اتصال بخادم أو تفعيل بالبريد. يتيح قفل شاشة الجهاز إعادة تعيين كلمة المرور. الضيف وصاحب الحساب يشتركان في ملفات المشاريع المحلية، ولكل منهما ملف شخصي مستقل. حذف بيانات التطبيق يمسح الحساب والمشاريع.
+- اختر **مشروع جديد** لفتح مشهد فارغ أو البدء من قالب قابل للتعديل. الضغط على القالب ينشئ نسخة جديدة في خانة مستقلة. تعرض الرئيسية آخر المشاريع، وتعرض أي خانة شاغرة قالبًا مميزًا. استخدم المجلد للبحث والنجمة لحفظ المفضلة. افتح قائمة النقاط لتسمية المشروع.
+- من صورة المستخدم أسفل الشريط الجانبي تستطيع تعديل الاسم والمعرّف والنبذة، أو اختيار الصور من منتقي أندرويد. تظهر المشاريع المفضلة أولًا في الأعمال المختارة.
+- تغيّر السمة ألوان شاشات الحساب ومساحة العمل. يتحكم حجم الأزرار بعرض شريط أدوات النمذجة وأيقوناته. يؤثر لون التحديد في حدود المجسم النشط. عند تفعيل دقة الظلال التكيفية تُخفّض الدقة بحسب عدد المثلثات المرئية. لا يضمن اختيار حدّ للإطارات بلوغ الجهاز له.
+- في المحرر، سهم أعلى اليسار يعيدك للرئيسية، والمجلد يفتح ملف المشروع. اضغط اسم المشهد لعرض جميع العناصر. اختر أداة من اليسار أو انتقل بين **نمذجة** و**نحت** و**خامات**. يغيّر شريطا المعدنية والخشونة الخامة الفعلية ويُسجّل كل سحب خطوة تراجع واحدة. يعرض محرّك التوافق تقريبًا مبسطًا.
+- اضغط زر التوسيع أسفل اليسار لإخفاء الواجهة ثم الزر نفسه لإعادتها. يفتح الترس إعدادات الجهاز. يعرض زر الشاشة إعدادات محرّك العرض التفصيلية. اضغط الرقم في شارة FPS لقياس عشر ثوانٍ أو اضغط الحروف لعرض خيارات الأداء.
 
 ## شبكة النحت في النسخة 0.5.2
 
@@ -93,7 +93,7 @@ A separate Rust editor module. It has its own Android application ID, private pr
 
 ## Scope
 
-Eight primitives, triangle picking, orbit/pan/zoom, object transforms, eight touch sculpt brushes with per-brush radius, strength and falloff, 12 colors, two finishes, two-pose previews, a paged local project gallery, 32 undo steps, up to 40 objects per scene. The on-demand GLES 3 and Vulkan backends share scene preparation and GLSL lighting. A cached directional depth map covers all visible casters, including those outside the camera. GLES 2 retains batched floor shadows. Object and component selections support taps and a screen rectangle. The Android editor runs solid union, ordered subtraction and intersection on a worker, validating the output before committing a single undo step. Operations require two consistently wound closed solids. Very small features, self-intersections, non-manifold inputs and nearly coincident surfaces can fail. Edit mode also supports face extrude/inset/chamfer, quad loop cuts, vertex merging, face removal, simple hole filling, linear and Catmull-Clark subdivision, X reflection and paired movement. Limits per edited object are 2,048 welded vertices and 4,096 triangles. The advanced renderers pack visible geometry, share identical mesh allocations across duplicates and resize their initial 2.5 MiB geometry/HUD buffer on demand. Arbitrary edge bevels, rigging, the full timeline, asset import and the original Filament pipeline are outside this build.
+Eight primitives, triangle picking, orbit/pan/zoom, object transforms, eight touch sculpt brushes with per-brush radius, strength and falloff, 14 colors, gloss presets, metallic and roughness controls, two-pose previews, a paged local project gallery, 32 undo steps, up to 40 objects per scene. The on-demand GLES 3 and Vulkan backends share scene preparation and GLSL lighting. A cached directional depth map covers all visible casters, including those outside the camera. GLES 2 retains batched floor shadows. Object and component selections support taps and a screen rectangle. The Android editor runs solid union, ordered subtraction and intersection on a worker, validating the output before committing a single undo step. Operations require two consistently wound closed solids. Very small features, self-intersections, non-manifold inputs and nearly coincident surfaces can fail. Edit mode also supports face extrude/inset/chamfer, quad loop cuts, vertex merging, face removal, simple hole filling, linear and Catmull-Clark subdivision, X reflection and paired movement. Limits per edited object are 2,048 welded vertices and 4,096 triangles. The advanced renderers pack visible geometry, share identical mesh allocations across duplicates and resize their initial 2.5 MiB geometry/HUD buffer on demand. Arbitrary edge bevels, rigging, the full timeline, asset import and the original Filament pipeline are outside this build.
 
 The sculptor samples by stroke distance. It follows the connected patch of the picked triangle and scales the radius by hit depth, using welded coordinates at shared seams. It reuses adjacency while topology stays unchanged. Grab keeps initial weights as the pointer moves. Individual steps are reduced if they would flip or collapse a triangle. The guard does not detect all self-intersections. Sculpt symmetry, masks, dynamic subdivision and voxel remeshing are available from the sculpt controls.
 
@@ -105,7 +105,7 @@ Install the Android SDK with platform 37, NDK 26.3.11579264, JDK 21, Gradle 9.6 
 gradle :vorix-rust:testRust :vorix-rust:assembleRelease
 ```
 
-The project uses the Android test signing configuration. On CI the existing workflow collects the extra VORIX-Rust.apk alongside its regular artifact. The module needs no Java, Kotlin or C++ application source. Android NativeActivity loads libvorix.so. The Rust JNI bridge only handles publication to Downloads. No network or storage permissions are requested.
+The project uses the Android test signing configuration. On CI the existing workflow collects the extra VORIX-Rust.apk alongside its regular artifact. StudioActivity extends NativeActivity. Android handles text entry, image picking and the workspace. Rust retains ownership of the live scene, geometry tools, renderer, export and project serialization. JNI passes an action or an isolated preview across this boundary. The bundled Arabic fonts and the corresponding license are under src/main. No network or storage permissions are requested.
 
 ## Development
 

@@ -1,7 +1,7 @@
 //! Rendering preferences and an event-driven frame clock. No sleeping in input handlers.
 use std::time::{Duration, Instant};
 
-pub const LIMITS: [u8; 5] = [0, 30, 60, 90, 120];
+pub const LIMITS: [u8; 6] = [0, 30, 45, 60, 90, 120];
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct Settings {

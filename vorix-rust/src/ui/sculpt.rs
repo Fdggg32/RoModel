@@ -197,18 +197,22 @@ impl Ui<'_> {
     fn symmetry_and_mask(&mut self, e: &Editor) {
         let purple = 0xc7a6ff;
         self.panel(Rect(86., 69., 50., 77.));
-        let fps = Rect(86., 69., 50., 38.);
-        self.hits.push((fps, Measure));
-        let color = if e.fps.live() || e.fps.is_average() {
-            0x65ecbc
+        if e.chrome.fps {
+            let fps = Rect(86., 69., 50., 38.);
+            self.hits.push((fps, Measure));
+            let color = if e.fps.live() || e.fps.is_average() {
+                0x65ecbc
+            } else {
+                ICE
+            };
+            self.label(vec2(111., 81.), "FPS", 11.5, color);
+            if let Some(r) = e.fps.reading() {
+                self.metric(vec2(111., 96.), r.fps, 14., WHITE, false);
+            } else {
+                self.number(vec2(111., 96.), "--", 14., DIM);
+            }
         } else {
-            ICE
-        };
-        self.label(vec2(111., 81.), "FPS", 11.5, color);
-        if let Some(r) = e.fps.reading() {
-            self.metric(vec2(111., 96.), r.fps, 14., WHITE, false);
-        } else {
-            self.number(vec2(111., 96.), "--", 14., DIM);
+            self.icon_btn(Rect(86., 69., 50., 38.), Preferences, "gear", WHITE);
         }
         self.icon_btn(
             Rect(86., 107., 50., 39.),
@@ -273,26 +277,19 @@ impl Ui<'_> {
             self.disk(p, 2.5, PANEL);
             self.disk(p, 1.5, WHITE);
         }
-        let x = mid - 134.;
-        self.panel(Rect(x, 8., 268., 54.));
+        let x = 144.;
         if let Some([a, b]) = current.directions() {
-            self.btn(Rect(x + 5., 12., 74., 46.), Pull, b, !e.push);
-            self.btn(Rect(x + 79., 12., 74., 46.), Push, a, e.push);
-        } else {
+            self.panel(Rect(x, 66., 76., 82.));
+            self.btn(Rect(x + 3., 68., 70., 39.), Push, a, e.push);
+            self.btn(Rect(x + 3., 107., 70., 39.), Pull, b, !e.push);
+        } else if e.chrome.tips {
             let hint = match current {
                 Brush::Smooth => "مرّر لإزالة النتوءات",
                 Brush::Flatten => "مرّر لتسوية السطح",
                 _ => "اسحب لتشكيل السطح",
             };
-            self.label(vec2(x + 80., 35.), hint, 13.3, DIM);
+            self.label(vec2(231., 84.), hint, 12., DIM);
         }
-        self.line(vec2(x + 159., 22.), vec2(x + 159., 48.), 1., STROKE);
-        self.label(vec2(x + 201., 35.), current.title(), 16., WHITE);
-        self.brush_symbol(vec2(x + 244., 35.), current, ink);
-
-        self.panel(Rect(w - 147., 10., 135., 50.));
-        self.icon_btn(Rect(w - 145., 12., 47., 46.), Save, "save", WHITE);
-        self.btn(Rect(w - 97., 12., 82., 46.), Use(Tool::Orbit), "تم", true);
         self.compass(e);
         self.symmetry_and_mask(e);
         self.panel(Rect(12., h - 59., 122., 48.));

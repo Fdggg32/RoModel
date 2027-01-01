@@ -73,3 +73,29 @@ impl Display {
         }
     }
 }
+
+/// Device-local appearance. No additions to the on-disk project format.
+#[derive(Clone, Copy, Debug)]
+pub struct Chrome {
+    pub accent: u32,
+    pub tips: bool,
+    pub fps: bool,
+    pub scale: f32,
+    pub adaptive: bool,
+}
+impl Chrome {
+    pub fn read(path: &std::path::Path) -> Self {
+        let bytes = std::fs::read(path.join("chrome")).unwrap_or_default();
+        let data = match bytes.as_slice() {
+            [0..=4, 85..=115, 0..=1, 0..=1, 0..=1] => bytes.as_slice(),
+            _ => &[0, 100, 1, 1, 0],
+        };
+        Self {
+            accent: [0x16e9f4, 0x459cff, 0xb58aff, 0xff9a63, 0x6be898][data[0] as usize],
+            scale: f32::from(data[1]) / 100.,
+            tips: data[2] != 0,
+            fps: data[3] != 0,
+            adaptive: data[4] != 0,
+        }
+    }
+}

@@ -988,3 +988,107 @@ mod selection;
 
 mod home;
 mod sculpt;
+
+#[test]
+fn material_gesture_is_one_revision_and_keeps_old_files_compatible() {
+    use crate::{
+        editor::Panel,
+        ui::{hit, Atlas, Ui},
+    };
+    let mut e = editor("material-drag");
+    let size = Vec2::new(800., 366.);
+    let atlas = Atlas::read();
+    let before = e.scene.active().unwrap().material();
+    e.act(Open(Panel::Palette));
+    let p = Vec2::new(576., 166.);
+    let button = hit(&Ui::build(&e, size, &atlas).hits, p);
+    assert!(button == Some(Surface(0)));
+    e.start(p, size, button);
+    for x in 589..695 {
+        e.motion(Vec2::new(x as f32, 166.), size);
+    }
+    e.end(Vec2::new(700., 166.), size, None);
+    assert_eq!(e.scene.active().unwrap().material(), [100, before[1]]);
+    assert_eq!(e.undo.len(), 1);
+    e.act(Undo);
+    assert_eq!(e.scene.active().unwrap().material(), before);
+    e.act(Redo);
+    assert!(e.flush(true));
+    let loaded = Editor::new(project_dir("material-drag"));
+    assert_eq!(loaded.scene.active().unwrap().material(), [100, before[1]]);
+}
+
+#[test]
+fn device_appearance_and_45fps_reload_without_resetting_history() {
+    let mut e = editor("phone-theme");
+    e.act(Copy);
+    let s = e.scene.obj();
+    let d = project_dir("phone-theme");
+    fs::write(d.join("chrome"), [2, 110, 0, 0, 1]).unwrap();
+    fs::write(d.join("performance"), [45, 0, 1]).unwrap();
+    e.reload_preferences();
+    assert_eq!(e.settings.active_limit(), 45);
+    assert_eq!(e.chrome.accent, 0xb58aff);
+    assert!(e.chrome.adaptive && !e.chrome.fps && !e.chrome.tips);
+    assert_eq!(e.scene.obj(), s);
+    assert_eq!(e.undo.len(), 1);
+    fs::write(d.join("chrome"), [112, 120, 0, 0, 1]).unwrap();
+    e.reload_preferences();
+    assert_eq!(e.chrome.scale, 1.);
+    assert!(e.chrome.fps);
+}
+
+#[test]
+fn compact_controls_are_reachable_in_their_actual_positions() {
+    use crate::{
+        editor::Panel,
+        ui::{hit, Atlas, Ui},
+    };
+    let mut e = editor("new-hud");
+    let atlas = Atlas::read();
+    for size in [
+        Vec2::new(720., 366.),
+        Vec2::new(805., 366.),
+        Vec2::new(992., 392.),
+        Vec2::new(720., 540.),
+    ] {
+        for tool in [Tool::Orbit, Tool::Move, Tool::Scale, Tool::Rotate] {
+            e.act(Use(tool));
+            let ui = Ui::build(&e, size, &atlas);
+            for expected in [
+                Preferences,
+                Home,
+                Open(Panel::Add),
+                Open(Panel::Layers),
+                Open(Panel::Palette),
+                Use(Tool::Sculpt),
+                ToggleEdit,
+                ToggleGroup,
+                Save,
+                Undo,
+                Redo,
+                Copy,
+                Delete,
+                Focus,
+                Fullscreen,
+                ToggleGrid,
+                Measure,
+                Open(Panel::Graphics),
+            ] {
+                let (r, _) = ui.hits.iter().find(|h| h.1 == expected).unwrap();
+                assert!(
+                    hit(&ui.hits, Vec2::new(r.0 + r.2 * 0.5, r.1 + r.3 * 0.5)) == Some(expected)
+                );
+            }
+        }
+        e.act(Open(Panel::Palette));
+        let ui = Ui::build(&e, size, &atlas);
+        for id in 0..COLORS.len() {
+            let (r, _) = ui.hits.iter().find(|h| h.1 == Palette(id)).unwrap();
+            assert!(
+                hit(&ui.hits, Vec2::new(r.0 + r.2 * 0.5, r.1 + r.3 * 0.5)) == Some(Palette(id))
+            );
+        }
+        e.act(Open(Panel::Closed));
+    }
+}

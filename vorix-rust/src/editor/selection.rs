@@ -46,7 +46,7 @@ impl Editor {
             return None;
         }
         if self.scene.selected == Some(i) {
-            return Some(0x64e2ff);
+            return Some(self.chrome.accent);
         }
         self.group
             .as_ref()

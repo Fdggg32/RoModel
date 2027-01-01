@@ -1,4 +1,5 @@
 //! Android platform boundary. NativeActivity owns the window, Rust owns editor state.
+mod workspace;
 use crate::{
     display::Api,
     editor::Editor,
@@ -97,7 +98,7 @@ impl Window {
         }
         let ptr = win.ptr().as_ptr().cast();
         let requested = e.display.api;
-        let resolution = e.display.resolution(e.settings.saver);
+        let resolution = e.shadow_resolution();
         let first = if recovery {
             Api::Compatibility
         } else {
@@ -186,6 +187,7 @@ fn android_main(app: AndroidApp) {
     };
     let _ = std::fs::create_dir_all(&path);
     let mut e = Editor::launch(path);
+    let mut workspace = workspace::Workspace::new(&app);
     let wake = app.create_waker();
     if let Err(err) = e.background_previews(move || wake.wake()) {
         eprintln!("VORIX preview fallback {err}");
@@ -210,7 +212,7 @@ fn android_main(app: AndroidApp) {
     while !exiting {
         let now = Instant::now();
         let mut timeout = None;
-        if resumed && window {
+        if resumed && window && !workspace.visible() {
             if renderer.is_none() {
                 timeout = Some(retry.delay(now));
             } else {
@@ -295,7 +297,7 @@ fn android_main(app: AndroidApp) {
                         exiting = true;
                     }
                     MainEvent::InputAvailable => {
-                        if let Some(gl) = renderer.as_ref() {
+                        if let Some(gl) = renderer.as_ref().filter(|_| !workspace.visible()) {
                             input(&app, gl, &mut e)
                         } else if let Ok(mut it) = app.input_events_iter() {
                             while it.next(|_| InputStatus::Unhandled) {}
@@ -348,12 +350,16 @@ fn android_main(app: AndroidApp) {
             e.message = None;
             redraw = true;
         }
-        if !resumed || !window {
+        if resumed {
+            redraw |= workspace.sync(&app, &mut e);
+        }
+        if workspace.visible() || !resumed || !window {
             continue;
         }
-        if renderer.as_ref().is_some_and(|r| {
-            r.requested != e.display.api || r.resolution != e.display.resolution(e.settings.saver)
-        }) {
+        if renderer
+            .as_ref()
+            .is_some_and(|r| r.requested != e.display.api || r.resolution != e.shadow_resolution())
+        {
             renderer.take();
             e.cancel();
             e.fps.reset();

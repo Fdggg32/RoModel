@@ -43,6 +43,7 @@ pub enum Action {
     ProjectPage(i8),
     Create(crate::templates::Template),
     Fullscreen,
+    Preferences,
     ToggleGroup,
     Pick(PickTool),
     Swap,
@@ -93,6 +94,7 @@ pub enum Action {
     InvertMask,
     ClearMask,
     Slider(Control),
+    Surface(usize),
     ResetBrush,
     ToggleDynamic,
     ToggleWire,
@@ -121,6 +123,8 @@ pub struct Editor {
     previews: Option<home::Previews>,
     page_token: u64,
     pub fullscreen: bool,
+    pub preferences_requested: bool,
+    pub chrome: crate::display::Chrome,
     solids: Option<selection::SolidWorker>,
     pending: Option<selection::Ticket>,
     pub(crate) group: Option<Vec<usize>>,
@@ -170,6 +174,8 @@ impl Editor {
         Self {
             home: None,
             fullscreen: false,
+            preferences_requested: false,
+            chrome: crate::display::Chrome::read(&root),
             previews: None,
             page_token: 0,
             solids: None,
@@ -208,6 +214,34 @@ impl Editor {
             readonly: false,
             revision: Revision::default(),
         }
+    }
+    pub fn shadow_resolution(&self) -> u32 {
+        let desired = self.display.resolution(self.settings.saver);
+        if !self.chrome.adaptive || desired <= 512 {
+            return desired;
+        }
+        let triangles: usize = self
+            .scene
+            .nodes
+            .iter()
+            .filter(|n| n.visible)
+            .map(|n| n.mesh().indices.len() / 3)
+            .sum();
+        desired.min(if triangles > 120000 {
+            512
+        } else if triangles > 50000 {
+            1024
+        } else {
+            2048
+        })
+    }
+    pub fn reload_preferences(&mut self) {
+        self.display =
+            Display::decode(&std::fs::read(self.root.join("graphics")).unwrap_or_default());
+        self.settings =
+            Settings::decode(&std::fs::read(self.root.join("performance")).unwrap_or_default());
+        self.chrome = crate::display::Chrome::read(&self.root);
+        self.grid = std::fs::read(self.root.join("grid")).as_deref().ok() != Some(b"0");
     }
     fn path(&self, slot: usize) -> PathBuf {
         self.root.join(format!("studio-{}.json", slot + 1))
@@ -475,6 +509,10 @@ impl Editor {
             self.pick_tool = PickTool::Single;
         }
         match a {
+            Preferences => {
+                self.preferences_requested = true;
+                self.panel = Panel::Closed;
+            }
             ToggleGroup => self.toggle_group(),
             Combine(_) | Swap | CenterPair => self.pair_action(a),
             Pick(mode) if self.group.is_some() || self.edit.is_some() => {
@@ -765,7 +803,10 @@ impl Editor {
                             self.transformed(current.pose, Vec2::new(12. * d as f32, 0.), 400.)
                     }
                     Palette(i) if i < COLORS.len() => next.color = i,
-                    Gloss => next.gloss = !next.gloss,
+                    Gloss => {
+                        next.gloss = !next.gloss;
+                        next.surface = None;
+                    }
                     Key(i) if i < 2 => next.keys[i] = Some(next.pose),
                     Go(i) if i < 2 => {
                         if let Some(pose) = next.keys[i] {
@@ -776,8 +817,14 @@ impl Editor {
                     Rest => next.rest(),
                     _ => return,
                 }
-                if (next.color, next.gloss, next.keys, next.pose)
-                    != (current.color, current.gloss, current.keys, current.pose)
+                if (next.color, next.gloss, next.surface, next.keys, next.pose)
+                    != (
+                        current.color,
+                        current.gloss,
+                        current.surface,
+                        current.keys,
+                        current.pose,
+                    )
                 {
                     self.record();
                     *self.scene.active_mut().unwrap() = next;
@@ -824,6 +871,25 @@ impl Editor {
             _ => (),
         }
         p
+    }
+    fn slide_surface(&mut self, channel: usize, x: f32, w: f32, recorded: &mut bool) {
+        if channel > 1 || self.readonly || self.panel != Panel::Palette || self.on_home() {
+            return;
+        }
+        let Some(n) = self.scene.active() else { return };
+        let mut pair = n.material();
+        let value = (((x - (w - 235.)) / 112.).clamp(0., 1.) * 100.).round() as u8;
+        if value == pair[channel] {
+            return;
+        }
+        if !*recorded {
+            self.record();
+            *recorded = true;
+        }
+        pair[channel] = value;
+        let n = self.scene.active_mut().unwrap();
+        n.surface = Some(pair);
+        n.gloss = pair[1] < 50;
     }
     pub fn start(&mut self, p: Vec2, size: Vec2, button: Option<Action>) {
         if self.on_home() {
@@ -907,6 +973,9 @@ impl Editor {
             edit,
         });
         self.pinch = None;
+        if matches!(button, Some(Action::Surface(_))) {
+            self.motion(p, size);
+        }
     }
     pub fn two_fingers(&mut self, a: Vec2, b: Vec2, size: Vec2) {
         self.stroke = None;
@@ -938,6 +1007,11 @@ impl Editor {
     }
     pub fn motion(&mut self, p: Vec2, size: Vec2) {
         let Some(mut d) = self.drag else { return };
+        if let Some(Action::Surface(channel)) = d.button {
+            self.slide_surface(channel, p.x, size.x, &mut d.recorded);
+            self.drag = Some(d);
+            return;
+        }
         if let Some(Action::Slider(c)) = d.button {
             self.brushes.slider(c, p.x, size.x);
             return;
@@ -995,8 +1069,10 @@ impl Editor {
         {
             self.motion(p, size);
         }
-        if let Some(d) = self.drag.take() {
-            if let Some(Action::Slider(c)) = d.button {
+        if let Some(mut d) = self.drag.take() {
+            if let Some(Action::Surface(channel)) = d.button {
+                self.slide_surface(channel, p.x, size.x, &mut d.recorded);
+            } else if let Some(Action::Slider(c)) = d.button {
                 self.brushes.slider(c, p.x, size.x);
                 self.persist_brushes();
             } else if d.button.is_none()
