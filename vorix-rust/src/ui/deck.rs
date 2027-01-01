@@ -183,7 +183,7 @@ impl Ui<'_> {
                 self.metric(vec2(x + 53., p.y), (i + 1) as f64, 12., DIM, false);
                 self.label(
                     vec2(x + 103., p.y),
-                    node.shape.title(),
+                    node.title(),
                     13.,
                     if node.visible { WHITE } else { DIM },
                 );
@@ -362,7 +362,7 @@ impl Ui<'_> {
         self.label(vec2(x + 169., 82.), "خصائص الخامة", 15., WHITE);
         self.line(vec2(x + 12., 100.), vec2(x + 235., 100.), 1., STROKE);
         self.sample_ball(vec2(x + 194., 126.), 18., COLORS[n.color], false);
-        self.label(vec2(x + 119., 126.), n.shape.title(), 15., WHITE);
+        self.label(vec2(x + 119., 126.), n.title(), 15., WHITE);
         self.icon_btn(Rect(x + 9., 105., 45., 40.), Rest, "focus", DIM);
         for (i, (value, label)) in n
             .material()

@@ -14,6 +14,7 @@ import java.util.concurrent.*;
 public final class StudioActivity extends NativeActivity {
     static { System.loadLibrary("vorix"); }
     static native void submit(long code);
+    static native String importModel(String directory, String cache, String names);
     static native int[] thumbnail(String directory, long id);
     final ExecutorService io = Executors.newSingleThreadExecutor();
     SharedPreferences prefs;
@@ -107,6 +108,7 @@ public final class StudioActivity extends NativeActivity {
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request,result,data);
         if(result!=RESULT_OK || desk==null) return;
+        if(request==73 && data!=null){ModelPicker.load(this,data);return;}
         if(request==70) { desk.resetPassword(); return; }
         if((request==71 || request==72) && data!=null && data.getData()!=null) {
             desk.importPhoto(data.getData(),request==71);

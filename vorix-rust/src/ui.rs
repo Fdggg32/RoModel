@@ -1176,12 +1176,7 @@ impl<'a> Ui<'a> {
                             RED,
                         )
                     }
-                    self.label(
-                        vec2(left + 153., r.center().y),
-                        node.shape.title(),
-                        13.,
-                        WHITE,
-                    );
+                    self.label(vec2(left + 153., r.center().y), node.title(), 13., WHITE);
                     self.number(
                         vec2(left + 80., r.center().y),
                         &(i + 1).to_string(),

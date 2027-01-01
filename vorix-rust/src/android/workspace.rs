@@ -65,6 +65,12 @@ impl Workspace {
                 } {
                     e.act(Action::Create(t));
                 } else if (1..=i64::from(u32::MAX)).contains(&code) {
+                    if e.home
+                        .as_ref()
+                        .is_some_and(|d| !d.ids.contains(&((code - 1) as usize)))
+                    {
+                        e.catalog(false, false);
+                    }
                     e.act(Action::Project((code - 1) as usize));
                 }
                 if !e.on_home() && code < 0 {
@@ -166,4 +172,37 @@ pub extern "system" fn Java_com_logosforgestudios_vorix_rustlab_StudioActivity_t
         .ok()
         .flatten()
         .unwrap_or(std::ptr::null_mut())
+}
+
+/// Invoked on the activity's serial worker, never on the renderer or UI thread.
+#[no_mangle]
+pub extern "system" fn Java_com_logosforgestudios_vorix_rustlab_StudioActivity_importModel(
+    mut env: JNIEnv<'_>,
+    _: JClass<'_>,
+    root: JString<'_>,
+    cache: JString<'_>,
+    names: JString<'_>,
+) -> jni::sys::jstring {
+    let mut run = || -> std::result::Result<u32, &'static str> {
+        let mut string = |s: &JString<'_>| {
+            env.get_string(s)
+                .map(String::from)
+                .map_err(|_| "تعذّرت قراءة اسم الملف")
+        };
+        let dir = string(&root)?;
+        let tmp = string(&cache)?;
+        let names = string(&names)?;
+        crate::import::from_picker(
+            std::path::Path::new(&dir),
+            std::path::Path::new(&tmp),
+            &names,
+        )
+    };
+    let reply = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(&mut run)) {
+        Ok(Ok(id)) => id.to_string(),
+        Ok(Err(e)) => e.to_owned(),
+        Err(_) => "تعذّر استيراد الملف".to_owned(),
+    };
+    env.new_string(reply)
+        .map_or(std::ptr::null_mut(), |s| s.into_raw())
 }

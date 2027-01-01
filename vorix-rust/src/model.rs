@@ -14,6 +14,7 @@ mod boolean;
 mod picking;
 mod surface;
 mod topology;
+pub(crate) use topology::polygon;
 mod voxel;
 pub(crate) use boolean::boolean;
 pub use boolean::Boolean;

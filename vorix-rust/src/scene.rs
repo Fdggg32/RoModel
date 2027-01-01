@@ -51,6 +51,13 @@ pub struct Node {
 }
 
 impl Node {
+    pub fn title(&self) -> &'static str {
+        if self.shape == Shape::Plane && self.sculpt.as_ref().is_some_and(|s| s.model.is_some()) {
+            "الشبكة"
+        } else {
+            self.shape.title()
+        }
+    }
     pub fn new(shape: Shape, pos: Vec3, size: f32, color: usize) -> Self {
         Self {
             shape,

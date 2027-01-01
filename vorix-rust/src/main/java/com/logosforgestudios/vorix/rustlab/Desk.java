@@ -198,6 +198,7 @@ final class Desk extends Board {
     void gallery(){
         final boolean templates=page==TEMPLATES;
         String heading=templates?"مشروع جديد":page==STARS?"المفضلة":page==FILES?"مشاريعي":"مساحة العمل";
+        btn("استيراد",331,11,96,40,false,()->ModelPicker.choose(host));
         txt(heading,429,4,335,48,24,ink,RIGHT,true);
         icon(templates?"back":"grid","مساحة العمل",765,8,42,false,()->go(HOME));
         if(templates){

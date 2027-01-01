@@ -14,7 +14,7 @@ pub(super) fn oriented_closed(faces: &[Face]) -> bool {
 
 /// Tessellate a simple boundary with its original winding. Including points
 /// lying on a candidate diagonal prevents T-junctions along split cell edges.
-pub(super) fn polygon(points: &[Vec3], mut ids: Vec<u16>, out: &mut Vec<Face>) -> Result<()> {
+pub(crate) fn polygon(points: &[Vec3], mut ids: Vec<u16>, out: &mut Vec<Face>) -> Result<()> {
     if ids.len() < 3 || ids.len() > 512 {
         return Err(INVALID);
     }

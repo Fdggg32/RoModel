@@ -77,7 +77,7 @@ impl Editor {
         }
         Ok(())
     }
-    fn catalog(&mut self, library: bool, attached: bool) {
+    pub(crate) fn catalog(&mut self, library: bool, attached: bool) {
         let mut items = BTreeMap::new();
         if let Ok(dir) = fs::read_dir(&self.root) {
             for entry in dir.flatten() {
