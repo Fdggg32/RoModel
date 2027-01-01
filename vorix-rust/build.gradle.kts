@@ -8,8 +8,8 @@ android {
         applicationId = "com.logosforgestudios.vorix.rustlab"
         minSdk = 26
         targetSdk = 35
-        versionCode = 15
-        versionName = "0.7.0"
+        versionCode = 16
+        versionName = "0.7.1"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
     sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("rust-libs").get().asFile)

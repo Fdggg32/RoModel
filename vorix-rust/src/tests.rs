@@ -164,6 +164,7 @@ fn ui_commands_fit_common_screen_sizes_and_modal_blocks_the_viewport() {
             Panel::Motion,
             Panel::Help,
             Panel::Projects,
+            Panel::Formats,
             Panel::Performance,
             Panel::Graphics,
             Panel::Layers,
@@ -741,7 +742,7 @@ fn streamed_export_is_a_snapshot_and_rejects_partial_writes() {
     use crate::jobs::Worker;
     let mut e = editor("bg-export");
     let original = e.scene.obj();
-    e.act(Export);
+    e.act(Export(crate::export::Format::Obj));
     e.act(Delete);
     let mut worker = Worker::new(
         "test-export",
@@ -753,7 +754,7 @@ fn streamed_export_is_a_snapshot_and_rejects_partial_writes() {
         || {},
     )
     .unwrap();
-    assert!(worker.submit(e.export.take().unwrap()));
+    assert!(worker.submit(e.export.take().unwrap().0));
     assert!(!worker.submit(e.scene.clone()));
     assert_eq!(worker.poll(true).unwrap().unwrap(), original.as_bytes());
     assert_ne!(e.scene.obj(), original);

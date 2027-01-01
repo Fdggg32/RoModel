@@ -28,6 +28,7 @@ pub enum Panel {
     Closed,
     Add,
     Projects,
+    Formats,
     Palette,
     Layers,
     Motion,
@@ -82,7 +83,7 @@ pub enum Action {
     Delete,
     Save,
     Project(usize),
-    Export,
+    Export(crate::export::Format),
     Select(usize),
     Visibility(usize),
     Page(i32),
@@ -147,7 +148,7 @@ pub struct Editor {
     pub slot: usize,
     pub play: Option<Instant>,
     pub message: Option<(&'static str, Instant)>,
-    pub export: Option<Scene>,
+    pub export: Option<(Scene, crate::export::Format)>,
     pub settings: Settings,
     pub display: Display,
     pub active_api: Api,
@@ -664,9 +665,9 @@ impl Editor {
                     self.open(i)
                 }
             }
-            Export => {
+            Export(format) => {
                 if self.scene.nodes.iter().any(|n| n.visible) {
-                    self.export = Some(self.scene.clone());
+                    self.export = Some((self.scene.clone(), format));
                     self.panel = Panel::Closed
                 } else {
                     self.note("لا توجد مجسمات ظاهرة")

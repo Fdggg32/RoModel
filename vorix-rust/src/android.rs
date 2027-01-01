@@ -26,7 +26,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn export(app: &AndroidApp, scene: Scene) -> JResult<()> {
+fn export(app: &AndroidApp, (scene, format): (Scene, crate::export::Format)) -> JResult<()> {
     // These handles are borrowed for the duration of android_main, and never deleted by us.
     let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast())? };
     let mut env = vm.attach_current_thread()?;
@@ -41,8 +41,8 @@ fn export(app: &AndroidApp, scene: Scene) -> JResult<()> {
             env.call_method(&fields,"put","(Ljava/lang/String;Ljava/lang/String;)V",&[JValue::Object(&k),JValue::Object(&v)])?;
             Ok(())
         };
-        put(env,"_display_name","VORIX-Scene.obj")?;
-        put(env,"mime_type","model/obj")?;
+        put(env,"_display_name",format.target().0)?;
+        put(env,"mime_type",format.target().1)?;
         put(env,"is_pending","1")?;
         let uri=env.call_method(&resolver,"insert","(Landroid/net/Uri;Landroid/content/ContentValues;)Landroid/net/Uri;",
             &[JValue::Object(&downloads),JValue::Object(&fields)])?.l()?;
@@ -55,7 +55,7 @@ fn export(app: &AndroidApp, scene: Scene) -> JResult<()> {
             if fd<0 {return Err(jni::errors::Error::NullPtr("invalid descriptor"))}
             // detachFd transfers sole ownership to File, including on write errors.
             let file=unsafe {std::fs::File::from_raw_fd(fd)};
-            scene.write_obj(BufWriter::with_capacity(32*1024,file)).map_err(|_|jni::errors::Error::NullPtr("write failed"))?;
+            format.write(&scene,BufWriter::with_capacity(32*1024,file)).map_err(|_|jni::errors::Error::NullPtr("write failed"))?;
             env.call_method(&fields,"clear","()V",&[])?;
             put(env,"is_pending","0")?;
             let null=JObject::null();
@@ -202,7 +202,7 @@ fn android_main(app: AndroidApp) {
     }
     // The activity is a global JNI reference. Each export attaches on its own
     // worker and is joined before android_main returns. Never borrow the UI's JNIEnv.
-    let mut exports: Option<Worker<Scene, bool>> = None;
+    let mut exports: Option<Worker<(Scene, crate::export::Format), bool>> = None;
     let mut renderer: Option<Window> = None;
     let (mut resumed, mut window, mut exiting) = (false, false, false);
     let (mut redraw, mut badge, mut first) = (true, false, true);
@@ -329,7 +329,7 @@ fn android_main(app: AndroidApp) {
                     let wake = app.create_waker();
                     let activity = app.clone();
                     exports = Worker::new(
-                        "vorix-obj",
+                        "vorix-export",
                         move |scene| export(&activity, scene).is_ok(),
                         move || wake.wake(),
                     )

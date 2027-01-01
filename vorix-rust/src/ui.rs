@@ -994,6 +994,7 @@ impl<'a> Ui<'a> {
         let (w, h) = (self.size.x, self.size.y);
         let title = match e.panel {
             Panel::Projects => "ملف المشروع",
+            Panel::Formats => "تصدير المجسمات",
             Panel::Add => "إضافة مجسم",
             Panel::Layers => "العناصر",
             Panel::Palette => "الخامة",
@@ -1087,6 +1088,32 @@ impl<'a> Ui<'a> {
                     self.label(r.center() + vec2(0., 20.), shape.title(), 14., WHITE);
                 }
             }
+            Panel::Formats => {
+                use crate::export::Format::*;
+                self.label(
+                    vec2(mid, y + 68.),
+                    "حفظ العناصر الظاهرة في التنزيلات",
+                    14.,
+                    DIM,
+                );
+                for (i, (format, name, desc)) in [
+                    (Glb, "GLB", "اللون والمعدنية والخشونة"),
+                    (Obj, "OBJ", "هندسة فقط"),
+                    (Stl, "STL", "شبكة مثلثات"),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let r = Rect(left + 4., y + 88. + 48. * i as f32, inner - 8., 44.);
+                    self.boxed(r, 10., if i == 0 { 0x184251 } else { SOFT }, 1.);
+                    self.hits.push((r, Export(format)));
+                    self.label(vec2(r.0 + 38., r.center().y), name, 16., ICE);
+                    self.aligned(r.0 + r.2 - 17., r.center().y, desc, 14., WHITE);
+                }
+                self.hits
+                    .push((Rect(left, y + 232., inner, 43.), Open(Panel::Projects)));
+                self.label(vec2(mid, y + 251.), "ملف المشروع", 14., ICE);
+            }
             Panel::Projects => {
                 let slot = (e.slot + 1).to_string();
                 self.aligned(x + width - 20., y + 72., "مشروع", 16., WHITE);
@@ -1109,7 +1136,7 @@ impl<'a> Ui<'a> {
                 for (i, (action, icon, text)) in [
                     (Browse, "folder", "مشاريعي"),
                     (Save, "save", "حفظ"),
-                    (Export, "arrow", "تصدير المجسمات"),
+                    (Open(Panel::Formats), "arrow", "تصدير المجسمات"),
                 ]
                 .into_iter()
                 .enumerate()
@@ -1133,9 +1160,6 @@ impl<'a> Ui<'a> {
                         14.,
                         if enabled { WHITE } else { DIM },
                     );
-                    if i == 2 {
-                        self.label(vec2(r.0 + 27., r.center().y), "OBJ", 11., ICE);
-                    }
                 }
                 self.hits
                     .push((Rect(left, y + 232., inner, 43.), Open(Panel::Help)));

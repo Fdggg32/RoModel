@@ -18,6 +18,7 @@ pub mod studio;
 mod tests;
 pub mod ui;
 
+pub mod export;
 pub mod import;
 mod preview;
 pub mod templates;
